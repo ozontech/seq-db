@@ -43,6 +43,7 @@ func Parse(path string) (Config, error) {
 	c.Resources.CacheSize = cmp.Or(c.Resources.CacheSize, Bytes(float64(TotalMemory)*defaultCacheSizeRatio))
 
 	c.AsyncSearch.Concurrency = cmp.Or(c.AsyncSearch.Concurrency, NumCPU)
+	c.RemoteClusters.setDefaults()
 
 	return c, nil
 }
@@ -120,6 +121,8 @@ type Config struct {
 		// should fail search requests
 		FailPartialResponse bool `config:"fail_partial_response"`
 	} `config:"cluster"`
+
+	RemoteClusters RemoteClusters `config:"remote_clusters"`
 
 	SlowLogs struct {
 		// BulkThreshold specifies duration to determine slow bulks.

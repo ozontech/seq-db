@@ -37,6 +37,7 @@ func (c *Config) Validate(mode string) error {
 
 func (c *Config) proxyValidations() []validateFn {
 	return []validateFn{
+		c.RemoteClusters.validate,
 		inRange("compression.docs_zstd_compression_level", -7, 22, c.Compression.DocsZstdCompressionLevel),
 		inRange("compression.metas_zstd_compression_level", -7, 22, c.Compression.MetasZstdCompressionLevel),
 
