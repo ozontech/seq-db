@@ -194,7 +194,8 @@ func readAggregations(storesStream query.RecordProducer, out *query.Schema) []*s
 }
 
 func shouldUseStreamSearch(useStreamSearch bool, req *seqproxyapi.ComplexSearchRequest) bool {
-	if !useStreamSearch {
+	// TODO(moflotas): allow remote clusters when streaming is supported.
+	if !useStreamSearch || len(req.Clusters) > 0 {
 		return false
 	}
 	if (req.Hist != nil && req.Hist.Interval != "") || len(req.Aggs) > 1 {

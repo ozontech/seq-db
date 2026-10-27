@@ -30,6 +30,9 @@ import (
 	"github.com/ozontech/seq-db/util"
 )
 
+// TODO(moflotas): remove when remote cluster requests are supported.
+var errRemoteClustersUnsupported = status.Error(codes.Unimplemented, "remote cluster requests are not implemented")
+
 type SearchIngestor interface {
 	Search(ctx context.Context, sr *search.SearchRequest, tr *querytracer.Tracer) (*seq.QPR, search.DocsIterator, *search.SearchStats, error)
 	StreamSearch(ctx context.Context, sr *search.StreamSearchRequest, tr *querytracer.Tracer) (*search.StreamResult, error)
@@ -199,6 +202,10 @@ func (g *grpcV1) doSearch(
 		stats: &search.SearchStats{
 			Size: int(req.Size) + int(req.Offset),
 		},
+	}
+	// TODO(moflotas): remove when remote cluster requests are supported.
+	if len(req.Clusters) > 0 {
+		return nil, obs, errRemoteClustersUnsupported
 	}
 
 	span := trace.FromContext(ctx)

@@ -50,6 +50,10 @@ func (g *grpcV1) StreamSearch(stream seqproxyapi.SeqProxyApi_StreamSearchServer)
 	if q == nil {
 		return status.Error(codes.InvalidArgument, "first message must be a search query")
 	}
+	// TODO(moflotas): remove when remote cluster requests are supported.
+	if len(q.Clusters) > 0 {
+		return errRemoteClustersUnsupported
+	}
 
 	metric.SearchOverall.Add(1)
 

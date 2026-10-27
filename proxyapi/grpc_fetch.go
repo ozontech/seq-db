@@ -20,6 +20,10 @@ import (
 )
 
 func (g *grpcV1) Fetch(req *seqproxyapi.FetchRequest, stream seqproxyapi.SeqProxyApi_FetchServer) error {
+	// TODO(moflotas): remove when remote cluster requests are supported.
+	if len(req.Clusters) > 0 {
+		return errRemoteClustersUnsupported
+	}
 	ctx, cancel := context.WithTimeout(stream.Context(), g.config.SearchTimeout)
 	defer cancel()
 

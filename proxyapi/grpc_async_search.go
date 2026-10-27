@@ -23,6 +23,10 @@ func (g *grpcV1) StartAsyncSearch(
 	ctx context.Context,
 	r *seqproxyapi.StartAsyncSearchRequest,
 ) (*seqproxyapi.StartAsyncSearchResponse, error) {
+	// TODO(moflotas): remove when remote cluster requests are supported.
+	if len(r.Clusters) > 0 {
+		return nil, errRemoteClustersUnsupported
+	}
 	if g.config.AsyncSearchMaxDocumentsPerRequest > 0 && r.Size > g.config.AsyncSearchMaxDocumentsPerRequest {
 		return nil, status.Errorf(codes.InvalidArgument, "too many documents are requested: count=%d, max=%d",
 			r.Size, g.config.AsyncSearchMaxDocumentsPerRequest)
@@ -68,6 +72,10 @@ func (g *grpcV1) FetchAsyncSearchResult(
 	ctx context.Context,
 	r *seqproxyapi.FetchAsyncSearchResultRequest,
 ) (*seqproxyapi.FetchAsyncSearchResultResponse, error) {
+	// TODO(moflotas): remove when remote cluster requests are supported.
+	if len(r.Clusters) > 0 {
+		return nil, errRemoteClustersUnsupported
+	}
 	resp, stream, fetchErr := g.searchIngestor.FetchAsyncSearchResult(ctx, search.FetchAsyncSearchResultRequest{
 		ID:     r.SearchId,
 		Size:   int(r.Size),
@@ -154,6 +162,10 @@ func (g *grpcV1) GetAsyncSearchesList(
 	ctx context.Context,
 	r *seqproxyapi.GetAsyncSearchesListRequest,
 ) (*seqproxyapi.GetAsyncSearchesListResponse, error) {
+	// TODO(moflotas): remove when remote cluster requests are supported.
+	if len(r.Clusters) > 0 {
+		return nil, errRemoteClustersUnsupported
+	}
 	var searchStatus *asyncsearcher.AsyncSearchStatus
 	if r.Status != nil {
 		s := r.Status.MustAsyncSearchStatus()
@@ -200,6 +212,10 @@ func (s *asyncExportStream) Send(resp *seqproxyapi.ExportResponse) error {
 }
 
 func (g *grpcV1) ExportAsyncSearch(req *seqproxyapi.ExportAsyncSearchRequest, stream seqproxyapi.SeqProxyApi_ExportAsyncSearchServer) error {
+	// TODO(moflotas): remove when remote cluster requests are supported.
+	if len(req.Clusters) > 0 {
+		return errRemoteClustersUnsupported
+	}
 	ctx, cancel := context.WithTimeout(stream.Context(), g.config.ExportTimeout)
 	defer cancel()
 
@@ -253,6 +269,10 @@ func (g *grpcV1) CancelAsyncSearch(
 	ctx context.Context,
 	r *seqproxyapi.CancelAsyncSearchRequest,
 ) (*seqproxyapi.CancelAsyncSearchResponse, error) {
+	// TODO(moflotas): remove when remote cluster requests are supported.
+	if len(r.Clusters) > 0 {
+		return nil, errRemoteClustersUnsupported
+	}
 	if err := g.searchIngestor.CancelAsyncSearch(ctx, r.SearchId); err != nil {
 		return nil, fmt.Errorf("cancelling search: %s", err)
 	}
@@ -263,6 +283,10 @@ func (g *grpcV1) DeleteAsyncSearch(
 	ctx context.Context,
 	r *seqproxyapi.DeleteAsyncSearchRequest,
 ) (*seqproxyapi.DeleteAsyncSearchResponse, error) {
+	// TODO(moflotas): remove when remote cluster requests are supported.
+	if len(r.Clusters) > 0 {
+		return nil, errRemoteClustersUnsupported
+	}
 	if err := g.searchIngestor.DeleteAsyncSearch(ctx, r.SearchId); err != nil {
 		return nil, fmt.Errorf("deleting search: %s", err)
 	}

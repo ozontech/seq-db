@@ -1,12 +1,15 @@
 package proxyapi
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/ozontech/seq-db/consts"
@@ -14,6 +17,68 @@ import (
 	"github.com/ozontech/seq-db/proxy/search"
 	"github.com/ozontech/seq-db/seq"
 )
+
+// TODO(moflotas): remove when remote cluster requests are supported.
+func TestRemoteClustersUnsupported(t *testing.T) {
+	t.Parallel()
+	g := &grpcV1{config: APIConfig{SearchTimeout: time.Second, UseStreamSearch: true}}
+	query := &seqproxyapi.SearchQuery{
+		Query: "message:*",
+		From:  timestamppb.New(time.Unix(0, 0)),
+		To:    timestamppb.New(time.Unix(1, 0)),
+	}
+	_, err := g.Search(t.Context(), &seqproxyapi.SearchRequest{
+		Query: query, Size: 1, Clusters: []string{"z22"},
+	})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	_, err = g.ComplexSearch(t.Context(), &seqproxyapi.ComplexSearchRequest{
+		Query: query, Size: 1, Clusters: []string{"z22"},
+	})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	_, err = g.GetAggregation(t.Context(), &seqproxyapi.GetAggregationRequest{
+		Query: query, Aggs: []*seqproxyapi.AggQuery{{GroupBy: "level"}}, Clusters: []string{"z22"},
+	})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	_, err = g.GetHistogram(t.Context(), &seqproxyapi.GetHistogramRequest{
+		Query: query, Hist: &seqproxyapi.HistQuery{Interval: "1s"}, Clusters: []string{"z22"},
+	})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	_, err = g.StartAsyncSearch(t.Context(), &seqproxyapi.StartAsyncSearchRequest{Clusters: []string{"z22"}})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	_, err = g.FetchAsyncSearchResult(t.Context(), &seqproxyapi.FetchAsyncSearchResultRequest{Clusters: []string{"z22"}})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	_, err = g.GetAsyncSearchesList(t.Context(), &seqproxyapi.GetAsyncSearchesListRequest{Clusters: []string{"z22"}})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	_, err = g.CancelAsyncSearch(t.Context(), &seqproxyapi.CancelAsyncSearchRequest{Clusters: []string{"z22"}})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	_, err = g.DeleteAsyncSearch(t.Context(), &seqproxyapi.DeleteAsyncSearchRequest{Clusters: []string{"z22"}})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	err = g.Fetch(&seqproxyapi.FetchRequest{Clusters: []string{"z22"}}, nil)
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	err = g.Export(&seqproxyapi.ExportRequest{Clusters: []string{"z22"}}, nil)
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	err = g.ExportAsyncSearch(&seqproxyapi.ExportAsyncSearchRequest{Clusters: []string{"z22"}}, nil)
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	err = g.StreamSearch(remoteClustersSearchStream{})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+}
+
+// TODO(moflotas): remove when remote cluster requests are supported.
+type remoteClustersSearchStream struct {
+	seqproxyapi.SeqProxyApi_StreamSearchServer
+}
+
+func (remoteClustersSearchStream) Context() context.Context {
+	return context.Background()
+}
+
+func (remoteClustersSearchStream) Recv() (*seqproxyapi.StreamSearchRequest, error) {
+	return &seqproxyapi.StreamSearchRequest{
+		RequestType: &seqproxyapi.StreamSearchRequest_Query{
+			Query: &seqproxyapi.StreamSearchQuery{Clusters: []string{"z22"}},
+		},
+	}, nil
+}
 
 type searchTestCaseData struct {
 	searchQ   *testSearchQuery

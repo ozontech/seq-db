@@ -20,8 +20,9 @@ func (g *grpcV1) GetAggregation(
 	}
 
 	proxyReq := &seqproxyapi.ComplexSearchRequest{
-		Query: req.Query,
-		Aggs:  req.Aggs,
+		Query:    req.Query,
+		Aggs:     req.Aggs,
+		Clusters: req.Clusters,
 	}
 
 	if len(req.Aggs) == 1 && shouldUseStreamSearch(g.config.UseStreamSearch, proxyReq) {

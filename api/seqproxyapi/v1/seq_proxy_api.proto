@@ -233,6 +233,7 @@ message SearchRequest {
   bool with_total = 4;   // Should total number of documents be returned in response.
   Order order = 5;       // Document order ORDER_DESC/ORDER_ASC.
   string offset_id = 6;  // ID offset for pagination.
+  repeated string clusters = 7; // Remote cluster aliases. Empty selects the local cluster.
 }
 
 message ComplexSearchRequest {
@@ -244,6 +245,7 @@ message ComplexSearchRequest {
   bool with_total = 6;           // Should total number of documents be returned in response.
   Order order = 7;               // Document order ORDER_DESC/ORDER_ASC.
   string offset_id = 8;          // ID offset for pagination.
+  repeated string clusters = 9;  // Remote cluster aliases. Empty selects the local cluster.
 }
 
 message SearchResponse {
@@ -279,6 +281,7 @@ message StartAsyncSearchRequest {
   // Maximum number of documents to find. Doesn't affect aggs and hist.
   // Ignored if with_docs was set to false.
   int64 size = 6;
+  repeated string clusters = 7;
 }
 
 message StartAsyncSearchResponse {
@@ -296,6 +299,7 @@ message FetchAsyncSearchResultRequest {
   int32 offset = 3;
   // Documents sort order.
   Order order = 4;
+  repeated string clusters = 5;
 }
 
 enum AsyncSearchStatus {
@@ -328,12 +332,14 @@ message FetchAsyncSearchResultResponse {
 
 message CancelAsyncSearchRequest{
   string search_id = 1;
+  repeated string clusters = 2;
 }
 
 message CancelAsyncSearchResponse{}
 
 message DeleteAsyncSearchRequest {
   string search_id = 1;
+  repeated string clusters = 2;
 }
 
 message DeleteAsyncSearchResponse {}
@@ -346,6 +352,7 @@ message GetAsyncSearchesListRequest {
   int32 offset = 3;
   // list of async search ids to filter out result
   repeated string ids = 4; 
+  repeated string clusters = 5;
 }
 
 message GetAsyncSearchesListResponse {
@@ -371,6 +378,7 @@ message AsyncSearchesListItem {
 message GetAggregationRequest {
   SearchQuery query = 1;      // Search query.
   repeated AggQuery aggs = 2; // List of aggregation queries.
+  repeated string clusters = 3;
 }
 
 message GetAggregationResponse {
@@ -383,6 +391,7 @@ message GetAggregationResponse {
 message GetHistogramRequest {
   SearchQuery query = 1; // Search query.
   HistQuery hist = 2;    // Histogram query.
+  repeated string clusters = 3;
 }
 
 message GetHistogramResponse {
@@ -404,6 +413,7 @@ message FetchRequest {
   }
   repeated string ids = 1; // Document ids to fetch.
   FieldsFilter fields_filter = 2;
+  repeated string clusters = 3;
 }
 
 message MappingRequest {}
@@ -434,12 +444,14 @@ message ExportRequest {
   SearchQuery query = 1; // Search query.
   int64 size = 2;        // Maximum number of documents to return.
   int64 offset = 3;      // Search offset.
+  repeated string clusters = 4;
 }
 
 message ExportAsyncSearchRequest {
   string search_id = 1;
   int64 size = 2;
   int64 offset = 3;
+  repeated string clusters = 4;
 }
 
 message ExportResponse {
@@ -460,6 +472,7 @@ message StreamSearchQuery {
   bool explain = 4;                   // Should request be explained (tracing will be provided with the result).
   string offset_id = 5;               // ID offset for pagination.
   bool with_total = 6;                // Should total number of documents be returned in response.
+  repeated string clusters = 7;
 }
 
 message StreamControl {

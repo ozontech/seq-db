@@ -26,6 +26,7 @@ func (g *grpcV1) Search(
 		OffsetId:  req.OffsetId,
 		WithTotal: req.WithTotal,
 		Order:     req.Order,
+		Clusters:  req.Clusters,
 	}
 	sResp, obs, err := g.doSearch(ctx, proxyReq, true, true, nil)
 	defer func() { obs.finish("Search", retErr) }()
