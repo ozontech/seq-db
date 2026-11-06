@@ -535,7 +535,7 @@ func TestLoadSearchResultMemoryLimit(t *testing.T) {
 	const id = "00000000-0000-0000-0000-000000000000"
 	addToQueue(as, id)
 
-	_, _, err := as.loadSearchResult(id, []string{p}, 1000, seq.DocsOrderDesc, 0)
+	_, _, err := as.loadSearchResult(id, []string{p}, 1000, seq.DocsOrderDesc, 0, nil)
 	r.ErrorIs(err, consts.ErrMemoryLimitExceeded)
 }
 
@@ -554,13 +554,13 @@ func TestLoadSearchResultStopsOnRemovedRequest(t *testing.T) {
 	const id = "00000000-0000-0000-0000-000000000001"
 	addToQueue(as, id)
 
-	_, _, err := as.loadSearchResult(id, paths, 1000, seq.DocsOrderDesc, 0)
+	_, _, err := as.loadSearchResult(id, paths, 1000, seq.DocsOrderDesc, 0, nil)
 	r.NoError(err)
 
 	// simulate the request being removed concurrently by removeExpiredResults
 	removeFromQueue(as, id)
 
-	_, _, err = as.loadSearchResult(id, paths, 1000, seq.DocsOrderDesc, 0)
+	_, _, err = as.loadSearchResult(id, paths, 1000, seq.DocsOrderDesc, 0, nil)
 	r.ErrorIs(err, errRequestRemoved, "loading must abort on the first liveness check of a removed request")
 }
 
