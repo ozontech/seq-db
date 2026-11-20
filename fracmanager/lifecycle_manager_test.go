@@ -28,7 +28,7 @@ func setupLifecycle(t testing.TB, cfg *Config) (*lifecycleManager, func()) {
 	infoCache := NewFracInfoCache(filepath.Join(dataDir, consts.FracCacheFileSuffix))
 
 	cleaner, stopCleaner := setupRemoteCleaner(t, infoCache)
-	epochs := newEpochTracker(provider.config, provider.config.EpochLowerBound)
+	epochs := newEpochTracker(provider.config, provider.config.EpochLowerBound, time.Now())
 	registry, err := NewFractionRegistry(provider.CreateActive(), nil, nil, epochs)
 	assert.NoError(t, err)
 

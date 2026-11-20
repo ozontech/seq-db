@@ -46,7 +46,11 @@ func (l *Loader) Load(ctx context.Context) (*fractionRegistry, []*sealed.Remote,
 		return nil, nil, err
 	}
 
-	epochs := newEpochTracker(l.config, lastEpoch(l.config.EpochLowerBound, locals, remotes))
+	epochs := newEpochTracker(
+		l.config,
+		lastEpoch(l.config.EpochLowerBound, locals, remotes),
+		time.Now(),
+	)
 
 	// Stage 2: Replay active fractions and seal them
 	a, sealedFracs, err := l.replayAndSeal(ctx, actives, &epochs)
