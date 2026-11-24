@@ -233,6 +233,10 @@ func (g *GrpcV1) doSearch(
 		}
 	}
 
+	if proxyProtocol >= config.ProxyProtocolVersion2 {
+		qpr.ToCompressed()
+	}
+
 	return buildSearchResponseVersion(qpr, proxyProtocol), nil
 }
 
@@ -310,14 +314,25 @@ func aggValuesToLegacyProto(dst *storeapi.SearchResponse_Agg, fromAgg *seq.Aggre
 	// TODO(dkharms): We can remove this variable since [Agg] is deprecated.
 	counts := make(map[string]uint64, rows)
 
-	var tokens seq.StringColumnIter
+	var tokens seq.Iter[[]byte]
+	var mids seq.Iter[int64]
 	if len(fromAgg.Tokens) > 0 {
 		tokens = fromAgg.Tokens[0].NewIter()
 	}
-	for idx := 0; tokens != nil && tokens.Next(); idx++ {
+	if fromAgg.MIDs != nil {
+		mids = fromAgg.MIDs.NewIter()
+		mids.Next()
+	}
+	samples := fromAgg.Values.NewSamplesIter()
+	samples.Next()
+	for ; tokens != nil && tokens.Next(); samples.Next() {
 		token := string(tokens.Value())
-		mid := fromAgg.RowMID(idx)
-		hist := legacyHistogramProto(fromAgg.RowSamples(idx))
+		mid := seq.MID(consts.DummyMID)
+		if mids != nil {
+			mid = seq.MID(mids.Value())
+			mids.Next()
+		}
+		hist := legacyHistogramProto(samples.Samples())
 
 		dst.Timeseries = append(dst.Timeseries, &storeapi.SearchResponse_Bin{
 			Label: token,
@@ -357,32 +372,32 @@ func aggValuesToProto(from *seq.AggregatableSamples) *storeapi.SearchResponse_Ag
 	values := &from.Values
 	encoded := &storeapi.SearchResponse_AggValues{Func: storeapi.MustProtoAggFunc(values.Func)}
 	for i := range from.Tokens {
-		encoded.Tokens = append(encoded.Tokens, from.Tokens[i].AppendTo(nil))
+		encoded.Tokens = append(encoded.Tokens, from.Tokens[i].Pack())
 	}
 	if from.MIDs != nil {
-		encoded.Mids = from.MIDs.AppendTo(nil)
+		encoded.Mids = from.MIDs.Pack()
 	}
 	columns := values.Func.RequiredValueColumns()
 	if columns.Totals {
-		encoded.Totals = values.Totals.AppendTo(nil)
+		encoded.Totals = values.Totals.Pack()
 	}
 	if columns.NotExists {
-		encoded.NotExists = values.NotExists.AppendTo(nil)
+		encoded.NotExists = values.NotExists.Pack()
 	}
 	if columns.Sums {
-		encoded.Sums = values.Sums.AppendTo(nil)
+		encoded.Sums = values.Sums.Pack()
 	}
 	if columns.Mins {
-		encoded.Mins = values.Mins.AppendTo(nil)
+		encoded.Mins = values.Mins.Pack()
 	}
 	if columns.Maxs {
-		encoded.Maxs = values.Maxs.AppendTo(nil)
+		encoded.Maxs = values.Maxs.Pack()
 	}
 	if columns.Quantiles {
-		encoded.Quantiles = values.Quantiles.AppendTo(nil)
+		encoded.Quantiles = values.Quantiles.Pack()
 	}
 	if columns.UniqueIDs {
-		encoded.UniqueIds = values.UniqueIDs.AppendTo(nil)
+		encoded.UniqueIds = values.UniqueIDs.Pack()
 	}
 	return encoded
 }
