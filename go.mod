@@ -15,6 +15,7 @@ require (
 	github.com/bits-and-blooms/bitset v1.26.0
 	github.com/buger/jsonparser v1.6.1
 	github.com/c2h5oh/datasize v0.0.0-20200112174442-28bbd4740fee
+	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/cep21/circuit/v3 v3.2.2
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/felixge/fgprof v0.9.5
