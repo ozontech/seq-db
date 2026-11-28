@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/seq"
 	"github.com/ozontech/seq-db/tokenizer"
@@ -213,7 +214,7 @@ func TestProcessBulkBulkIDsReset(t *testing.T) {
 		seq.TokenizerTypeText: tokenizer.NewTextTokenizer(1024, false, true, 8192),
 	}
 
-	proc := NewProcessor(mapping, tokenizers, 0, 0, false)
+	proc := NewProcessor(mapping, tokenizers, 0, 0, config.DocIDModeTsAndRand)
 
 	readNext := func(docs ...string) func() ([]byte, error) {
 		i := 0
@@ -248,7 +249,7 @@ func TestProcessorRidHash(t *testing.T) {
 		seq.TokenizerTypeText: tokenizer.NewTextTokenizer(1024, false, true, 8192),
 	}
 
-	proc := NewProcessor(mapping, tokenizers, 0, 0, true)
+	proc := NewProcessor(mapping, tokenizers, 0, 0, config.DocIDModeTsAndHash)
 
 	doc := []byte(`{"message": "a", "ts": "2024-04-19 18:04:25.999"}`)
 
@@ -273,7 +274,7 @@ func TestProcessBulkSkipsDuplicates(t *testing.T) {
 		seq.TokenizerTypeText: tokenizer.NewTextTokenizer(1024, false, true, 8192),
 	}
 
-	proc := NewProcessor(mapping, tokenizers, 0, 0, true)
+	proc := NewProcessor(mapping, tokenizers, 0, 0, config.DocIDModeTsAndHash)
 
 	readNext := func(docs ...string) func() ([]byte, error) {
 		i := 0
@@ -295,19 +296,6 @@ func TestProcessBulkSkipsDuplicates(t *testing.T) {
 	require.Len(t, proc.bulkIDs, 2)
 }
 
-func TestParseRidMode(t *testing.T) {
-	byHash, err := ParseRidMode("rand")
-	require.NoError(t, err)
-	require.False(t, byHash)
-
-	byHash, err = ParseRidMode("hash")
-	require.NoError(t, err)
-	require.True(t, byHash)
-
-	_, err = ParseRidMode("unknown")
-	require.Error(t, err)
-}
-
 func TestRIDFromDocContent(t *testing.T) {
 	r := require.New(t)
 
@@ -322,7 +310,7 @@ func TestRIDFromDocContent(t *testing.T) {
 	newProc := func() *Processor {
 		return NewProcessor(mapping, map[seq.TokenizerType]tokenizer.Tokenizer{
 			seq.TokenizerTypeKeyword: tokenizer.NewKeywordTokenizer(20, false, true),
-		}, 0, 0, true)
+		}, 0, 0, config.DocIDModeTsAndHash)
 	}
 
 	now := time.Now()

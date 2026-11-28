@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
+	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/proxy/search"
 	"github.com/ozontech/seq-db/proxy/stores"
@@ -345,8 +346,8 @@ func TestSingleSuite(t *testing.T) {
 	}
 }
 
-// HashRidTestSuite runs with indexing.rid_mode=hash on the ingestor, so
-// documents with identical content and timestamp share one seq.ID.
+// HashRidTestSuite runs with indexing.doc_id_mode=ts_and_hash on the
+// ingestor, so documents with identical content and timestamp share one seq.ID.
 type HashRidTestSuite struct {
 	suites.Single
 }
@@ -357,7 +358,7 @@ func TestHashRidSuite(t *testing.T) {
 		IngestorCount: 1,
 		HotShards:     1,
 		HotFactor:     1,
-		RidByHash:     true,
+		DocIDMode:     config.DocIDModeTsAndHash,
 	}
 	t.Parallel()
 	suite.Run(t, &HashRidTestSuite{Single: *suites.NewSingle(cfg)})

@@ -13,6 +13,7 @@ import (
 	insaneJSON "github.com/ozontech/insane-json"
 	"go.uber.org/zap"
 
+	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/seq"
@@ -26,21 +27,10 @@ var (
 	futureDelays = bulkTimeErrors.WithLabelValues("future_delay")
 )
 
-func ParseRidMode(s string) (bool, error) {
-	switch s {
-	case "rand":
-		return false, nil
-	case "hash":
-		return true, nil
-	default:
-		return false, fmt.Errorf("unknown rid mode: %q (must be \"rand\" or \"hash\")", s)
-	}
-}
-
 // Processor accumulates meta and docs from a single bulk
 // returns bulk request ready to be sent to store
 type Processor struct {
-	ridByHash   bool
+	docIDMode   config.DocIDMode
 	drift       time.Duration
 	futureDrift time.Duration
 
@@ -54,9 +44,9 @@ func init() {
 	insaneJSON.MapUseThreshold = math.MaxInt32
 }
 
-func NewProcessor(mapping seq.Mapping, tokenizers map[seq.TokenizerType]tokenizer.Tokenizer, drift, futureDrift time.Duration, ridByHash bool) *Processor {
+func NewProcessor(mapping seq.Mapping, tokenizers map[seq.TokenizerType]tokenizer.Tokenizer, drift, futureDrift time.Duration, docIDMode config.DocIDMode) *Processor {
 	return &Processor{
-		ridByHash:   ridByHash,
+		docIDMode:   docIDMode,
 		drift:       drift,
 		futureDrift: futureDrift,
 		indexer: &indexer{
@@ -90,7 +80,7 @@ func (p *Processor) ProcessDoc(doc []byte, requestTime time.Time) ([]byte, []Met
 	id := seq.NewID(docTime, p.rid(doc))
 	if _, ok := p.bulkIDs[id]; ok {
 		ridCollisions.Inc()
-		if p.ridByHash {
+		if p.docIDMode == config.DocIDModeTsAndHash {
 			return nil, nil, nil
 		}
 		for {
@@ -108,7 +98,7 @@ func (p *Processor) ProcessDoc(doc []byte, requestTime time.Time) ([]byte, []Met
 }
 
 func (p *Processor) rid(doc []byte) uint64 {
-	if p.ridByHash {
+	if p.docIDMode == config.DocIDModeTsAndHash {
 		return xxhash.Sum64(doc)
 	}
 	return rand.Uint64()

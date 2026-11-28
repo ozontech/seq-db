@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/ozontech/seq-db/buildinfo"
+	seqdbconfig "github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/fracmanager"
@@ -55,7 +56,7 @@ type TestingEnvConfig struct {
 
 	Mapping        seq.Mapping
 	IndexAllFields bool
-	RidByHash      bool
+	DocIDMode      seqdbconfig.DocIDMode
 
 	S3Cli *seqs3.Client
 }
@@ -362,7 +363,7 @@ func MakeIngestors(cfg *TestingEnvConfig, hot, cold [][]string) []*Ingestor {
 					MaxInflightBulks:       0,
 					AllowedTimeDrift:       24 * time.Hour,
 					FutureAllowedTimeDrift: 24 * time.Hour,
-					RidByHash:              cfg.RidByHash,
+					DocIDMode:              cfg.DocIDMode,
 					MappingProvider:        mappingProvider,
 					MaxTokenSize:           consts.DefaultMaxTokenSize,
 					CaseSensitive:          false,

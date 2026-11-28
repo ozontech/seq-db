@@ -24,7 +24,6 @@ import (
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/fracmanager"
-	"github.com/ozontech/seq-db/indexer"
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/mappingprovider"
 	"github.com/ozontech/seq-db/network/circuitbreaker"
@@ -224,11 +223,7 @@ func startProxy(
 		},
 	}
 
-	ridByHash, err := indexer.ParseRidMode(cfg.Indexing.RidMode)
-	if err != nil {
-		logger.Panic("failed to parse rid mode", zap.Error(err))
-	}
-	pconfig.Bulk.RidByHash = ridByHash
+	pconfig.Bulk.DocIDMode = cfg.Indexing.DocIDMode
 
 	ingestor, err := proxyapi.NewIngestor(pconfig, inMemory)
 	if err != nil {
