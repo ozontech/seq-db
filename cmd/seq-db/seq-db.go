@@ -220,10 +220,9 @@ func startProxy(
 			DocsZSTDCompressLevel:  cfg.Compression.DocsZstdCompressionLevel,
 			MetasZSTDCompressLevel: cfg.Compression.MetasZstdCompressionLevel,
 			MaxDocumentSize:        int(cfg.Limits.DocSize),
+			DocIDMode:              cfg.Indexing.DocIDMode,
 		},
 	}
-
-	pconfig.Bulk.DocIDMode = cfg.Indexing.DocIDMode
 
 	ingestor, err := proxyapi.NewIngestor(pconfig, inMemory)
 	if err != nil {
