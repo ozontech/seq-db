@@ -87,11 +87,11 @@ flag a built-in default mapping is used (`level`, `service` — keyword;
 `mapping.path` and `indexing.case_sensitive` from it are used when the
 corresponding explicit flags are not set. Without the flag IDs are generated
 in the default `ts_and_rand` mode. When running inside a seq-db container,
-use [utils/run.sh](../../utils/README.md) to pick up the config of the
+use [utils/with-config.sh](../../utils/README.md) to pick up the config of the
 running process automatically:
 
 ```bash
-cat docs.jsonl | /seq-db/util.sh fraction seal <frac>
+cat docs.jsonl | /seq-db/with-config.sh fraction seal <frac>
 ```
 
 ## Limitations

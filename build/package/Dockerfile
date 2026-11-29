@@ -43,6 +43,6 @@ WORKDIR /seq-db
 COPY --from=build /seq-db/seq-db /seq-db/seq-db
 COPY --from=build /seq-db/fraction /seq-db/fraction
 COPY --from=build /seq-db/replay /seq-db/replay
-COPY --from=build /seq-db/utils/run.sh /seq-db/util.sh
+COPY --from=build /seq-db/utils/with-config.sh /seq-db/with-config.sh
 
 ENTRYPOINT [ "./seq-db" ]

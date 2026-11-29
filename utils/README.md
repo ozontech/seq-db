@@ -1,6 +1,6 @@
 # seq-db CLI helpers
 
-`run.sh` runs a seq-db CLI tool (`cmd/replay`, `cmd/fraction`) with `--config`
+`with-config.sh` runs a seq-db CLI tool (`cmd/replay`, `cmd/fraction`) with `--config`
 pointing to the config file of the seq-db process running in the same
 container, so the tool generates document IDs, tokenizes and maps fields
 exactly like the running instance does.
@@ -13,7 +13,7 @@ the command runs as-is and the tool falls back to its defaults.
 
 In the container image (built from `build/package/Dockerfile`) the binaries
 live next to seq-db in `/seq-db` and the script is shipped as
-`/seq-db/util.sh`; it resolves bare tool names like `replay` and `fraction`
+`/seq-db/with-config.sh`; it resolves bare tool names like `replay` and `fraction`
 against its own directory when they are not on `PATH`. For local runs,
 `make build` puts the binaries into `bin/<os>-<arch>/`.
 
@@ -21,11 +21,11 @@ against its own directory when they are not on `PATH`. For local runs,
 
 ```bash
 # inside a seq-db container: re-ingest docs of a fraction through the proxy
-/seq-db/util.sh replay ./data/proxy/frac_000123
+/seq-db/with-config.sh replay ./data/proxy/frac_000123
 
 # same, but straight to a store (mapping from the running seq-db config is
 # used to build metas)
-/seq-db/util.sh replay ./data/store/frac_000123 --mode=store --address=localhost:9003
+/seq-db/with-config.sh replay ./data/store/frac_000123 --mode=store --address=localhost:9003
 ```
 
 Without the wrapper the explicit flags are equivalent:
@@ -40,7 +40,7 @@ replay ./data/store/frac_000123 --mode=store --address=localhost:9003 \
 ```bash
 # inside a seq-db container: seal JSON docs with the config of the running
 # instance
-cat docs.jsonl | /seq-db/util.sh fraction seal ./frac_000123
+cat docs.jsonl | /seq-db/with-config.sh fraction seal ./frac_000123
 
 # decode (does not need a config)
 go run ./cmd/fraction decode --only=info,docs ./frac_000123
