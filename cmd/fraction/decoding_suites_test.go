@@ -35,6 +35,7 @@ func (s *FractionDecoderTestSuite) sealDocs(docsPerDocBlock int) {
 	err := sealFraction(
 		s.fracName,
 		"",
+		"",
 		strings.NewReader(strings.Join(docLines(s.T(), testDocs), "\n")),
 		docsPerDocBlock,
 	)

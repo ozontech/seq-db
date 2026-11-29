@@ -20,6 +20,15 @@ const (
 	DocIDModeTsAndHash DocIDMode = "ts_and_hash"
 )
 
+var docIDModes = []string{
+	string(DocIDModeTsAndRand),
+	string(DocIDModeTsAndHash),
+}
+
+func (m DocIDMode) Valid() bool {
+	return oneOf("indexing.doc_id_mode", docIDModes, string(m))() == nil
+}
+
 func Parse(path string) (Config, error) {
 	var c Config
 	c.QueryOptimization.MaterializedColumnAgg.Enabled = true

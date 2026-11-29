@@ -32,6 +32,7 @@ func newStoreSender(
 	address string,
 	mapping seq.Mapping,
 	caseSensitive bool,
+	docIDMode config.DocIDMode,
 ) (*storeSender, error) {
 	conn, err := grpc.NewClient(
 		address,
@@ -45,6 +46,7 @@ func newStoreSender(
 		storeapi.NewStoreApiClient(conn),
 		mapping,
 		caseSensitive,
+		docIDMode,
 	), nil
 }
 
@@ -52,6 +54,7 @@ func newStoreSenderWithClient(
 	client storeapi.StoreApiClient,
 	mapping seq.Mapping,
 	caseSensitive bool,
+	docIDMode config.DocIDMode,
 ) *storeSender {
 	tokenizers := map[seq.TokenizerType]tokenizer.Tokenizer{
 		seq.TokenizerTypeText:    tokenizer.NewTextTokenizer(consts.DefaultMaxTokenSize, caseSensitive, true, consts.MaxTextFieldValueLength),
@@ -62,7 +65,7 @@ func newStoreSenderWithClient(
 
 	return &storeSender{
 		client: client,
-		proc:   indexer.NewProcessor(mapping, tokenizers, 0, 0, config.DocIDModeTsAndRand),
+		proc:   indexer.NewProcessor(mapping, tokenizers, 0, 0, docIDMode),
 		comp:   indexer.GetDocsMetasCompressor(1, 1),
 	}
 }

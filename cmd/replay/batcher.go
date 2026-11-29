@@ -7,6 +7,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/logger"
 )
@@ -20,6 +21,7 @@ type bulkSender interface {
 func newSender(
 	mode, address, mappingPath string,
 	caseSensitive bool,
+	docIDMode config.DocIDMode,
 ) (bulkSender, error) {
 	switch mode {
 	case modeProxy:
@@ -34,7 +36,7 @@ func newSender(
 			return nil, err
 		}
 
-		s, err := newStoreSender(address, mapping, caseSensitive)
+		s, err := newStoreSender(address, mapping, caseSensitive, docIDMode)
 		if err != nil {
 			return nil, err
 		}

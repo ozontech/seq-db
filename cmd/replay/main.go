@@ -25,8 +25,9 @@ func main() {
 	app.Flag("address", "address of the proxy HTTP endpoint or the store gRPC endpoint").
 		Default("http://localhost:9002").StringVar(&replayCmd.address)
 	app.Flag("batch-size", "number of documents per bulk request").Default("1000").IntVar(&replayCmd.batchSize)
-	app.Flag("case-sensitive", "enable tokenizer case sensitivity").BoolVar(&replayCmd.caseSensitive)
-	app.Flag("mapping", "path to mapping YAML, required in store mode to build metas").ExistingFileVar(&replayCmd.mappingPath)
+	app.Flag("case-sensitive", "enable tokenizer case sensitivity, overrides indexing.case_sensitive from --config").SetValue(&replayCmd.caseSensitive)
+	app.Flag("mapping", "path to mapping YAML, overrides mapping.path from --config").ExistingFileVar(&replayCmd.mappingPath)
+	app.Flag("config", "path to seq-db config, supplies doc_id_mode, mapping and case sensitivity when not set explicitly").ExistingFileVar(&replayCmd.configPath)
 	app.Flag("dry-run", "only read the docs file and count documents without sending").BoolVar(&replayCmd.dryRun)
 
 	kingpin.MustParse(app.Parse(os.Args[1:]))

@@ -9,6 +9,7 @@ import (
 	"github.com/alecthomas/units"
 
 	"github.com/ozontech/seq-db/cache"
+	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/frac/active"
 	"github.com/ozontech/seq-db/node"
@@ -30,23 +31,40 @@ const (
 // result into the fraction files at <frac>. Used to produce fractions for
 // decoding in tests and local debugging.
 func sealFraction(
-	fracName, mappingPath string,
+	fracName, mappingPath, configPath string,
 	r io.Reader,
 	docsPerDocBlock int,
 ) error {
+	docIDMode := config.DocIDModeTsAndRand
+	caseSensitive := false
+	if configPath != "" {
+		cfg, err := config.Parse(configPath)
+		if err != nil {
+			return fmt.Errorf("cannot parse config file: %w", err)
+		}
+		if !cfg.Indexing.DocIDMode.Valid() {
+			return fmt.Errorf("invalid indexing.doc_id_mode %q in %s", cfg.Indexing.DocIDMode, configPath)
+		}
+		docIDMode = cfg.Indexing.DocIDMode
+		caseSensitive = cfg.Indexing.CaseSensitive
+		if mappingPath == "" && cfg.Mapping.Path != "auto" {
+			mappingPath = cfg.Mapping.Path
+		}
+	}
+
 	mapping, err := getMapping(mappingPath)
 	if err != nil {
 		return fmt.Errorf("error while getting mapping: %w", err)
 	}
 
 	tokenizers := map[seq.TokenizerType]tokenizer.Tokenizer{
-		seq.TokenizerTypeKeyword: tokenizer.NewKeywordTokenizer(20, false, true),
-		seq.TokenizerTypeText:    tokenizer.NewTextTokenizer(20, false, true, 100),
-		seq.TokenizerTypePath:    tokenizer.NewPathTokenizer(512, false, true),
+		seq.TokenizerTypeKeyword: tokenizer.NewKeywordTokenizer(20, caseSensitive, true),
+		seq.TokenizerTypeText:    tokenizer.NewTextTokenizer(20, caseSensitive, true, 100),
+		seq.TokenizerTypePath:    tokenizer.NewPathTokenizer(512, caseSensitive, true),
 		seq.TokenizerTypeExists:  tokenizer.NewExistsTokenizer(),
 	}
 
-	docs, err := newDocReader(r, mapping, tokenizers, docsPerDocBlock)
+	docs, err := newDocReader(r, mapping, tokenizers, docsPerDocBlock, docIDMode)
 	if err != nil {
 		return fmt.Errorf("cannot read docs: %w", err)
 	}

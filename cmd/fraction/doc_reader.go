@@ -29,13 +29,14 @@ func newDocReader(
 	mapping seq.Mapping,
 	tokenizers map[seq.TokenizerType]tokenizer.Tokenizer,
 	docsPerDockBlock int,
+	docIDMode config.DocIDMode,
 ) (*docReader, error) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 1024*1024), 16*1024*1024)
 
 	return &docReader{
 		scanner:         scanner,
-		proc:            indexer.NewProcessor(mapping, tokenizers, 0, 0, config.DocIDModeTsAndRand),
+		proc:            indexer.NewProcessor(mapping, tokenizers, 0, 0, docIDMode),
 		docsPerDocBlock: docsPerDockBlock,
 	}, nil
 }
