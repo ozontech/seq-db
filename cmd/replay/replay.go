@@ -32,8 +32,8 @@ type cmdReplay struct {
 }
 
 // boolFlag is a boolean kingpin flag that remembers whether it was set
-// explicitly, unlike BoolVar which cannot distinguish an unset flag from
-// an explicit --flag=false.
+// explicitly: isSet tells an unset flag (take the value from --config)
+// apart from an explicit --flag=false.
 type boolFlag struct {
 	value bool
 	isSet bool
