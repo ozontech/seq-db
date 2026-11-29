@@ -21,12 +21,14 @@ func (c *cmdDecode) run() error {
 type cmdSeal struct {
 	frac    string
 	mapping string
+	config  string
 }
 
 func (c *cmdSeal) run() error {
 	return sealFraction(
 		c.frac,
 		c.mapping,
+		c.config,
 		os.Stdin,
 		defaultDocsPerDocBlock,
 	)
@@ -68,6 +70,8 @@ func main() {
 	seal.Arg("frac", "base file name of a fraction (without file suffix)").Required().StringVar(&sealCmd.frac)
 	seal.Flag("mapping", "path to mapping YAML to use instead of the built-in default").
 		ExistingFileVar(&sealCmd.mapping)
+	seal.Flag("config", "path to seq-db config, supplies doc_id_mode, mapping and case sensitivity when not set explicitly").
+		ExistingFileVar(&sealCmd.config)
 
 	switch kingpin.MustParse(app.Parse(os.Args[1:])) {
 	case decode.FullCommand():

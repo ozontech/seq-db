@@ -45,7 +45,7 @@ func (c *Config) proxyValidations() []validateFn {
 		greaterThan("limits.inflight_bulks", 0, c.Limits.InflightBulks),
 		greaterThan("limits.doc_size", 0, c.Limits.DocSize),
 
-		oneOf("indexing.doc_id_mode", []string{string(DocIDModeTsAndRand), string(DocIDModeTsAndHash)}, string(c.Indexing.DocIDMode)),
+		oneOf("indexing.doc_id_mode", docIDModes, string(c.Indexing.DocIDMode)),
 	}
 }
 
@@ -117,15 +117,6 @@ func notEmpty[T comparable](field string, v T) validateFn {
 	}
 }
 
-func oneOf(field string, values []string, v string) validateFn {
-	return func() error {
-		if slices.Contains(values, v) {
-			return nil
-		}
-		return fmt.Errorf("field %q must be one of %v", field, values)
-	}
-}
-
 func greaterThan[T cmp.Ordered](field string, base, v T) validateFn {
 	return func() error {
 		if v <= base {
@@ -159,6 +150,15 @@ func greaterOrEqThan[T cmp.Ordered](field string, base, v T) validateFn {
 			)
 		}
 		return nil
+	}
+}
+
+func oneOf(field string, values []string, v string) validateFn {
+	return func() error {
+		if slices.Contains(values, v) {
+			return nil
+		}
+		return fmt.Errorf("field %q must be one of %v", field, values)
 	}
 }
 

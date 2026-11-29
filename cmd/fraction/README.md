@@ -83,6 +83,17 @@ cat docs.jsonl | go run ./cmd/fraction seal <frac>
 flag a built-in default mapping is used (`level`, `service` — keyword;
 `message` — text).
 
+`--config=<file>` — path to a seq-db config; `indexing.doc_id_mode`,
+`mapping.path` and `indexing.case_sensitive` from it are used when the
+corresponding explicit flags are not set. Without the flag IDs are generated
+in the default `ts_and_rand` mode. When running inside a seq-db container,
+use [utils/run.sh](../../utils/README.md) to pick up the config of the
+running process automatically:
+
+```bash
+cat docs.jsonl | /seq-db/util.sh fraction seal <frac>
+```
+
 ## Limitations
 
 - The fraction must be complete: all index files have to exist, even if

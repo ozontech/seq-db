@@ -15,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/storage"
 )
 
@@ -287,3 +288,39 @@ func newTestSender(url string) *proxySender {
 }
 
 func instantBackoff(int) time.Duration { return time.Millisecond }
+
+func TestIngestParams(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "seq-db.yaml")
+	cfg := `
+indexing:
+  doc_id_mode: ts_and_hash
+  case_sensitive: true
+mapping:
+  path: /configs/mapping.yaml
+`
+	require.NoError(t, os.WriteFile(cfgPath, []byte(cfg), 0o644))
+
+	mode, mapping, caseSensitive, err := (&cmdReplay{configPath: cfgPath}).ingestParams()
+	require.NoError(t, err)
+	require.Equal(t, config.DocIDModeTsAndHash, mode)
+	require.Equal(t, "/configs/mapping.yaml", mapping)
+	require.True(t, caseSensitive)
+
+	mode, mapping, _, err = (&cmdReplay{
+		configPath:  cfgPath,
+		mappingPath: "/explicit/mapping.yaml",
+	}).ingestParams()
+	require.NoError(t, err)
+	require.Equal(t, config.DocIDModeTsAndHash, mode)
+	require.Equal(t, "/explicit/mapping.yaml", mapping)
+
+	cmd := &cmdReplay{configPath: cfgPath}
+	require.NoError(t, cmd.caseSensitive.Set("false"))
+	_, _, caseSensitive, err = cmd.ingestParams()
+	require.NoError(t, err)
+	require.False(t, caseSensitive)
+
+	mode, _, _, err = (&cmdReplay{}).ingestParams()
+	require.NoError(t, err)
+	require.Equal(t, config.DocIDModeTsAndRand, mode)
+}

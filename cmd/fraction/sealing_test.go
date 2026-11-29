@@ -32,7 +32,7 @@ func sealAndDecode(
 	fracName := filepath.Join(t.TempDir(), "frac_000001")
 	r := strings.NewReader(strings.Join(docs, "\n"))
 
-	err := sealFraction(fracName, mappingPath, r, docsPerDocBlock)
+	err := sealFraction(fracName, mappingPath, "", r, docsPerDocBlock)
 	require.NoError(t, err)
 
 	for _, suffix := range []string{
@@ -204,7 +204,7 @@ func TestSealFailures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fracName := filepath.Join(t.TempDir(), "frac_000001")
 
-			err := sealFraction(fracName, "", strings.NewReader(tt.in), defaultDocsPerDocBlock)
+			err := sealFraction(fracName, "", "", strings.NewReader(tt.in), defaultDocsPerDocBlock)
 			assert.Error(t, err)
 		})
 	}
@@ -231,7 +231,7 @@ func TestSealCustomMapping(t *testing.T) {
 func TestSealMissingMapping(t *testing.T) {
 	fracName := filepath.Join(t.TempDir(), "frac_000001")
 
-	err := sealFraction(fracName, filepath.Join(t.TempDir(), "no_such_mapping.yaml"), strings.NewReader(`{}`), defaultDocsPerDocBlock)
+	err := sealFraction(fracName, filepath.Join(t.TempDir(), "no_such_mapping.yaml"), "", strings.NewReader(`{}`), defaultDocsPerDocBlock)
 	assert.Error(t, err)
 }
 
@@ -242,7 +242,7 @@ func TestSealInvalidMapping(t *testing.T) {
 
 	fracName := filepath.Join(t.TempDir(), "frac_000001")
 
-	err = sealFraction(fracName, mapping, strings.NewReader(`{}`), defaultDocsPerDocBlock)
+	err = sealFraction(fracName, mapping, "", strings.NewReader(`{}`), defaultDocsPerDocBlock)
 	assert.Error(t, err)
 }
 
@@ -275,4 +275,14 @@ func docTexts(docs []docRecord) []string {
 		texts[i] = doc.Doc
 	}
 	return texts
+}
+
+func TestSealMappingFromConfig(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "no_such_mapping.yaml")
+	cfgPath := filepath.Join(t.TempDir(), "seq-db.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte("mapping:\n  path: "+missing+"\n"), 0o644))
+
+	err := sealFraction(filepath.Join(t.TempDir(), "frac_000001"), "", cfgPath, strings.NewReader(`{}`), defaultDocsPerDocBlock)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.ErrorContains(t, err, missing)
 }

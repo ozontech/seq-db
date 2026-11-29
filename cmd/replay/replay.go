@@ -13,6 +13,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/storage"
@@ -25,8 +26,34 @@ type cmdReplay struct {
 	mode          string
 	batchSize     int
 	mappingPath   string
-	caseSensitive bool
+	configPath    string
+	caseSensitive boolFlag
 	dryRun        bool
+}
+
+// boolFlag is a boolean kingpin flag that remembers whether it was set
+// explicitly, unlike BoolVar which cannot distinguish an unset flag from
+// an explicit --flag=false.
+type boolFlag struct {
+	value bool
+	isSet bool
+}
+
+func (f *boolFlag) String() string {
+	return strconv.FormatBool(f.value)
+}
+
+func (f *boolFlag) Set(s string) error {
+	v, err := strconv.ParseBool(s)
+	if err != nil {
+		return err
+	}
+	f.value, f.isSet = v, true
+	return nil
+}
+
+func (f *boolFlag) IsBoolFlag() bool {
+	return true
 }
 
 func (c *cmdReplay) run(ctx context.Context) error {
@@ -34,11 +61,17 @@ func (c *cmdReplay) run(ctx context.Context) error {
 		return errors.New("batch-size must be positive")
 	}
 
+	docIDMode, mappingPath, caseSensitive, err := c.ingestParams()
+	if err != nil {
+		return err
+	}
+
 	sender, err := newSender(
 		c.mode,
 		c.address,
-		c.mappingPath,
-		c.caseSensitive,
+		mappingPath,
+		caseSensitive,
+		docIDMode,
 	)
 	if err != nil {
 		return err
@@ -106,6 +139,32 @@ func (c *cmdReplay) run(ctx context.Context) error {
 
 	logger.Info("finished replaying docs", zap.Int("total", batcher.sent))
 	return nil
+}
+
+// ingestParams resolves the document ID mode, mapping and tokenizer case
+// sensitivity from --config, letting the explicit --mapping and
+// --case-sensitive flags win over the config values.
+func (c *cmdReplay) ingestParams() (config.DocIDMode, string, bool, error) {
+	docIDMode := config.DocIDModeTsAndRand
+	mappingPath := c.mappingPath
+	caseSensitive := c.caseSensitive.value
+	if c.configPath != "" {
+		cfg, err := config.Parse(c.configPath)
+		if err != nil {
+			return "", "", false, fmt.Errorf("cannot parse config file: %w", err)
+		}
+		if !cfg.Indexing.DocIDMode.Valid() {
+			return "", "", false, fmt.Errorf("invalid indexing.doc_id_mode %q in %s", cfg.Indexing.DocIDMode, c.configPath)
+		}
+		docIDMode = cfg.Indexing.DocIDMode
+		if mappingPath == "" && cfg.Mapping.Path != "auto" {
+			mappingPath = cfg.Mapping.Path
+		}
+		if !c.caseSensitive.isSet {
+			caseSensitive = cfg.Indexing.CaseSensitive
+		}
+	}
+	return docIDMode, mappingPath, caseSensitive, nil
 }
 
 func readReplayOffset(path string) (int, error) {
