@@ -782,3 +782,34 @@ func TestEmptyAggregatableSamplesPerFunc(t *testing.T) {
 		agg.MemUsage()
 	}
 }
+
+func TestNewAggValuesAllocatesColumnsPerFunc(t *testing.T) {
+	tests := []struct {
+		fn         AggFunc
+		wantGrowth int
+	}{
+		{fn: AggFuncCount, wantGrowth: 800},
+		{fn: AggFuncSum, wantGrowth: 4000},
+		{fn: AggFuncMin, wantGrowth: 4000},
+		{fn: AggFuncMax, wantGrowth: 4000},
+		{fn: AggFuncAvg, wantGrowth: 4000},
+		{fn: AggFuncQuantile, wantGrowth: 5600},
+		{fn: AggFuncUnique, wantGrowth: 0},
+		{fn: AggFuncUniqueCount, wantGrowth: 2800},
+	}
+	for _, tt := range tests {
+		t.Run(tt.fn.String(), func(t *testing.T) {
+			empty := newAggValues(tt.fn, 0)
+			allocated := newAggValues(tt.fn, 100)
+			require.Equal(t, empty.memUsage()+tt.wantGrowth, allocated.memUsage())
+
+			require.NotNil(t, allocated.Totals)
+			require.NotNil(t, allocated.NotExists)
+			require.NotNil(t, allocated.Sums)
+			require.NotNil(t, allocated.Mins)
+			require.NotNil(t, allocated.Maxs)
+			require.NotNil(t, allocated.Quantiles)
+			require.NotNil(t, allocated.UniqueIDs)
+		})
+	}
+}

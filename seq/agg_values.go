@@ -19,16 +19,32 @@ type AggValues struct {
 }
 
 func newAggValues(fn AggFunc, capacity int) AggValues {
+	switch fn {
+	case AggFuncCount, AggFuncSum, AggFuncMin, AggFuncMax, AggFuncAvg,
+		AggFuncQuantile, AggFuncUnique, AggFuncUniqueCount:
+	default:
+		panic(fmt.Errorf("unsupported aggregation func %s", fn))
+	}
+
+	numericAgg := fn == AggFuncSum || fn == AggFuncMin || fn == AggFuncMax ||
+		fn == AggFuncAvg || fn == AggFuncQuantile
 	return AggValues{
 		Func:      fn,
-		Totals:    NewInt64Column(capacity),
-		NotExists: NewInt64Column(capacity),
-		Sums:      NewFloat64Column(capacity),
-		Mins:      NewFloat64Column(capacity),
-		Maxs:      NewFloat64Column(capacity),
-		Quantiles: NewArraysColumn[float64](capacity),
-		UniqueIDs: NewArraysColumn[uint32](capacity),
+		Totals:    NewInt64Column(columnCapacity(fn != AggFuncUnique, capacity)),
+		NotExists: NewInt64Column(columnCapacity(numericAgg || fn == AggFuncUniqueCount, capacity)),
+		Sums:      NewFloat64Column(columnCapacity(numericAgg, capacity)),
+		Mins:      NewFloat64Column(columnCapacity(numericAgg, capacity)),
+		Maxs:      NewFloat64Column(columnCapacity(numericAgg, capacity)),
+		Quantiles: NewArraysColumn[float64](columnCapacity(fn == AggFuncQuantile, capacity)),
+		UniqueIDs: NewArraysColumn[uint32](columnCapacity(fn == AggFuncUniqueCount, capacity)),
 	}
+}
+
+func columnCapacity(used bool, capacity int) int {
+	if used {
+		return capacity
+	}
+	return 0
 }
 
 func NewAggValuesFromSamples(fn AggFunc, samples []SamplesContainer) AggValues {
