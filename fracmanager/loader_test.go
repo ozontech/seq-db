@@ -15,7 +15,8 @@ import (
 	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
-	"github.com/ozontech/seq-db/frac/common"
+	"github.com/ozontech/seq-db/frac/active"
+	"github.com/ozontech/seq-db/frac/sealed"
 	"github.com/ozontech/seq-db/indexer"
 	"github.com/ozontech/seq-db/seq"
 )
@@ -28,7 +29,7 @@ func setupLoaderTest(t testing.TB, cfg *Config) (*fractionProvider, *Loader, fun
 	return fp, loader, tearDown
 }
 
-func appendDocsToActive(t testing.TB, active *frac.Active, docCount int) {
+func appendDocsToActive(t testing.TB, a *active.Active, docCount int) {
 	dp := indexer.NewTestDocProvider()
 	for i := 1; i <= docCount; i++ {
 		doc := []byte("{\"timestamp\": 0, \"message\": \"msg\"}")
@@ -38,7 +39,7 @@ func appendDocsToActive(t testing.TB, active *frac.Active, docCount int) {
 
 	wg := sync.WaitGroup{}
 	wg.Add(1)
-	err := active.Append(docs, metas, &wg)
+	err := a.Append(docs, metas, &wg)
 	assert.NoError(t, err)
 	wg.Wait()
 }
@@ -51,26 +52,26 @@ func TestReplayWithEmptyActive(t *testing.T) {
 	defer tearDown()
 
 	// fill data
-	actives := make([]*frac.Active, 0, fracCount)
+	actives := make([]*active.Active, 0, fracCount)
 	for i := 0; i < fracCount; i++ {
-		active := fp.CreateActive()
-		appendDocsToActive(t, active, 500+rand.Intn(100))
-		actives = append(actives, active)
+		a := fp.CreateActive()
+		appendDocsToActive(t, a, 500+rand.Intn(100))
+		actives = append(actives, a)
 	}
 	actives = append(actives, fp.CreateActive()) // last active frac is now empty
 
 	// replay and seal
-	active, sealed, err := loader.replayAndSeal(t.Context(), actives)
+	a, sealedFracs, err := loader.replayAndSeal(t.Context(), actives)
 	assert.NoError(t, err)
 
 	// check
-	assert.Equal(t, fracCount, len(sealed), "should replay same number of fractions")
+	assert.Equal(t, fracCount, len(sealedFracs), "should replay same number of fractions")
 	for i := 0; i < fracCount; i++ {
-		assert.Equal(t, actives[i].Info().Name(), sealed[i].Info().Name(), "fraction %d should have same name", i)
-		assert.Equal(t, actives[i].Info().DocsTotal, sealed[i].Info().DocsTotal, "fraction %d should have same doc count", i)
+		assert.Equal(t, actives[i].Info().Name(), sealedFracs[i].Info().Name(), "fraction %d should have same name", i)
+		assert.Equal(t, actives[i].Info().DocsTotal, sealedFracs[i].Info().DocsTotal, "fraction %d should have same doc count", i)
 	}
-	assert.Equal(t, actives[fracCount].Info().Name(), active.Info().Name(), "last replayed fraction should have the same name as last fraction")
-	assert.Equal(t, uint32(0), active.Info().DocsTotal, "last fraction should have no documents")
+	assert.Equal(t, actives[fracCount].Info().Name(), a.Info().Name(), "last replayed fraction should have the same name as last fraction")
+	assert.Equal(t, uint32(0), a.Info().DocsTotal, "last fraction should have no documents")
 }
 
 func TestReplayWithMultipleEmpty(t *testing.T) {
@@ -81,29 +82,29 @@ func TestReplayWithMultipleEmpty(t *testing.T) {
 	defer tearDown()
 
 	// fill data
-	nonEmpty := make([]*common.Info, 0)
-	actives := make([]*frac.Active, 0, fracCount)
+	nonEmpty := make([]*frac.Info, 0)
+	actives := make([]*active.Active, 0, fracCount)
 	for i := 0; i < fracCount; i++ {
-		active := fp.CreateActive()
+		a := fp.CreateActive()
 		if i%3 == 0 {
-			appendDocsToActive(t, active, 500+rand.Intn(100))
-			nonEmpty = append(nonEmpty, active.Info())
+			appendDocsToActive(t, a, 500+rand.Intn(100))
+			nonEmpty = append(nonEmpty, a.Info())
 		}
-		actives = append(actives, active)
+		actives = append(actives, a)
 	}
 	actives = append(actives, fp.CreateActive()) // last active frac is now empty
 
 	// replay and seal
-	active, sealed, err := loader.replayAndSeal(t.Context(), actives)
+	a, sealedFracs, err := loader.replayAndSeal(t.Context(), actives)
 	assert.NoError(t, err)
 
 	// checks
-	assert.Equal(t, len(nonEmpty), len(sealed), "non empty frac count doesn't match")
+	assert.Equal(t, len(nonEmpty), len(sealedFracs), "non empty frac count doesn't match")
 	for i, info := range nonEmpty {
-		assert.Equal(t, info.Name(), sealed[i].Info().Name(), "fraction %d should have same name", i)
-		assert.Equal(t, info.DocsTotal, sealed[i].Info().DocsTotal, "fraction %d should have same doc count", i)
+		assert.Equal(t, info.Name(), sealedFracs[i].Info().Name(), "fraction %d should have same name", i)
+		assert.Equal(t, info.DocsTotal, sealedFracs[i].Info().DocsTotal, "fraction %d should have same doc count", i)
 	}
-	assert.Equal(t, uint32(0), active.Info().DocsTotal, "new active fraction should be empty")
+	assert.Equal(t, uint32(0), a.Info().DocsTotal, "new active fraction should be empty")
 }
 
 func TestReplayMultiple(t *testing.T) {
@@ -114,28 +115,28 @@ func TestReplayMultiple(t *testing.T) {
 	defer tearDown()
 
 	// fill data
-	actives := make([]*frac.Active, 0, fracCount)
+	actives := make([]*active.Active, 0, fracCount)
 	for i := 0; i < fracCount; i++ {
-		active := fp.CreateActive()
-		appendDocsToActive(t, active, 500+rand.Intn(100))
-		actives = append(actives, active)
+		a := fp.CreateActive()
+		appendDocsToActive(t, a, 500+rand.Intn(100))
+		actives = append(actives, a)
 	}
-	active := fp.CreateActive()
-	appendDocsToActive(t, active, 5)
-	actives = append(actives, active)
+	a := fp.CreateActive()
+	appendDocsToActive(t, a, 5)
+	actives = append(actives, a)
 
 	// replay and seal
-	active, sealed, err := loader.replayAndSeal(t.Context(), actives)
+	a, sealedFracs, err := loader.replayAndSeal(t.Context(), actives)
 	assert.NoError(t, err)
 
 	// checks
-	assert.Equal(t, len(actives), len(sealed)+1, "should replay same number of fractions")
+	assert.Equal(t, len(actives), len(sealedFracs)+1, "should replay same number of fractions")
 	for i := 0; i < fracCount; i++ {
-		assert.Equal(t, actives[i].Info().Name(), sealed[i].Info().Name(), "fraction %d should have the same name", i)
-		assert.Equal(t, actives[i].Info().DocsTotal, sealed[i].Info().DocsTotal, "fraction %d should have the same doc count", i)
+		assert.Equal(t, actives[i].Info().Name(), sealedFracs[i].Info().Name(), "fraction %d should have the same name", i)
+		assert.Equal(t, actives[i].Info().DocsTotal, sealedFracs[i].Info().DocsTotal, "fraction %d should have the same doc count", i)
 	}
-	assert.Equal(t, actives[fracCount].Info().Name(), active.Info().Name(), "new active fraction should have the same name")
-	assert.Equal(t, uint32(5), active.Info().DocsTotal, "new active fraction should not be empty")
+	assert.Equal(t, actives[fracCount].Info().Name(), a.Info().Name(), "new active fraction should have the same name")
+	assert.Equal(t, uint32(5), a.Info().DocsTotal, "new active fraction should not be empty")
 }
 
 func TestReplaySingleEmpty(t *testing.T) {
@@ -144,16 +145,16 @@ func TestReplaySingleEmpty(t *testing.T) {
 	defer tearDown()
 
 	// fill data: one empty fraction
-	actives := []*frac.Active{fp.CreateActive()}
+	actives := []*active.Active{fp.CreateActive()}
 
 	// replay and seal
-	active, sealed, err := loader.replayAndSeal(t.Context(), actives)
+	a, sealedFracs, err := loader.replayAndSeal(t.Context(), actives)
 	assert.NoError(t, err)
 
 	// checks
-	assert.Equal(t, len(sealed), 0, "no sealed")
-	assert.Equal(t, actives[0].Info().Name(), active.Info().Name(), "replayed fraction should have the same name")
-	assert.Equal(t, uint32(0), active.Info().DocsTotal, "no docs")
+	assert.Equal(t, len(sealedFracs), 0, "no sealed")
+	assert.Equal(t, actives[0].Info().Name(), a.Info().Name(), "replayed fraction should have the same name")
+	assert.Equal(t, uint32(0), a.Info().DocsTotal, "no docs")
 }
 
 func TestReplayContextCancel(t *testing.T) {
@@ -164,11 +165,11 @@ func TestReplayContextCancel(t *testing.T) {
 	defer tearDown()
 
 	// fill data
-	actives := make([]*frac.Active, 0, fracCount)
+	actives := make([]*active.Active, 0, fracCount)
 	for i := 0; i < fracCount; i++ {
-		active := fp.CreateActive()
-		appendDocsToActive(t, active, 500+rand.Intn(100))
-		actives = append(actives, active)
+		a := fp.CreateActive()
+		appendDocsToActive(t, a, 500+rand.Intn(100))
+		actives = append(actives, a)
 	}
 	actives = append(actives, fp.CreateActive())
 
@@ -189,16 +190,16 @@ func TestReplaySingleNonEmpty(t *testing.T) {
 	defer tearDown()
 
 	// fill data
-	actives := []*frac.Active{fp.CreateActive()}
+	actives := []*active.Active{fp.CreateActive()}
 	appendDocsToActive(t, actives[0], 500+rand.Intn(100))
 
 	// replay and seal
-	active, sealed, err := loader.replayAndSeal(t.Context(), actives)
+	a, sealedFracs, err := loader.replayAndSeal(t.Context(), actives)
 	assert.NoError(t, err)
 
-	assert.Equal(t, 0, len(sealed), "sealed should be empty")
-	assert.Equal(t, active.Info().Name(), actives[0].Info().Name(), "should have the same name")
-	assert.Equal(t, active.Info().DocsTotal, actives[0].Info().DocsTotal, "should have the same doc count for replayed frac")
+	assert.Equal(t, 0, len(sealedFracs), "sealed should be empty")
+	assert.Equal(t, a.Info().Name(), actives[0].Info().Name(), "should have the same name")
+	assert.Equal(t, a.Info().DocsTotal, actives[0].Info().DocsTotal, "should have the same doc count for replayed frac")
 }
 
 func TestDiscover(t *testing.T) {
@@ -209,7 +210,7 @@ func TestDiscover(t *testing.T) {
 	defer tearDown()
 
 	// make some sealed fracs
-	expectedSealed := map[string]*frac.Sealed{}
+	expectedSealed := map[string]*sealed.Sealed{}
 	for range fracCount {
 		a := fp.CreateActive()
 		appendDocsToActive(t, a, 10+rand.Intn(10))
@@ -219,7 +220,7 @@ func TestDiscover(t *testing.T) {
 	}
 
 	// make half sealed fracs remote
-	expectedRemote := map[string]*frac.Remote{}
+	expectedRemote := map[string]*sealed.Remote{}
 	for n, s := range expectedSealed {
 		if rand.Intn(2) != 0 {
 			continue
@@ -245,7 +246,7 @@ func TestDiscover(t *testing.T) {
 		if rand.Intn(2) != 0 {
 			continue
 		}
-		r.Suicide()
+		assert.NoError(t, r.Suicide(t.Context()))
 		delete(expectedRemote, n)
 	}
 
@@ -254,7 +255,7 @@ func TestDiscover(t *testing.T) {
 	appendDocsToActive(t, a, 10+rand.Intn(10))
 
 	// discover from FS
-	actives, locals, remotes, err := loader.discover(t.Context())
+	actives, locals, remotes, _, err := loader.discover(t.Context())
 	assert.NoError(t, err)
 
 	// checks
@@ -308,7 +309,7 @@ func TestDiscover_RemoteFileWithInfo(t *testing.T) {
 	s.Suicide()
 
 	// Now discover from FS.
-	actives, locals, remotes, err := loader.discover(t.Context())
+	actives, locals, remotes, _, err := loader.discover(t.Context())
 	require.NoError(t, err)
 
 	assert.Empty(t, actives, "no active fractions expected")
@@ -348,7 +349,7 @@ func TestDiscover_EmptyRemote_NewIndex(t *testing.T) {
 	createEmptyRemoteFile(t, basePath)
 
 	// Discover from FS.
-	actives, locals, remotes, err := loader.discover(t.Context())
+	actives, locals, remotes, _, err := loader.discover(t.Context())
 	require.NoError(t, err)
 
 	assert.Empty(t, actives, "no active fractions expected")
@@ -385,7 +386,7 @@ func TestDiscover_EmptyRemote_CacheLegacy(t *testing.T) {
 
 	// Add cached Info with BinaryDataVer < V3 (simulating legacy)
 	// and IndexOnDisk > 0 so NewRemote fast path (info.IndexOnDisk > 0) works.
-	cachedInfo := &common.Info{
+	cachedInfo := &frac.Info{
 		Path:          basePath,
 		DocsTotal:     r.Info().DocsTotal,
 		BinaryDataVer: config.BinaryDataV2, // < V3 — legacy
@@ -396,7 +397,7 @@ func TestDiscover_EmptyRemote_CacheLegacy(t *testing.T) {
 	require.NoError(t, err)
 
 	// Discover from FS.
-	actives, locals, remotes, err := loader.discover(t.Context())
+	actives, locals, remotes, _, err := loader.discover(t.Context())
 	require.NoError(t, err)
 
 	assert.Empty(t, actives, "no active fractions expected")
@@ -437,7 +438,7 @@ func TestDiscover_EmptyRemote_CacheNew(t *testing.T) {
 	createEmptyRemoteFile(t, basePath)
 
 	// Discover from FS.
-	actives, locals, remotes, err := loader.discover(t.Context())
+	actives, locals, remotes, _, err := loader.discover(t.Context())
 	require.NoError(t, err)
 
 	assert.Empty(t, actives, "no active fractions expected")
@@ -459,7 +460,7 @@ func TestLoadRemote_Legacy(t *testing.T) {
 	basePath := filepath.Join(fp.config.DataDir, baseName)
 
 	// Create cached Info with IndexOnDisk > 0 (legacy, fast path).
-	cachedInfo := &common.Info{
+	cachedInfo := &frac.Info{
 		Path:          basePath,
 		BinaryDataVer: config.BinaryDataV2,
 		DocsTotal:     100,
@@ -471,4 +472,165 @@ func TestLoadRemote_Legacy(t *testing.T) {
 	remote := loader.loadRemote(t.Context(), basePath, loadedInfoCache)
 	require.NotNil(t, remote)
 	assert.True(t, remote.IsSingleIndex(), "should be legacy")
+}
+
+// TestDiscover_ZombieRemote verifies recovery of an interrupted offloading:
+// ._remote without .remote and without local files is a remote zombie - it
+// is not loaded as searchable, its local leftovers are dropped, and it is
+// returned for remote deletion (performed by maintenance ticks).
+func TestDiscover_ZombieRemote(t *testing.T) {
+	fp, loader, tearDown := setupLoaderTest(t, nil)
+	defer tearDown()
+
+	// Create a sealed fraction and offload it — this creates real files in S3.
+	a := fp.CreateActive()
+	appendDocsToActive(t, a, 10)
+	s, err := fp.Seal(a)
+	require.NoError(t, err)
+
+	r, err := fp.Offload(t.Context(), s)
+	require.NoError(t, err)
+	require.NotNil(t, r)
+
+	// Simulate a lost fraction: local files are gone (removed after commit,
+	// as cleanupRemoteFrac does), but the .remote marker was left as a
+	// leftover ._remote intent marker.
+	basePath := r.BaseFileName
+	for _, suffix := range []string{
+		consts.DocsFileSuffix, consts.SdocsFileSuffix,
+		consts.InfoFileSuffix, consts.TokenFileSuffix,
+		consts.OffsetsFileSuffix, consts.IDFileSuffix, consts.LIDFileSuffix,
+	} {
+		err := os.Remove(basePath + suffix)
+		if err != nil && !os.IsNotExist(err) {
+			require.NoError(t, err)
+		}
+	}
+	err = os.Rename(basePath+consts.RemoteFractionSuffix, basePath+consts.RemoteFractionTmpSuffix)
+	require.NoError(t, err)
+
+	// Discover from FS: the zombie must be scheduled for remote deletion.
+	// Note: the zombie fraction is a stub (no info loaded), so only its
+	// base name is asserted.
+	actives, locals, remotes, remotesRemoving, err := loader.discover(t.Context())
+	require.NoError(t, err)
+
+	assert.Empty(t, actives, "no active fractions expected")
+	assert.Empty(t, locals, "no local fractions expected")
+	assert.Empty(t, remotes, "zombie fraction must not be loaded as remote")
+	require.Len(t, remotesRemoving, 1, "zombie must be scheduled for remote deletion")
+	assert.Equal(t, filepath.Base(basePath), remotesRemoving[0].Info().Name())
+
+	// Local leftovers must be dropped, but the ._remote marker must survive
+	// until the remote deletion succeeds.
+	_, statErr := os.Stat(basePath + consts.RemoteFractionTmpSuffix)
+	assert.NoError(t, statErr, "._remote marker must survive discovery")
+
+	// Partial remote files must still be there: deletion happens on ticks.
+	exists, err := fp.s3cli.Exists(t.Context(), filepath.Base(basePath)+consts.DocsFileSuffix)
+	require.NoError(t, err)
+	assert.True(t, exists, "zombie files must stay until a maintenance tick removes them")
+}
+
+// TestDiscover_InterruptedOffloadingWithLocalFiles verifies that a fraction
+// with ._remote (no .remote) but with local files intact is treated as a
+// regular sealed fraction - the ordinary offloading cycle will retry it.
+func TestDiscover_InterruptedOffloadingWithLocalFiles(t *testing.T) {
+	fp, loader, tearDown := setupLoaderTest(t, nil)
+	defer tearDown()
+
+	// Create a sealed fraction without offloading it.
+	a := fp.CreateActive()
+	appendDocsToActive(t, a, 10)
+	s, err := fp.Seal(a)
+	require.NoError(t, err)
+
+	// Simulate an interrupted offloading: intent marker without commit.
+	basePath := s.BaseFileName
+	err = os.WriteFile(basePath+consts.RemoteFractionTmpSuffix, nil, 0o644)
+	require.NoError(t, err)
+
+	// Discover from FS: the fraction must be loaded as local sealed.
+	actives, locals, remotes, _, err := loader.discover(t.Context())
+	require.NoError(t, err)
+
+	assert.Empty(t, actives, "no active fractions expected")
+	assert.Empty(t, remotes, "no remote fractions expected")
+	require.Len(t, locals, 1, "fraction with local files must be loaded as sealed")
+	assert.Equal(t, s.Info().Name(), locals[0].Info().Name())
+
+	// The intent marker must survive discovery for later retry.
+	_, statErr := os.Stat(basePath + consts.RemoteFractionTmpSuffix)
+	assert.NoError(t, statErr, "._remote marker must survive discovery")
+}
+
+// TestDiscover_InterruptedDeletion verifies that a fraction with a
+// .remote.del marker (remote deletion was interrupted after the
+// marker rename) is scheduled for remote deletion: it is not searchable
+// and must not be loaded as remote.
+func TestDiscover_InterruptedDeletion(t *testing.T) {
+	fp, loader, tearDown := setupLoaderTest(t, nil)
+	defer tearDown()
+
+	// Create a sealed fraction and offload it — this creates real files in S3.
+	a := fp.CreateActive()
+	appendDocsToActive(t, a, 10)
+	s, err := fp.Seal(a)
+	require.NoError(t, err)
+
+	r, err := fp.Offload(t.Context(), s)
+	require.NoError(t, err)
+	require.NotNil(t, r)
+
+	// Simulate an interrupted deletion: the marker was renamed to
+	// .remote.del, but remote files were not deleted yet.
+	basePath := r.BaseFileName
+	err = os.Rename(
+		basePath+consts.RemoteFractionSuffix,
+		basePath+consts.RemoteFractionDeletingSuffix,
+	)
+	require.NoError(t, err)
+
+	// Discover from FS: the fraction must be scheduled for remote deletion.
+	actives, locals, remotes, remotesRemoving, err := loader.discover(t.Context())
+	require.NoError(t, err)
+
+	assert.Empty(t, actives, "no active fractions expected")
+	assert.Empty(t, locals, "no local fractions expected")
+	assert.Empty(t, remotes, "fraction pending deletion must not be loaded as remote")
+	require.Len(t, remotesRemoving, 1, "fraction must be scheduled for remote deletion")
+	assert.Equal(t, filepath.Base(basePath), remotesRemoving[0].Info().Name())
+
+	// The deleting marker must survive discovery until the deletion succeeds.
+	_, statErr := os.Stat(basePath + consts.RemoteFractionDeletingSuffix)
+	assert.NoError(t, statErr, ".remote.del marker must survive discovery")
+}
+
+// TestDiscover_ZombieRemote_S3Unavailable verifies that a zombie fraction is
+// discovered even when remote storage is unreachable at startup: the zombie
+// stub skips info loading entirely, so the store must not fail to start.
+func TestDiscover_ZombieRemote_S3Unavailable(t *testing.T) {
+	fp, loader, tearDown := setupLoaderTest(t, nil)
+	defer tearDown()
+
+	// Create a zombie: ._remote intent marker without local files.
+	basePath := fp.fractionName()
+	require.NoError(t, os.WriteFile(basePath+consts.RemoteFractionTmpSuffix, nil, 0o644))
+
+	// Make S3 unreachable before discovery.
+	fp.s3cli = newBrokenS3Client(t)
+
+	// Discover from FS: the zombie must still be scheduled for deletion.
+	actives, locals, remotes, remotesRemoving, err := loader.discover(t.Context())
+	require.NoError(t, err, "unreachable S3 must not prevent zombie discovery")
+
+	assert.Empty(t, actives)
+	assert.Empty(t, locals)
+	assert.Empty(t, remotes)
+	require.Len(t, remotesRemoving, 1, "zombie must be scheduled for remote deletion")
+	assert.Equal(t, filepath.Base(basePath), remotesRemoving[0].Info().Name())
+
+	// The intent marker must survive discovery.
+	_, statErr := os.Stat(basePath + consts.RemoteFractionTmpSuffix)
+	assert.NoError(t, statErr, "._remote marker must survive discovery")
 }

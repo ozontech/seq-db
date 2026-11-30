@@ -23,7 +23,6 @@ import (
 	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
-	"github.com/ozontech/seq-db/frac/common"
 	"github.com/ozontech/seq-db/fracmanager"
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/mappingprovider"
@@ -266,7 +265,7 @@ func startStore(
 			CacheGCDelay:      0,
 			CacheCleanupDelay: 0,
 			MinSealFracSize:   uint64(cfg.Storage.FracSize) * consts.DefaultMinSealPercent / 100,
-			SealParams: common.SealParams{
+			SealParams: frac.SealParams{
 				IDsZstdLevel:                 cfg.Compression.SealedZstdCompressionLevel,
 				LIDsZstdLevel:                cfg.Compression.SealedZstdCompressionLevel,
 				LIDBlockSize:                 cfg.Sealing.Lids.BlockSize,
@@ -305,6 +304,7 @@ func startStore(
 			OffloadingRetryDelay:      cfg.Offloading.RetryDelay,
 			OffloadingQueueSize:       uint64(float64(cfg.Storage.TotalSize) * cfg.Offloading.QueueSizePercent / 100),
 			OffloadingRemoteTotalSize: uint64(cfg.Offloading.RemoteTotalSize),
+			RemoteRemoveRetryDelay:    cfg.Offloading.RemoteRemoveRetryDelay,
 			CompactionEnabled:         cfg.Compaction.Enabled,
 		},
 		API: storeapi.APIConfig{
