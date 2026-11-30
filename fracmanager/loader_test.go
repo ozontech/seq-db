@@ -637,21 +637,21 @@ func TestDiscover_ZombieRemote_S3Unavailable(t *testing.T) {
 
 func sealDocsForLoaderTest(t *testing.T, fp *fractionProvider) *sealed.Sealed {
 	t.Helper()
-	active := fp.CreateActive()
-	defer active.Release()
-	appendDocsToActive(t, active, 1)
-	sealed, err := fp.Seal(active)
+	actv := fp.CreateActive()
+	defer actv.Release()
+	appendDocsToActive(t, actv, 1)
+	sld, err := fp.Seal(actv)
 	require.NoError(t, err)
-	return sealed
+	return sld
 }
 
 func TestDiscoverStdocsWithSortingDisabled(t *testing.T) {
 	cfg := &Config{Fraction: frac.Config{SortDocsField: "service"}}
 	fp, loader, tearDown := setupLoaderTest(t, cfg)
 	defer tearDown()
-	sealed := sealDocsForLoaderTest(t, fp)
-	name := sealed.BaseFileName
-	sealed.Release()
+	sld := sealDocsForLoaderTest(t, fp)
+	name := sld.BaseFileName
+	sld.Release()
 
 	leftovers := []string{consts.DocsFileSuffix, consts.StdocsTmpFileSuffix, consts.StdocsDelFileSuffix}
 	for _, suffix := range leftovers {
@@ -679,10 +679,10 @@ func TestDiscoverStdocsWithSortingDisabled(t *testing.T) {
 func TestDiscoverStdocsFromRemote(t *testing.T) {
 	fp, loader, tearDown := setupLoaderTest(t, &Config{Fraction: frac.Config{SortDocsField: "service"}})
 	defer tearDown()
-	sealed := sealDocsForLoaderTest(t, fp)
-	name := sealed.BaseFileName
-	_, err := fp.Offload(t.Context(), sealed)
-	sealed.Release()
+	sld := sealDocsForLoaderTest(t, fp)
+	name := sld.BaseFileName
+	_, err := fp.Offload(t.Context(), sld)
+	sld.Release()
 	require.NoError(t, err)
 
 	actives, locals, remotes, _, err := loader.discover(t.Context())
@@ -713,10 +713,10 @@ func TestDiscoverStdocsFromRemote(t *testing.T) {
 func TestDiscoverInterruptedStdocsSorting(t *testing.T) {
 	fp, loader, tearDown := setupLoaderTest(t, &Config{Fraction: frac.Config{SkipSortDocs: true, KeepWalFile: true}})
 	defer tearDown()
-	active := fp.CreateActive()
-	appendDocsToActive(t, active, 1)
-	name := active.BaseFileName
-	active.Release()
+	actv := fp.CreateActive()
+	appendDocsToActive(t, actv, 1)
+	name := actv.BaseFileName
+	actv.Release()
 
 	require.NoError(t, os.WriteFile(name+consts.StdocsFileSuffix, nil, 0o600))
 	require.NoError(t, os.WriteFile(name+consts.StdocsTmpFileSuffix, nil, 0o600))
