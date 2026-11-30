@@ -6,7 +6,8 @@ import (
 	"slices"
 )
 
-// AggValues agg columns. All columns are non-nil (at least empty) for simplicity.
+// AggValues contains aggregation result columns. Only the columns required for
+// Func are populated; AggFunc.RequiredValueColumns defines them.
 type AggValues struct {
 	Func      AggFunc
 	Totals    Column[int64]

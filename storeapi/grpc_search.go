@@ -356,7 +356,7 @@ func legacyHistogramProto(hist *seq.SamplesContainer) *storeapi.SearchResponse_H
 		Max:       hist.Max,
 		Sum:       hist.Sum,
 		Total:     hist.Total,
-		Samples:   hist.Samples,
+		Samples:   slices.Clone(hist.Samples),
 		NotExists: hist.NotExists,
 	}
 	if len(hist.Values) > 0 {

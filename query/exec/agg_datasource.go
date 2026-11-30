@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -155,7 +156,7 @@ func buildAgg(qpr *seq.QPR, timeseries bool) *storeapi.SearchResponse_Agg {
 			Max:       hist.Max,
 			Sum:       hist.Sum,
 			Total:     hist.Total,
-			Samples:   hist.Samples,
+			Samples:   slices.Clone(hist.Samples),
 			NotExists: hist.NotExists,
 		}
 
