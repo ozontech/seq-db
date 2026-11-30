@@ -186,6 +186,18 @@ func TestBuildSearchResponseColumns(t *testing.T) {
 	})
 }
 
+func TestAggValuesToLegacyProtoQuantileSamples(t *testing.T) {
+	agg := seq.NewAggregatableSamples(seq.AggFuncQuantile, 1, 2)
+	agg.AppendSamples([]string{"a"}, consts.DummyMID, seq.SamplesContainer{Samples: []float64{1}})
+	agg.AppendSamples([]string{"b"}, consts.DummyMID, seq.SamplesContainer{Samples: []float64{2, 3}})
+
+	dst := aggValuesToLegacyProto(&storeapi.SearchResponse_Agg{}, agg)
+
+	require.Len(t, dst.Timeseries, 2)
+	assert.Equal(t, []float64{1}, dst.Timeseries[0].Hist.Samples)
+	assert.Equal(t, []float64{2, 3}, dst.Timeseries[1].Hist.Samples)
+}
+
 func TestAggValuesToProtoRequiredColumns(t *testing.T) {
 	funcs := []seq.AggFunc{
 		seq.AggFuncCount,
