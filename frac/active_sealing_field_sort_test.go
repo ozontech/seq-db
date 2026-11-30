@@ -12,6 +12,8 @@ import (
 	"github.com/ozontech/seq-db/compaction"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
+	"github.com/ozontech/seq-db/frac/active"
+	"github.com/ozontech/seq-db/frac/sealed"
 	"github.com/ozontech/seq-db/seq"
 	"github.com/ozontech/seq-db/storage"
 )
@@ -93,9 +95,9 @@ func TestSortDocsByField(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := setupFieldSortTest(t, tc.field)
 			s.sealParams.DocBlockSize = 1
-			active := s.newActive(tc.docs)
-			defer active.Release()
-			src, err := frac.NewActiveSealingSource(active, s.sealParams, nil)
+			a := s.newActive(tc.docs)
+			defer a.Release()
+			src, err := active.NewActiveSealingSource(a, s.sealParams, nil)
 			require.NoError(t, err)
 			var blocksByLID []uint32
 			for loc, err := range src.IDs() {
@@ -118,7 +120,7 @@ func TestCompactionMixedDocsFormats(t *testing.T) {
 	s := setupFieldSortTest(t, "")
 	s.sealParams.DocBlockSize = 1
 	var docs []string
-	var sources []*frac.SealedSource
+	var sources []*sealed.SealedSource
 	for i, cfg := range []frac.Config{{SkipSortDocs: true}, {}, {SortDocsField: "service"}} {
 		bulk := []string{
 			fmt.Sprintf(`{"timestamp":"2000-01-01T00:00:%02dZ","service":"b"}`, i*2),
@@ -126,32 +128,32 @@ func TestCompactionMixedDocsFormats(t *testing.T) {
 		}
 		docs = append(docs, bulk...)
 		s.config = &cfg
-		sealed := s.newSealed(bulk)
+		f := s.newSealed(bulk)
 		//nolint:gocritic
-		defer sealed.Release()
-		sources = append(sources, frac.NewSealedSource(sealed))
+		defer f.Release()
+		sources = append(sources, sealed.NewSealedSource(f))
 	}
 	base := filepath.Join(s.tmpDir, "merged")
 	_, err := compaction.Merge(base, s.sealParams, sources[0], sources[1], sources[2])
 	require.NoError(t, err)
-	merged := frac.NewSealed(base, storage.NewReadLimiter(1, nil), frac.NewIndexCache(), cache.NewConcurrentCache[[]byte](nil, nil), nil, &frac.Config{SkipSortDocs: true}, testSkipMaskProvider{})
+	merged := sealed.NewSealed(base, storage.NewReadLimiter(1, nil), sealed.NewIndexCache(), cache.NewConcurrentCache[[]byte](nil, nil), nil, &frac.Config{SkipSortDocs: true}, testSkipMaskProvider{})
 	defer merged.Release()
 	s.fraction = merged
 	s.AssertSearch("", docs, []int{5, 4, 3, 2, 1, 0})
 }
 
 func TestFieldSortedDocsDeletion(t *testing.T) {
-	for _, mode := range []frac.PSD{frac.Off, frac.HalfRename, frac.HalfRemove} {
+	for _, mode := range []sealed.PSD{sealed.Off, sealed.HalfRename, sealed.HalfRemove} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
 			s := setupFieldSortTest(t, "service")
-			sealed := s.newSealed([]string{`{"timestamp":"2000-01-01T00:00:00Z","service":"a"}`})
-			sealed.PartialSuicideMode = mode
-			sealed.Suicide()
-			require.NoFileExists(t, sealed.BaseFileName+consts.StdocsFileSuffix)
-			if mode == frac.Off {
-				require.NoFileExists(t, sealed.BaseFileName+consts.StdocsDelFileSuffix)
+			f := s.newSealed([]string{`{"timestamp":"2000-01-01T00:00:00Z","service":"a"}`})
+			f.PartialSuicideMode = mode
+			f.Suicide()
+			require.NoFileExists(t, f.BaseFileName+consts.StdocsFileSuffix)
+			if mode == sealed.Off {
+				require.NoFileExists(t, f.BaseFileName+consts.StdocsDelFileSuffix)
 			} else {
-				require.FileExists(t, sealed.BaseFileName+consts.StdocsDelFileSuffix)
+				require.FileExists(t, f.BaseFileName+consts.StdocsDelFileSuffix)
 			}
 		})
 	}
