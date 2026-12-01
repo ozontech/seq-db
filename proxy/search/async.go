@@ -269,7 +269,7 @@ func (si *Ingestor) FetchAsyncSearchResult(
 		if err != nil {
 			return fmt.Errorf("decode response from source %d: %w", si.sourceByClient[replica], err)
 		}
-		seq.MergeQPRs(&pr.QPR, []*seq.QPR{qpr}, r.Size+r.Offset, histInterval, r.Order)
+		seq.MergeQPRs(&pr.QPR, []*seq.QPR{qpr}, r.Size+r.Offset, histInterval, r.Order, nil)
 		return nil
 	}
 	var aggQueries []seq.AggregateArgs

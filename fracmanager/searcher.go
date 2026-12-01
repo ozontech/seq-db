@@ -78,7 +78,7 @@ func (s *Searcher) SearchDocs(ctx context.Context, fracs []frac.Fraction, params
 		}
 		stats.merge(chunk, subQPRs, timings)
 
-		seq.MergeQPRs(total, subQPRs, origLimit, seq.MillisToMID(params.HistInterval), params.Order)
+		seq.MergeQPRs(total, subQPRs, origLimit, seq.MillisToMID(params.HistInterval), params.Order, nil)
 
 		qprMemUsage = total.MemUsage()
 		if s.cfg.MaxQprMemory > 0 && qprMemUsage > s.cfg.MaxQprMemory {

@@ -33,6 +33,7 @@ var TestMapping = Mapping{
 	"process.serviceName": NewSingleType(TokenizerTypeKeyword, "", 0),
 	"tags.sometag":        NewSingleType(TokenizerTypeKeyword, "", 0),
 	"request_duration":    NewSingleType(TokenizerTypeKeyword, "", 0),
+	"request_size":        NewSingleType(TokenizerTypeKeyword, "", 0),
 	"spans":               NewSingleType(TokenizerTypeNested, "", 0),
 	"status":              NewSingleType(TokenizerTypeKeyword, "", 0),
 	"clientip":            NewSingleType(TokenizerTypeKeyword, "", 0),

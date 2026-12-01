@@ -443,7 +443,7 @@ func TestMixedLegacyColumnarUniqueCountMerge(t *testing.T) {
 	mergeAndAggregate := func(qprs []*seq.QPR) []seq.AggregationResult {
 		dst := &seq.QPR{}
 		for _, qpr := range qprs {
-			seq.MergeQPRs(dst, []*seq.QPR{qpr}, 0, 0, 0)
+			seq.MergeQPRs(dst, []*seq.QPR{qpr}, 0, 0, 0, nil)
 		}
 		return dst.Aggregate([]seq.AggregateArgs{{Func: seq.AggFuncUniqueCount}})
 	}

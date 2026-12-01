@@ -32,6 +32,9 @@ func (g *grpcV1) StartAsyncSearch(
 	if r.WithDocs == false && len(r.Aggs) == 0 && r.Hist == nil {
 		return nil, status.Error(codes.InvalidArgument, "can't serve empty request: fill aggs, hist or withDocs")
 	}
+	if hasAggLimit(r.Aggs) {
+		return nil, status.Error(codes.InvalidArgument, "aggregation limit is supported only by ComplexSearch")
+	}
 
 	aggs, err := convertAggsQuery(r.Aggs)
 	if err != nil {
