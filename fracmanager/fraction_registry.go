@@ -116,9 +116,6 @@ func (r *fractionRegistry) acquireFractionsInRange(from, to seq.MID) ([]frac.Fra
 }
 
 func (r *fractionRegistry) acquireFractionsFunc(pred func(frac.Fraction) bool) ([]frac.Fraction, []func()) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
 	r.muSnapshot.RLock()
 	defer r.muSnapshot.RUnlock()
 
