@@ -65,10 +65,6 @@ func TestBlockedBloomFalsePositiveRate(t *testing.T) {
 
 			measuredFPR := float64(falsePositives) / float64(tc.queries)
 			bitsPerKey := float64(filter.BlockCount()*bloomBlockBits) / keys
-			t.Logf(
-				"FPR %.4g, %.2f bits per key, %d probes",
-				measuredFPR, bitsPerKey, filter.layout.probes,
-			)
 
 			assert.LessOrEqual(t, measuredFPR, tc.maxMeasuredFPR)
 			assert.LessOrEqual(t, bitsPerKey, tc.maxBitsKey)
