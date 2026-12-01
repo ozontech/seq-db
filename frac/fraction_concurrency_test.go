@@ -518,9 +518,8 @@ func generatesMessages(numMessages, bulkSize int, nestedIndexes bool) ([]*testDo
 		id := fmt.Sprintf("id-%d", i)
 		traceId := fmt.Sprintf("trace-%d", i%5000)
 		pod := fmt.Sprintf("pod-%d", i%50)
-		isTopTenPod := i%50 < 10
 		var clientIp string
-		if isTopTenPod {
+		if i%50 < 10 {
 			clientIp = fmt.Sprintf("192.168.%d.%d", rand.IntN(64), rand.IntN(256))
 		} else {
 			clientIp = fmt.Sprintf("192.168.0.%d", rand.IntN(256))
