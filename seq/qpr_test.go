@@ -873,7 +873,7 @@ func TestMergeAggregatableSamplesOrder(t *testing.T) {
 	left.NotExists = 1
 	right.NotExists = 4
 
-	left.Merge([]AggregatableSamples{right})
+	left.Merge([]AggregatableSamples{right}, AggregateArgs{})
 
 	assert.Equal(t, int64(5), left.NotExists)
 	assert.Equal(t, []AggBin{
@@ -898,7 +898,7 @@ func TestTwoWayMergeQuantileDoesNotAliasSourceSamples(t *testing.T) {
 		testAggRow{tokens: []string{"a"}, total: 1, samples: []float64{2}},
 	)
 
-	left.Merge([]AggregatableSamples{right})
+	left.Merge([]AggregatableSamples{right}, AggregateArgs{})
 
 	require.Equal(t, []testAggRow{
 		{tokens: []string{"a"}, total: 2, samples: []float64{1, 2}},
@@ -949,7 +949,7 @@ func TestOrdinaryAggregationKeepsMIDsNil(t *testing.T) {
 		testAggRow{tokens: []string{"a"}, total: 3},
 	)
 
-	left.Merge([]AggregatableSamples{right})
+	left.Merge([]AggregatableSamples{right}, AggregateArgs{})
 
 	require.Nil(t, left.MIDs)
 	require.Equal(t, []int64{4, 2}, totalsValues(left.Values.Totals))
@@ -971,7 +971,7 @@ func TestMergeTopKOrdinaryAggregation(t *testing.T) {
 		testAggRow{tokens: []string{"c"}, total: 0},
 	)
 
-	left.MergeTopK([]AggregatableSamples{right}, AggregateArgs{AggLimit: AggLimit{Limit: 2, Order: AggOrderDesc}})
+	left.Merge([]AggregatableSamples{right}, AggregateArgs{AggLimit: AggLimit{Limit: 2, Order: AggOrderDesc}})
 
 	require.Nil(t, left.MIDs)
 	require.Equal(t, []AggBin{{Token: "a"}, {Token: "c"}}, aggBins(left))
@@ -985,7 +985,7 @@ func TestMergeTopKEqualValues(t *testing.T) {
 		testAggRow{tokens: []string{"c"}, total: 2},
 	)
 
-	agg.MergeTopK([]AggregatableSamples{testAgg(AggFuncCount)}, AggregateArgs{AggLimit: AggLimit{Limit: 2}})
+	agg.Merge([]AggregatableSamples{testAgg(AggFuncCount)}, AggregateArgs{AggLimit: AggLimit{Limit: 2}})
 
 	require.Equal(t, []AggBin{{Token: "a"}, {Token: "b"}}, aggBins(agg))
 }
@@ -998,7 +998,7 @@ func TestMergeTopKOrdinaryAggregationAscending(t *testing.T) {
 	)
 
 	right := testAgg(AggFuncSum)
-	left.MergeTopK([]AggregatableSamples{right}, AggregateArgs{AggLimit: AggLimit{Limit: 2, Order: AggOrderAsc}})
+	left.Merge([]AggregatableSamples{right}, AggregateArgs{AggLimit: AggLimit{Limit: 2, Order: AggOrderAsc}})
 
 	require.Equal(t, []AggBin{{Token: "b"}, {Token: "c"}}, aggBins(left))
 	require.Equal(t, []float64{2, 1}, sumsValues(left.Values.Sums))
@@ -1016,7 +1016,7 @@ func TestMergeTopKTimeseriesAggregation(t *testing.T) {
 		testAggRow{tokens: []string{"a"}, mid: 1, total: 3},
 	)
 
-	left.MergeTopK([]AggregatableSamples{right}, AggregateArgs{AggLimit: AggLimit{Limit: 1, Order: AggOrderDesc}})
+	left.Merge([]AggregatableSamples{right}, AggregateArgs{AggLimit: AggLimit{Limit: 1, Order: AggOrderDesc}})
 
 	require.Equal(t, []AggBin{
 		{Token: "b", MID: 2},
@@ -1031,7 +1031,7 @@ func TestTopKAggregationResultOrder(t *testing.T) {
 		testAggRow{tokens: []string{"b"}, total: 1},
 		testAggRow{tokens: []string{"c"}, total: 2},
 	)
-	agg.MergeTopK([]AggregatableSamples{testAgg(AggFuncCount)}, AggregateArgs{
+	agg.Merge([]AggregatableSamples{testAgg(AggFuncCount)}, AggregateArgs{
 		AggLimit: AggLimit{
 			Limit: 2,
 			Order: AggOrderAsc,
@@ -1053,7 +1053,7 @@ func TestMergeTopKUniqueCountValuesPool(t *testing.T) {
 		uniqueRow("a", 2, 0, 1),
 		uniqueRow("b", 1, 2),
 	)
-	agg.MergeTopK([]AggregatableSamples{testAgg(AggFuncUniqueCount)}, AggregateArgs{AggLimit: AggLimit{Limit: 1}})
+	agg.Merge([]AggregatableSamples{testAgg(AggFuncUniqueCount)}, AggregateArgs{AggLimit: AggLimit{Limit: 1}})
 
 	require.Equal(t, []AggBin{{Token: "a"}}, aggBins(agg))
 	require.Equal(t, []string{"a", "b"}, agg.ValuesPool)
@@ -1065,7 +1065,7 @@ func TestMergeTopKTimeseriesUniqueCountValuesPool(t *testing.T) {
 		uniqueRowAt("a", 2, 2, 0, 1),
 		uniqueRowAt("b", 1, 1, 2),
 	)
-	agg.MergeTopK([]AggregatableSamples{testAgg(AggFuncUniqueCount)}, AggregateArgs{AggLimit: AggLimit{Limit: 1}})
+	agg.Merge([]AggregatableSamples{testAgg(AggFuncUniqueCount)}, AggregateArgs{AggLimit: AggLimit{Limit: 1}})
 
 	require.Equal(t, []AggBin{
 		{Token: "a", MID: 2},
@@ -1084,7 +1084,7 @@ func TestMergeTopKQuantileAggregation(t *testing.T) {
 		testAggRow{tokens: []string{"a"}, total: 1, samples: []float64{2}},
 	)
 
-	left.MergeTopK([]AggregatableSamples{right}, AggregateArgs{
+	left.Merge([]AggregatableSamples{right}, AggregateArgs{
 		Quantiles: []float64{0.5},
 		AggLimit: AggLimit{
 			Limit: 1,

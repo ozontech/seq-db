@@ -451,11 +451,7 @@ func aggBucket(bin AggBin, samples *SamplesContainer, args AggregateArgs) Aggreg
 	}
 }
 
-func (q *AggregatableSamples) Merge(aggs []AggregatableSamples) {
-	q.MergeTopK(aggs, AggregateArgs{})
-}
-
-func (q *AggregatableSamples) MergeTopK(aggs []AggregatableSamples, args AggregateArgs) {
+func (q *AggregatableSamples) Merge(aggs []AggregatableSamples, args AggregateArgs) {
 	if len(aggs) == 0 {
 		return
 	}
@@ -1250,7 +1246,7 @@ func MergeQPRs(dst *QPR, qprs []*QPR, limit int, histInterval MID, order DocsOrd
 		if i < len(aggArgs) {
 			aggArg = aggArgs[i]
 		}
-		dst.Aggs[i].MergeTopK(inputs, aggArg)
+		dst.Aggs[i].Merge(inputs, aggArg)
 	}
 
 	if order.IsReverse() {
