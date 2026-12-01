@@ -96,7 +96,7 @@ func (v *AggValues) appendRow(samples *SamplesContainer) {
 // NewSamplesIter walks the values row by row. The returned container is reused
 // between Next calls and must be consumed before the next one.
 func (v *AggValues) NewSamplesIter() *samplesIter {
-	it := &samplesIter{values: v}
+	it := &samplesIter{}
 	columns := v.Func.RequiredValueColumns()
 	if columns.Totals {
 		it.totals = v.Totals.NewIter()
@@ -123,7 +123,6 @@ func (v *AggValues) NewSamplesIter() *samplesIter {
 }
 
 type samplesIter struct {
-	values    *AggValues
 	totals    Iter[int64]
 	notExists Iter[int64]
 	sums      Iter[float64]

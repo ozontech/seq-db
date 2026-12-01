@@ -18,6 +18,9 @@ func (g *grpcV1) GetAggregation(
 	if req.Aggs == nil {
 		return nil, status.Error(codes.InvalidArgument, "agg query must be provided")
 	}
+	if hasAggLimit(req.Aggs) {
+		return nil, status.Error(codes.InvalidArgument, "aggregation limit is supported only by ComplexSearch")
+	}
 
 	proxyReq := &seqproxyapi.ComplexSearchRequest{
 		Query: req.Query,

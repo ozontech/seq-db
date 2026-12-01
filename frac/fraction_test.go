@@ -1,6 +1,7 @@
 package frac_test
 
 import (
+	"cmp"
 	"context"
 	cryptorand "crypto/rand"
 	"encoding/hex"
@@ -1847,6 +1848,62 @@ func (s *FractionTestSuite) runLargeFracTestCases(nestedIndexes bool) {
 		}
 	})
 
+	s.Run("service:kafka | group by pod unique_count(client_ip) | limit 10", func() {
+		if nestedIndexes {
+			return
+		}
+
+		ipsByPod := make(map[string]map[string]struct{})
+		for _, doc := range testDocs {
+			if doc.service != kafka {
+				continue
+			}
+			if ipsByPod[doc.pod] == nil {
+				ipsByPod[doc.pod] = make(map[string]struct{})
+			}
+			ipsByPod[doc.pod][doc.clientIp] = struct{}{}
+		}
+
+		pods := make([]string, 0, len(ipsByPod))
+		for pod := range ipsByPod {
+			pods = append(pods, pod)
+		}
+		slices.SortFunc(pods, func(left, right string) int {
+			return cmp.Or(
+				cmp.Compare(len(ipsByPod[right]), len(ipsByPod[left])),
+				cmp.Compare(left, right),
+			)
+		})
+
+		topCount := min(10, len(pods))
+		expectedBuckets := make([]seq.AggregationBucket, 0, topCount)
+		for _, pod := range pods[:topCount] {
+			expectedBuckets = append(expectedBuckets, seq.AggregationBucket{
+				Name:  pod,
+				Value: float64(len(ipsByPod[pod])),
+			})
+		}
+
+		searchParams := s.query(
+			"service:kafka",
+			withTo(toTime.Format(time.RFC3339Nano)),
+			withAggQuery(processor.AggQuery{
+				Field:   aggField("client_ip"),
+				GroupBy: aggField("pod"),
+				Func:    seq.AggFuncUniqueCount,
+			}))
+
+		aggregateArgs := seq.AggregateArgs{
+			Func: seq.AggFuncUniqueCount,
+			AggLimit: seq.AggLimit{
+				Limit: 10,
+				Order: seq.AggOrderDesc,
+			},
+		}
+
+		s.AssertAggregation(searchParams, aggregateArgs, expectedBuckets)
+	})
+
 	s.Run("service:scheduler | group by pod avg(level)", func() {
 		// TODO(cheb0) aggregation returns fuzzy results with nested indexes enabled
 		if nestedIndexes {
@@ -2728,6 +2785,12 @@ func (s *FractionTestSuite) AssertAggregation(
 ) {
 	qpr, err := s.fraction.Search(context.Background(), *searchParams)
 	s.Require().NoError(err, "search failed")
+
+	if aggregate.AggLimit.Limit > 0 {
+		dst := &seq.QPR{}
+		seq.MergeQPRs(dst, []*seq.QPR{qpr}, 0, 0, seq.DocsOrderDesc, []seq.AggregateArgs{aggregate})
+		qpr = dst
+	}
 
 	aggResults := qpr.Aggregate([]seq.AggregateArgs{aggregate})
 	s.Require().Equal(1, len(aggResults))

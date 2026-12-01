@@ -204,6 +204,11 @@ enum Order {
   ORDER_ASC = 1;  // Type for ascending order.
 }
 
+enum AggOrder {
+  AGG_ORDER_DESC = 0;
+  AGG_ORDER_ASC = 1;
+}
+
 // Aggregation query. Generally uses `field` and `group_by`, for details, refer to AggFunc definition.
 message AggQuery {
   string field = 1;              // Field over which aggregation function is used on.
@@ -212,6 +217,8 @@ message AggQuery {
   AggFunc func = 4;              // Function to apply on aggregated field.
   repeated double quantiles = 5; // Field used only for `AGG_FUNC_QUANTILE`. Represents list of quantiles to calculate.
   optional string interval = 6;  // Field used only for time series.
+  uint32 limit = 8;
+  AggOrder order = 9;
 }
 
 // Histogram query
