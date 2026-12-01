@@ -12,6 +12,8 @@ type AggQuery struct {
 	Func      seq.AggFunc
 	Quantiles []float64
 	Interval  seq.MID
+	Limit     uint32
+	Order     seq.AggOrder
 }
 
 //nolint:revive // TODO: ***REMOVED***
