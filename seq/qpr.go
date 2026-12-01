@@ -33,6 +33,13 @@ func (o DocsOrder) IsReverse() bool {
 	return o == DocsOrderAsc
 }
 
+type AggOrder int
+
+const (
+	AggOrderDesc AggOrder = iota
+	AggOrderAsc
+)
+
 type AggLimit struct {
 	Limit uint32
 	Order AggOrder
@@ -600,7 +607,7 @@ func compareMergeCursors(left, right *mergeCursor) int {
 	return 0
 }
 
-func twoWayMergeColumns(dst *AggregatableSamples, left, right *mergeCursor, limiter *limitProcessor) {
+func twoWayMergeColumns(dst *AggregatableSamples, left, right *mergeCursor, limiter *aggLimitProcessor) {
 	var a mergeBinAccumulator
 	a.limiter = limiter
 	for left.valid() && right.valid() {
@@ -629,7 +636,7 @@ func twoWayMergeColumns(dst *AggregatableSamples, left, right *mergeCursor, limi
 	a.flush(dst)
 }
 
-func kWayMergeColumns(dst *AggregatableSamples, cursors []mergeCursor, limiter *limitProcessor) {
+func kWayMergeColumns(dst *AggregatableSamples, cursors []mergeCursor, limiter *aggLimitProcessor) {
 	h := make(qprMergeHeap, 0, len(cursors))
 	for i := range cursors {
 		h = append(h, &cursors[i])
@@ -653,7 +660,7 @@ type mergeBinAccumulator struct {
 	currSamples SamplesContainer // current currSamples for currBin (reused for every unique agg bin)
 	tmp         SamplesContainer // temporary samples (reused on every merge)
 	merging     bool             // true if there is an active initialized currBin
-	limiter     *limitProcessor
+	limiter     *aggLimitProcessor
 }
 
 func (a *mergeBinAccumulator) add(dst *AggregatableSamples, cursor *mergeCursor) {
@@ -740,7 +747,7 @@ func setCursorSamples(samples *SamplesContainer, cursor *mergeCursor) {
 	samples.rng.Seed(73)
 }
 
-func appendMergedBin(dst *AggregatableSamples, bin *mergeAggBin, samples *SamplesContainer, limiter *limitProcessor) {
+func appendMergedBin(dst *AggregatableSamples, bin *mergeAggBin, samples *SamplesContainer, limiter *aggLimitProcessor) {
 	if limiter != nil {
 		limiter.add(dst, bin, samples)
 		return
@@ -752,82 +759,82 @@ func appendMergedBin(dst *AggregatableSamples, bin *mergeAggBin, samples *Sample
 	dst.Values.appendRow(samples)
 }
 
-type limitProcessor struct {
+type aggLimitProcessor struct {
 	fn          AggFunc
 	quantile    float64
 	limit       uint32
 	active      bool
-	mid         MID
-	items       limitHeap
+	mid         MID // current MID under process
+	heap        aggLimitHeap
 	selectedIDs map[uint32]struct{}
 }
 
-type limitHeap struct {
-	items []limitHeapItem
+type aggLimitHeap struct {
+	items []aggLimitHeapItem
 	order AggOrder
 }
 
-type limitHeapItem struct {
+type aggLimitHeapItem struct {
 	bin     mergeAggBin
 	samples SamplesContainer
-	value   float64
+	value   float64 // value of this agg bucket derived from samples (min, max, etc.)
 }
 
-func newLimitProcessor(fn AggFunc, args AggregateArgs) *limitProcessor {
+func newLimitProcessor(fn AggFunc, args AggregateArgs) *aggLimitProcessor {
 	if args.AggLimit.Limit == 0 {
 		return nil
 	}
 	if fn == AggFuncQuantile && len(args.Quantiles) == 0 {
-		panic(fmt.Errorf("BUG: empty quantiles for top-k aggregation"))
+		panic(fmt.Errorf("empty quantiles for top-k aggregation"))
 	}
 	var quantileValue float64
 	if fn == AggFuncQuantile {
 		quantileValue = args.Quantiles[0]
 	}
-	return &limitProcessor{
+	return &aggLimitProcessor{
 		fn:          fn,
 		quantile:    quantileValue,
 		limit:       args.AggLimit.Limit,
 		selectedIDs: make(map[uint32]struct{}),
-		items: limitHeap{
+		heap: aggLimitHeap{
 			order: args.AggLimit.Order,
 		},
 	}
 }
 
-func (p *limitProcessor) add(dst *AggregatableSamples, bin *mergeAggBin, samples *SamplesContainer) {
+func (p *aggLimitProcessor) add(dst *AggregatableSamples, bin *mergeAggBin, samples *SamplesContainer) {
 	if p.active && bin.mid != p.mid {
 		p.flush(dst)
 	}
 	p.active = true
 	p.mid = bin.mid
 
-	item := limitHeapItem{
+	item := aggLimitHeapItem{
 		bin:     copyMergeAggBin(bin),
 		samples: copySamplesContainer(samples),
 		value:   samples.getValue(p.fn, p.quantile),
 	}
-	if uint32(len(p.items.items)) < p.limit {
-		heap.Push(&p.items, item)
+	if uint32(len(p.heap.items)) < p.limit {
+		heap.Push(&p.heap, item)
 		return
 	}
-	if p.items.less(p.items.items[0], item) {
-		p.items.items[0] = item
-		heap.Fix(&p.items, 0)
+	if p.heap.less(p.heap.items[0], item) {
+		p.heap.items[0] = item
+		heap.Fix(&p.heap, 0)
 	}
 }
 
-func (p *limitProcessor) flush(dst *AggregatableSamples) {
+func (p *aggLimitProcessor) flush(dst *AggregatableSamples) {
 	if !p.active {
 		return
 	}
 	p.appendItems(dst)
 	p.trackSelectedIDs()
-	p.items.items = p.items.items[:0]
+	p.heap.items = p.heap.items[:0]
 	p.active = false
 }
 
-func (p *limitProcessor) finish(dst *AggregatableSamples) {
+func (p *aggLimitProcessor) finish(dst *AggregatableSamples) {
 	if p.active {
 		p.appendItems(dst)
 		p.trackSelectedIDs()
@@ -836,22 +843,22 @@ func (p *limitProcessor) finish(dst *AggregatableSamples) {
 	usedPool, remap := compactTopKValuesPool(dst.ValuesPool, p.selectedIDs)
 	dst.ValuesPool = usedPool
 	dst.Values.UniqueIDs = remapUniqueIDs(dst.Values.UniqueIDs, remap)
-	p.items.items = p.items.items[:0]
+	p.heap.items = p.heap.items[:0]
 }
 
-func (p *limitProcessor) appendItems(dst *AggregatableSamples) {
-	slices.SortFunc(p.items.items, func(left, right limitHeapItem) int {
+func (p *aggLimitProcessor) appendItems(dst *AggregatableSamples) {
+	slices.SortFunc(p.heap.items, func(left, right aggLimitHeapItem) int {
 		return compareMergeAggBins(left.bin, right.bin)
 	})
-	for i := range p.items.items {
-		item := &p.items.items[i]
+	for i := range p.heap.items {
+		item := &p.heap.items[i]
 		appendMergedBin(dst, &item.bin, &item.samples, nil)
 	}
 }
 
-func (p *limitProcessor) trackSelectedIDs() {
-	for i := range p.items.items {
-		maps.Copy(p.selectedIDs, p.items.items[i].samples.Values)
+func (p *aggLimitProcessor) trackSelectedIDs() {
+	for i := range p.heap.items {
+		maps.Copy(p.selectedIDs, p.heap.items[i].samples.Values)
 	}
 }
 
@@ -888,23 +895,23 @@ func remapUniqueIDs(ids Column[[]uint32], remap map[uint32]uint32) Column[[]uint
 	return remapped
 }
 
-func (h *limitHeap) Len() int {
+func (h *aggLimitHeap) Len() int {
 	return len(h.items)
 }
 
-func (h *limitHeap) Less(i, j int) bool {
+func (h *aggLimitHeap) Less(i, j int) bool {
 	return h.less(h.items[i], h.items[j])
 }
 
-func (h *limitHeap) Swap(i, j int) {
+func (h *aggLimitHeap) Swap(i, j int) {
 	h.items[i], h.items[j] = h.items[j], h.items[i]
 }
 
-func (h *limitHeap) Push(value any) {
-	h.items = append(h.items, value.(limitHeapItem))
+func (h *aggLimitHeap) Push(value any) {
+	h.items = append(h.items, value.(aggLimitHeapItem))
 }
 
-func (h *limitHeap) Pop() any {
+func (h *aggLimitHeap) Pop() any {
 	old := h.items
 	last := len(old) - 1
 	item := old[last]
@@ -912,7 +919,7 @@ func (h *limitHeap) Pop() any {
 	return item
 }
 
-func (h *limitHeap) less(left, right limitHeapItem) bool {
+func (h *aggLimitHeap) less(left, right aggLimitHeapItem) bool {
 	if c := cmp.Compare(left.value, right.value); c != 0 {
 		if h.order == AggOrderAsc {
 			return c > 0
