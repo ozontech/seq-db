@@ -824,21 +824,15 @@ func (p *aggLimitProcessor) flush(dst *AggregatableSamples) {
 		return
 	}
 	p.appendItems(dst)
-	p.trackSelectedIDs()
 	p.heap.items = p.heap.items[:0]
 	p.active = false
 }
 
 func (p *aggLimitProcessor) finish(dst *AggregatableSamples) {
-	if p.active {
-		p.appendItems(dst)
-		p.trackSelectedIDs()
-		p.active = false
-	}
-	usedPool, remap := compactTopKValuesPool(dst.ValuesPool, p.selectedIDs)
+	p.flush(dst)
+	usedPool, remap := compactValuesPool(dst.ValuesPool, p.selectedIDs)
 	dst.ValuesPool = usedPool
 	dst.Values.UniqueIDs = remapUniqueIDs(dst.Values.UniqueIDs, remap)
-	p.heap.items = p.heap.items[:0]
 }
 
 func (p *aggLimitProcessor) appendItems(dst *AggregatableSamples) {
@@ -848,16 +842,12 @@ func (p *aggLimitProcessor) appendItems(dst *AggregatableSamples) {
 	for i := range p.heap.items {
 		item := &p.heap.items[i]
 		appendMergedBin(dst, &item.bin, &item.samples, nil)
+		// track ValuesPool IDs referenced by resulting top-k winners bins
+		maps.Copy(p.selectedIDs, item.samples.Values)
 	}
 }
 
-func (p *aggLimitProcessor) trackSelectedIDs() {
-	for i := range p.heap.items {
-		maps.Copy(p.selectedIDs, p.heap.items[i].samples.Values)
-	}
-}
-
-func compactTopKValuesPool(pool []string, usedIDs map[uint32]struct{}) ([]string, map[uint32]uint32) {
+func compactValuesPool(pool []string, usedIDs map[uint32]struct{}) ([]string, map[uint32]uint32) {
 	if len(pool) == 0 {
 		return nil, nil
 	}
