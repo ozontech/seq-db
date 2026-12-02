@@ -1041,7 +1041,7 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 		return buckets[:limit]
 	}
 
-	requireTopK := func(aggQuery search.AggQuery, aggregateArgs seq.AggregateArgs, expected []seq.AggregationBucket, wantRows int) {
+	requireLimit := func(aggQuery search.AggQuery, aggregateArgs seq.AggregateArgs, expected []seq.AggregationBucket, wantRows int) {
 		qpr, _, err := env.Search(fmt.Sprintf("service:%s-*", prefix), 1, setup.WithAggQuery(aggQuery), setup.NoFetch())
 		require.NoError(t, err)
 		require.Len(t, qpr.Aggs, 1)
@@ -1081,7 +1081,7 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 						Order: order,
 					},
 				}
-				requireTopK(aggQuery, aggregateArgs, expectedBuckets(statsByService, fn, order), limit)
+				requireLimit(aggQuery, aggregateArgs, expectedBuckets(statsByService, fn, order), limit)
 			})
 		}
 	}
@@ -1118,7 +1118,7 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 					Order: order,
 				},
 			}
-			requireTopK(aggQuery, aggregateArgs, expected, limit*timeBinsNum)
+			requireLimit(aggQuery, aggregateArgs, expected, limit*timeBinsNum)
 		})
 	}
 
@@ -1140,7 +1140,7 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 					Order: order,
 				},
 			}
-			requireTopK(aggQuery, aggregateArgs, expectedBuckets(statsByService, seq.AggFuncMax, order), limit)
+			requireLimit(aggQuery, aggregateArgs, expectedBuckets(statsByService, seq.AggFuncMax, order), limit)
 		})
 	}
 }

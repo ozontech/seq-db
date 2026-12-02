@@ -392,16 +392,16 @@ func sortBuckets(args AggregateArgs, buckets []AggregationBucket) {
 		)
 	}
 
-	sortByTopKValue := func(left, right AggregationBucket) int {
+	sortByLimitValue := func(left, right AggregationBucket) int {
 		return cmp.Or(
 			cmp.Compare(left.MID, right.MID),
-			compareTopKValues(left.Value, right.Value, args.AggLimit.Order),
+			compareLimitValues(left.Value, right.Value, args.AggLimit.Order),
 			cmp.Compare(left.Name, right.Name),
 		)
 	}
 
 	if args.AggLimit.Limit > 0 {
-		slices.SortFunc(buckets, sortByTopKValue)
+		slices.SortFunc(buckets, sortByLimitValue)
 		return
 	}
 
@@ -776,7 +776,7 @@ func newLimitProcessor(fn AggFunc, args AggregateArgs) *aggLimitProcessor {
 		return nil
 	}
 	if fn == AggFuncQuantile && len(args.Quantiles) == 0 {
-		panic(fmt.Errorf("empty quantiles for top-k aggregation"))
+		panic(fmt.Errorf("empty quantiles for limit aggregation"))
 	}
 	var quantileValue float64
 	if fn == AggFuncQuantile {
@@ -905,13 +905,13 @@ func (h *aggLimitHeap) Pop() any {
 }
 
 func (h *aggLimitHeap) less(left, right aggLimitHeapItem) bool {
-	if c := compareTopKValues(left.value, right.value, h.order); c != 0 {
+	if c := compareLimitValues(left.value, right.value, h.order); c != 0 {
 		return c > 0
 	}
 	return compareMergeAggBins(left.bin, right.bin) > 0
 }
 
-func compareTopKValues(left, right float64, order AggOrder) int {
+func compareLimitValues(left, right float64, order AggOrder) int {
 	leftNaN := math.IsNaN(left)
 	rightNaN := math.IsNaN(right)
 	if leftNaN || rightNaN {
