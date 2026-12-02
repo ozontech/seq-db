@@ -903,7 +903,7 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 		serviceNum  = 100
 		docsNum     = 1000
 		timeBinsNum = 2
-		topK        = 10
+		limit       = 10
 	)
 	prefix := "topk-agg"
 	baseTime := time.Now().Truncate(30 * time.Second)
@@ -1038,7 +1038,7 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 			}
 			return cmp.Or(valueOrder, cmp.Compare(left.Name, right.Name))
 		})
-		return buckets[:topK]
+		return buckets[:limit]
 	}
 
 	requireTopK := func(aggQuery search.AggQuery, aggregateArgs seq.AggregateArgs, expected []seq.AggregationBucket, wantRows int) {
@@ -1067,7 +1067,7 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 					GroupBy:   "service",
 					Func:      fn,
 					Quantiles: []float64{0.5},
-					Limit:     topK,
+					Limit:     limit,
 					Order:     order,
 				}
 				if fn != seq.AggFuncCount {
@@ -1077,18 +1077,18 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 					Func:      fn,
 					Quantiles: []float64{0.5},
 					AggLimit: seq.AggLimit{
-						Limit: topK,
+						Limit: limit,
 						Order: order,
 					},
 				}
-				requireTopK(aggQuery, aggregateArgs, expectedBuckets(statsByService, fn, order), topK)
+				requireTopK(aggQuery, aggregateArgs, expectedBuckets(statsByService, fn, order), limit)
 			})
 		}
 	}
 
 	for _, order := range []seq.AggOrder{seq.AggOrderDesc, seq.AggOrderAsc} {
 		t.Run(fmt.Sprintf("timeseries_max_%s", orderName(order)), func(t *testing.T) {
-			expected := make([]seq.AggregationBucket, 0, topK*timeBinsNum)
+			expected := make([]seq.AggregationBucket, 0, limit*timeBinsNum)
 			for _, timeBin := range timeBins {
 				binDocs := make([]testDoc, 0, docsNum/timeBinsNum)
 				for _, doc := range docs {
@@ -1107,18 +1107,18 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 				GroupBy:  "service",
 				Func:     seq.AggFuncMax,
 				Interval: seq.DurationToMID(30 * time.Second),
-				Limit:    topK,
+				Limit:    limit,
 				Order:    order,
 			}
 			aggregateArgs := seq.AggregateArgs{
 				Func:                 seq.AggFuncMax,
 				SkipWithoutTimestamp: true,
 				AggLimit: seq.AggLimit{
-					Limit: topK,
+					Limit: limit,
 					Order: order,
 				},
 			}
-			requireTopK(aggQuery, aggregateArgs, expected, topK*timeBinsNum)
+			requireTopK(aggQuery, aggregateArgs, expected, limit*timeBinsNum)
 		})
 	}
 
@@ -1130,17 +1130,17 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 				Field:   "request_size",
 				GroupBy: "service",
 				Func:    seq.AggFuncMax,
-				Limit:   topK,
+				Limit:   limit,
 				Order:   order,
 			}
 			aggregateArgs := seq.AggregateArgs{
 				Func: seq.AggFuncMax,
 				AggLimit: seq.AggLimit{
-					Limit: topK,
+					Limit: limit,
 					Order: order,
 				},
 			}
-			requireTopK(aggQuery, aggregateArgs, expectedBuckets(statsByService, seq.AggFuncMax, order), topK)
+			requireTopK(aggQuery, aggregateArgs, expectedBuckets(statsByService, seq.AggFuncMax, order), limit)
 		})
 	}
 }
