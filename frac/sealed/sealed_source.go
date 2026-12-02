@@ -159,6 +159,22 @@ func (s *SealedSource) postingsForField(field string) iter.Seq2[frac.TokenLIDs, 
 	}
 }
 
+func (s *SealedSource) FieldTokens(field string) iter.Seq[[]byte] {
+	tokenTable := s.tokenTableLoader.Load()
+
+	return func(yield func([]byte) bool) {
+		for _, entry := range tokenTable.SelectEntries(field, "") {
+			block := s.tokenBlockLoader.GetTokenBlock(entry.BlockIndex)
+
+			for tid := entry.StartTID; tid <= entry.GetLastTID(); tid++ {
+				if !yield(block.GetToken(entry.GetIndexInTokensBlock(tid))) {
+					return
+				}
+			}
+		}
+	}
+}
+
 func (s *SealedSource) DocsReader() (io.ReadCloser, error) {
 	return os.Open(s.f.docsFile.Name())
 }
