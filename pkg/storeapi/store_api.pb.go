@@ -134,52 +134,6 @@ func (Order) EnumDescriptor() ([]byte, []int) {
 	return file_storeapi_store_api_proto_rawDescGZIP(), []int{1}
 }
 
-type AggOrder int32
-
-const (
-	AggOrder_AGG_ORDER_DESC AggOrder = 0
-	AggOrder_AGG_ORDER_ASC  AggOrder = 1
-)
-
-// Enum value maps for AggOrder.
-var (
-	AggOrder_name = map[int32]string{
-		0: "AGG_ORDER_DESC",
-		1: "AGG_ORDER_ASC",
-	}
-	AggOrder_value = map[string]int32{
-		"AGG_ORDER_DESC": 0,
-		"AGG_ORDER_ASC":  1,
-	}
-)
-
-func (x AggOrder) Enum() *AggOrder {
-	p := new(AggOrder)
-	*p = x
-	return p
-}
-
-func (x AggOrder) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (AggOrder) Descriptor() protoreflect.EnumDescriptor {
-	return file_storeapi_store_api_proto_enumTypes[2].Descriptor()
-}
-
-func (AggOrder) Type() protoreflect.EnumType {
-	return &file_storeapi_store_api_proto_enumTypes[2]
-}
-
-func (x AggOrder) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use AggOrder.Descriptor instead.
-func (AggOrder) EnumDescriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{2}
-}
-
 type SearchErrorCode int32
 
 const (
@@ -228,11 +182,11 @@ func (x SearchErrorCode) String() string {
 }
 
 func (SearchErrorCode) Descriptor() protoreflect.EnumDescriptor {
-	return file_storeapi_store_api_proto_enumTypes[3].Descriptor()
+	return file_storeapi_store_api_proto_enumTypes[2].Descriptor()
 }
 
 func (SearchErrorCode) Type() protoreflect.EnumType {
-	return &file_storeapi_store_api_proto_enumTypes[3]
+	return &file_storeapi_store_api_proto_enumTypes[2]
 }
 
 func (x SearchErrorCode) Number() protoreflect.EnumNumber {
@@ -241,7 +195,7 @@ func (x SearchErrorCode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SearchErrorCode.Descriptor instead.
 func (SearchErrorCode) EnumDescriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{3}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{2}
 }
 
 type AsyncSearchStatus int32
@@ -280,11 +234,11 @@ func (x AsyncSearchStatus) String() string {
 }
 
 func (AsyncSearchStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_storeapi_store_api_proto_enumTypes[4].Descriptor()
+	return file_storeapi_store_api_proto_enumTypes[3].Descriptor()
 }
 
 func (AsyncSearchStatus) Type() protoreflect.EnumType {
-	return &file_storeapi_store_api_proto_enumTypes[4]
+	return &file_storeapi_store_api_proto_enumTypes[3]
 }
 
 func (x AsyncSearchStatus) Number() protoreflect.EnumNumber {
@@ -293,7 +247,7 @@ func (x AsyncSearchStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AsyncSearchStatus.Descriptor instead.
 func (AsyncSearchStatus) EnumDescriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{4}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{3}
 }
 
 type ControlAction int32
@@ -326,11 +280,11 @@ func (x ControlAction) String() string {
 }
 
 func (ControlAction) Descriptor() protoreflect.EnumDescriptor {
-	return file_storeapi_store_api_proto_enumTypes[5].Descriptor()
+	return file_storeapi_store_api_proto_enumTypes[4].Descriptor()
 }
 
 func (ControlAction) Type() protoreflect.EnumType {
-	return &file_storeapi_store_api_proto_enumTypes[5]
+	return &file_storeapi_store_api_proto_enumTypes[4]
 }
 
 func (x ControlAction) Number() protoreflect.EnumNumber {
@@ -339,7 +293,7 @@ func (x ControlAction) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ControlAction.Descriptor instead.
 func (ControlAction) EnumDescriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{5}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{4}
 }
 
 type DataType int32
@@ -399,11 +353,11 @@ func (x DataType) String() string {
 }
 
 func (DataType) Descriptor() protoreflect.EnumDescriptor {
-	return file_storeapi_store_api_proto_enumTypes[6].Descriptor()
+	return file_storeapi_store_api_proto_enumTypes[5].Descriptor()
 }
 
 func (DataType) Type() protoreflect.EnumType {
-	return &file_storeapi_store_api_proto_enumTypes[6]
+	return &file_storeapi_store_api_proto_enumTypes[5]
 }
 
 func (x DataType) Number() protoreflect.EnumNumber {
@@ -412,7 +366,7 @@ func (x DataType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DataType.Descriptor instead.
 func (DataType) EnumDescriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{6}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{5}
 }
 
 type BulkRequest struct {
@@ -520,14 +474,15 @@ func (x *BinaryData) GetData() []byte {
 }
 
 type AggQuery struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Field         string                 `protobuf:"bytes,1,opt,name=field,proto3" json:"field,omitempty"`
-	GroupBy       string                 `protobuf:"bytes,3,opt,name=group_by,json=groupBy,proto3" json:"group_by,omitempty"`
-	Func          AggFunc                `protobuf:"varint,4,opt,name=func,proto3,enum=api.AggFunc" json:"func,omitempty"`
-	Quantiles     []float64              `protobuf:"fixed64,5,rep,packed,name=quantiles,proto3" json:"quantiles,omitempty"`
-	Interval      int64                  `protobuf:"varint,6,opt,name=interval,proto3" json:"interval,omitempty"`
-	Limit         uint32                 `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`
-	Order         AggOrder               `protobuf:"varint,9,opt,name=order,proto3,enum=api.AggOrder" json:"order,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Field     string                 `protobuf:"bytes,1,opt,name=field,proto3" json:"field,omitempty"`
+	GroupBy   string                 `protobuf:"bytes,3,opt,name=group_by,json=groupBy,proto3" json:"group_by,omitempty"`
+	Func      AggFunc                `protobuf:"varint,4,opt,name=func,proto3,enum=api.AggFunc" json:"func,omitempty"`
+	Quantiles []float64              `protobuf:"fixed64,5,rep,packed,name=quantiles,proto3" json:"quantiles,omitempty"`
+	Interval  int64                  `protobuf:"varint,6,opt,name=interval,proto3" json:"interval,omitempty"`
+	// store never applies limit but need to persist these fields for async search
+	Limit         uint32 `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`
+	Order         Order  `protobuf:"varint,9,opt,name=order,proto3,enum=api.Order" json:"order,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -604,11 +559,11 @@ func (x *AggQuery) GetLimit() uint32 {
 	return 0
 }
 
-func (x *AggQuery) GetOrder() AggOrder {
+func (x *AggQuery) GetOrder() Order {
 	if x != nil {
 		return x.Order
 	}
-	return AggOrder_AGG_ORDER_DESC
+	return Order_ORDER_DESC
 }
 
 type SearchRequest struct {
@@ -3180,15 +3135,16 @@ const file_storeapi_store_api_proto_rawDesc = "" +
 	"\x05metas\x18\x03 \x01(\fR\x05metas\" \n" +
 	"\n" +
 	"BinaryData\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data\"\xd8\x01\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\"\xd5\x01\n" +
 	"\bAggQuery\x12\x14\n" +
 	"\x05field\x18\x01 \x01(\tR\x05field\x12\x19\n" +
 	"\bgroup_by\x18\x03 \x01(\tR\agroupBy\x12 \n" +
 	"\x04func\x18\x04 \x01(\x0e2\f.api.AggFuncR\x04func\x12\x1c\n" +
 	"\tquantiles\x18\x05 \x03(\x01R\tquantiles\x12\x1a\n" +
 	"\binterval\x18\x06 \x01(\x03R\binterval\x12\x14\n" +
-	"\x05limit\x18\b \x01(\rR\x05limit\x12#\n" +
-	"\x05order\x18\t \x01(\x0e2\r.api.AggOrderR\x05orderJ\x04\b\x02\x10\x03\"\xa5\x03\n" +
+	"\x05limit\x18\b \x01(\rR\x05limit\x12 \n" +
+	"\x05order\x18\t \x01(\x0e2\n" +
+	".api.OrderR\x05orderJ\x04\b\x02\x10\x03\"\xa5\x03\n" +
 	"\rSearchRequest\x12\x14\n" +
 	"\x05query\x18\x01 \x01(\tR\x05query\x12\x12\n" +
 	"\x04from\x18\x02 \x01(\x03R\x04from\x12\x0e\n" +
@@ -3442,10 +3398,7 @@ const file_storeapi_store_api_proto_rawDesc = "" +
 	"\x05Order\x12\x0e\n" +
 	"\n" +
 	"ORDER_DESC\x10\x00\x12\r\n" +
-	"\tORDER_ASC\x10\x01*1\n" +
-	"\bAggOrder\x12\x12\n" +
-	"\x0eAGG_ORDER_DESC\x10\x00\x12\x11\n" +
-	"\rAGG_ORDER_ASC\x10\x01*\xe8\x01\n" +
+	"\tORDER_ASC\x10\x01*\xe8\x01\n" +
 	"\x0fSearchErrorCode\x12\f\n" +
 	"\bNO_ERROR\x10\x00\x12!\n" +
 	"\x1dINGESTOR_QUERY_WANTS_OLD_DATA\x10\x01\x12\x1a\n" +
@@ -3500,145 +3453,144 @@ func file_storeapi_store_api_proto_rawDescGZIP() []byte {
 	return file_storeapi_store_api_proto_rawDescData
 }
 
-var file_storeapi_store_api_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_storeapi_store_api_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
 var file_storeapi_store_api_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
 var file_storeapi_store_api_proto_goTypes = []any{
 	(AggFunc)(0),                           // 0: api.AggFunc
 	(Order)(0),                             // 1: api.Order
-	(AggOrder)(0),                          // 2: api.AggOrder
-	(SearchErrorCode)(0),                   // 3: api.SearchErrorCode
-	(AsyncSearchStatus)(0),                 // 4: api.AsyncSearchStatus
-	(ControlAction)(0),                     // 5: api.ControlAction
-	(DataType)(0),                          // 6: api.DataType
-	(*BulkRequest)(nil),                    // 7: api.BulkRequest
-	(*BinaryData)(nil),                     // 8: api.BinaryData
-	(*AggQuery)(nil),                       // 9: api.AggQuery
-	(*SearchRequest)(nil),                  // 10: api.SearchRequest
-	(*SearchResponse)(nil),                 // 11: api.SearchResponse
-	(*ExplainEntry)(nil),                   // 12: api.ExplainEntry
-	(*StartAsyncSearchRequest)(nil),        // 13: api.StartAsyncSearchRequest
-	(*StartAsyncSearchResponse)(nil),       // 14: api.StartAsyncSearchResponse
-	(*FetchAsyncSearchResultRequest)(nil),  // 15: api.FetchAsyncSearchResultRequest
-	(*FetchAsyncSearchResultResponse)(nil), // 16: api.FetchAsyncSearchResultResponse
-	(*CancelAsyncSearchRequest)(nil),       // 17: api.CancelAsyncSearchRequest
-	(*CancelAsyncSearchResponse)(nil),      // 18: api.CancelAsyncSearchResponse
-	(*DeleteAsyncSearchRequest)(nil),       // 19: api.DeleteAsyncSearchRequest
-	(*DeleteAsyncSearchResponse)(nil),      // 20: api.DeleteAsyncSearchResponse
-	(*GetAsyncSearchesListRequest)(nil),    // 21: api.GetAsyncSearchesListRequest
-	(*GetAsyncSearchesListResponse)(nil),   // 22: api.GetAsyncSearchesListResponse
-	(*AsyncSearchesListItem)(nil),          // 23: api.AsyncSearchesListItem
-	(*IdWithHint)(nil),                     // 24: api.IdWithHint
-	(*FetchRequest)(nil),                   // 25: api.FetchRequest
-	(*StatusRequest)(nil),                  // 26: api.StatusRequest
-	(*StatusResponse)(nil),                 // 27: api.StatusResponse
-	(*StreamSearchRequest)(nil),            // 28: api.StreamSearchRequest
-	(*StreamSearchQuery)(nil),              // 29: api.StreamSearchQuery
-	(*StreamControl)(nil),                  // 30: api.StreamControl
-	(*StreamSearchResponse)(nil),           // 31: api.StreamSearchResponse
-	(*ResponseHeader)(nil),                 // 32: api.ResponseHeader
-	(*Typing)(nil),                         // 33: api.Typing
-	(*ResponseData)(nil),                   // 34: api.ResponseData
-	(*RecordsBatch)(nil),                   // 35: api.RecordsBatch
-	(*Record)(nil),                         // 36: api.Record
-	(*ResponseSummary)(nil),                // 37: api.ResponseSummary
-	(*Error)(nil),                          // 38: api.Error
-	(*SearchResponse_Id)(nil),              // 39: api.SearchResponse.Id
-	(*SearchResponse_IdWithHint)(nil),      // 40: api.SearchResponse.IdWithHint
-	(*SearchResponse_Histogram)(nil),       // 41: api.SearchResponse.Histogram
-	(*SearchResponse_Bin)(nil),             // 42: api.SearchResponse.Bin
-	(*SearchResponse_AggValues)(nil),       // 43: api.SearchResponse.AggValues
-	(*SearchResponse_Agg)(nil),             // 44: api.SearchResponse.Agg
-	nil,                                    // 45: api.SearchResponse.HistogramEntry
-	nil,                                    // 46: api.SearchResponse.Agg.AggEntry
-	nil,                                    // 47: api.SearchResponse.Agg.AggHistogramEntry
-	(*FetchRequest_FieldsFilter)(nil),      // 48: api.FetchRequest.FieldsFilter
-	(*durationpb.Duration)(nil),            // 49: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil),          // 50: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                  // 51: google.protobuf.Empty
+	(SearchErrorCode)(0),                   // 2: api.SearchErrorCode
+	(AsyncSearchStatus)(0),                 // 3: api.AsyncSearchStatus
+	(ControlAction)(0),                     // 4: api.ControlAction
+	(DataType)(0),                          // 5: api.DataType
+	(*BulkRequest)(nil),                    // 6: api.BulkRequest
+	(*BinaryData)(nil),                     // 7: api.BinaryData
+	(*AggQuery)(nil),                       // 8: api.AggQuery
+	(*SearchRequest)(nil),                  // 9: api.SearchRequest
+	(*SearchResponse)(nil),                 // 10: api.SearchResponse
+	(*ExplainEntry)(nil),                   // 11: api.ExplainEntry
+	(*StartAsyncSearchRequest)(nil),        // 12: api.StartAsyncSearchRequest
+	(*StartAsyncSearchResponse)(nil),       // 13: api.StartAsyncSearchResponse
+	(*FetchAsyncSearchResultRequest)(nil),  // 14: api.FetchAsyncSearchResultRequest
+	(*FetchAsyncSearchResultResponse)(nil), // 15: api.FetchAsyncSearchResultResponse
+	(*CancelAsyncSearchRequest)(nil),       // 16: api.CancelAsyncSearchRequest
+	(*CancelAsyncSearchResponse)(nil),      // 17: api.CancelAsyncSearchResponse
+	(*DeleteAsyncSearchRequest)(nil),       // 18: api.DeleteAsyncSearchRequest
+	(*DeleteAsyncSearchResponse)(nil),      // 19: api.DeleteAsyncSearchResponse
+	(*GetAsyncSearchesListRequest)(nil),    // 20: api.GetAsyncSearchesListRequest
+	(*GetAsyncSearchesListResponse)(nil),   // 21: api.GetAsyncSearchesListResponse
+	(*AsyncSearchesListItem)(nil),          // 22: api.AsyncSearchesListItem
+	(*IdWithHint)(nil),                     // 23: api.IdWithHint
+	(*FetchRequest)(nil),                   // 24: api.FetchRequest
+	(*StatusRequest)(nil),                  // 25: api.StatusRequest
+	(*StatusResponse)(nil),                 // 26: api.StatusResponse
+	(*StreamSearchRequest)(nil),            // 27: api.StreamSearchRequest
+	(*StreamSearchQuery)(nil),              // 28: api.StreamSearchQuery
+	(*StreamControl)(nil),                  // 29: api.StreamControl
+	(*StreamSearchResponse)(nil),           // 30: api.StreamSearchResponse
+	(*ResponseHeader)(nil),                 // 31: api.ResponseHeader
+	(*Typing)(nil),                         // 32: api.Typing
+	(*ResponseData)(nil),                   // 33: api.ResponseData
+	(*RecordsBatch)(nil),                   // 34: api.RecordsBatch
+	(*Record)(nil),                         // 35: api.Record
+	(*ResponseSummary)(nil),                // 36: api.ResponseSummary
+	(*Error)(nil),                          // 37: api.Error
+	(*SearchResponse_Id)(nil),              // 38: api.SearchResponse.Id
+	(*SearchResponse_IdWithHint)(nil),      // 39: api.SearchResponse.IdWithHint
+	(*SearchResponse_Histogram)(nil),       // 40: api.SearchResponse.Histogram
+	(*SearchResponse_Bin)(nil),             // 41: api.SearchResponse.Bin
+	(*SearchResponse_AggValues)(nil),       // 42: api.SearchResponse.AggValues
+	(*SearchResponse_Agg)(nil),             // 43: api.SearchResponse.Agg
+	nil,                                    // 44: api.SearchResponse.HistogramEntry
+	nil,                                    // 45: api.SearchResponse.Agg.AggEntry
+	nil,                                    // 46: api.SearchResponse.Agg.AggHistogramEntry
+	(*FetchRequest_FieldsFilter)(nil),      // 47: api.FetchRequest.FieldsFilter
+	(*durationpb.Duration)(nil),            // 48: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil),          // 49: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                  // 50: google.protobuf.Empty
 }
 var file_storeapi_store_api_proto_depIdxs = []int32{
 	0,  // 0: api.AggQuery.func:type_name -> api.AggFunc
-	2,  // 1: api.AggQuery.order:type_name -> api.AggOrder
-	9,  // 2: api.SearchRequest.aggs:type_name -> api.AggQuery
+	1,  // 1: api.AggQuery.order:type_name -> api.Order
+	8,  // 2: api.SearchRequest.aggs:type_name -> api.AggQuery
 	1,  // 3: api.SearchRequest.order:type_name -> api.Order
-	40, // 4: api.SearchResponse.id_sources:type_name -> api.SearchResponse.IdWithHint
-	45, // 5: api.SearchResponse.histogram:type_name -> api.SearchResponse.HistogramEntry
-	44, // 6: api.SearchResponse.aggs:type_name -> api.SearchResponse.Agg
-	3,  // 7: api.SearchResponse.code:type_name -> api.SearchErrorCode
-	12, // 8: api.SearchResponse.explain:type_name -> api.ExplainEntry
-	49, // 9: api.ExplainEntry.duration:type_name -> google.protobuf.Duration
-	12, // 10: api.ExplainEntry.children:type_name -> api.ExplainEntry
-	49, // 11: api.StartAsyncSearchRequest.retention:type_name -> google.protobuf.Duration
-	9,  // 12: api.StartAsyncSearchRequest.aggs:type_name -> api.AggQuery
+	39, // 4: api.SearchResponse.id_sources:type_name -> api.SearchResponse.IdWithHint
+	44, // 5: api.SearchResponse.histogram:type_name -> api.SearchResponse.HistogramEntry
+	43, // 6: api.SearchResponse.aggs:type_name -> api.SearchResponse.Agg
+	2,  // 7: api.SearchResponse.code:type_name -> api.SearchErrorCode
+	11, // 8: api.SearchResponse.explain:type_name -> api.ExplainEntry
+	48, // 9: api.ExplainEntry.duration:type_name -> google.protobuf.Duration
+	11, // 10: api.ExplainEntry.children:type_name -> api.ExplainEntry
+	48, // 11: api.StartAsyncSearchRequest.retention:type_name -> google.protobuf.Duration
+	8,  // 12: api.StartAsyncSearchRequest.aggs:type_name -> api.AggQuery
 	1,  // 13: api.FetchAsyncSearchResultRequest.order:type_name -> api.Order
-	4,  // 14: api.FetchAsyncSearchResultResponse.status:type_name -> api.AsyncSearchStatus
-	11, // 15: api.FetchAsyncSearchResultResponse.response:type_name -> api.SearchResponse
-	50, // 16: api.FetchAsyncSearchResultResponse.started_at:type_name -> google.protobuf.Timestamp
-	50, // 17: api.FetchAsyncSearchResultResponse.expires_at:type_name -> google.protobuf.Timestamp
-	50, // 18: api.FetchAsyncSearchResultResponse.canceled_at:type_name -> google.protobuf.Timestamp
-	9,  // 19: api.FetchAsyncSearchResultResponse.aggs:type_name -> api.AggQuery
-	50, // 20: api.FetchAsyncSearchResultResponse.from:type_name -> google.protobuf.Timestamp
-	50, // 21: api.FetchAsyncSearchResultResponse.to:type_name -> google.protobuf.Timestamp
-	49, // 22: api.FetchAsyncSearchResultResponse.retention:type_name -> google.protobuf.Duration
-	50, // 23: api.FetchAsyncSearchResultResponse.done_at:type_name -> google.protobuf.Timestamp
-	4,  // 24: api.GetAsyncSearchesListRequest.status:type_name -> api.AsyncSearchStatus
-	23, // 25: api.GetAsyncSearchesListResponse.searches:type_name -> api.AsyncSearchesListItem
-	4,  // 26: api.AsyncSearchesListItem.status:type_name -> api.AsyncSearchStatus
-	50, // 27: api.AsyncSearchesListItem.started_at:type_name -> google.protobuf.Timestamp
-	50, // 28: api.AsyncSearchesListItem.expires_at:type_name -> google.protobuf.Timestamp
-	50, // 29: api.AsyncSearchesListItem.canceled_at:type_name -> google.protobuf.Timestamp
-	9,  // 30: api.AsyncSearchesListItem.aggs:type_name -> api.AggQuery
-	50, // 31: api.AsyncSearchesListItem.from:type_name -> google.protobuf.Timestamp
-	50, // 32: api.AsyncSearchesListItem.to:type_name -> google.protobuf.Timestamp
-	49, // 33: api.AsyncSearchesListItem.retention:type_name -> google.protobuf.Duration
-	50, // 34: api.AsyncSearchesListItem.done_at:type_name -> google.protobuf.Timestamp
-	24, // 35: api.FetchRequest.ids_with_hints:type_name -> api.IdWithHint
-	48, // 36: api.FetchRequest.fields_filter:type_name -> api.FetchRequest.FieldsFilter
-	50, // 37: api.StatusResponse.oldest_time:type_name -> google.protobuf.Timestamp
-	29, // 38: api.StreamSearchRequest.query:type_name -> api.StreamSearchQuery
-	30, // 39: api.StreamSearchRequest.control:type_name -> api.StreamControl
-	50, // 40: api.StreamSearchQuery.from:type_name -> google.protobuf.Timestamp
-	50, // 41: api.StreamSearchQuery.to:type_name -> google.protobuf.Timestamp
-	5,  // 42: api.StreamControl.action:type_name -> api.ControlAction
-	32, // 43: api.StreamSearchResponse.header:type_name -> api.ResponseHeader
-	34, // 44: api.StreamSearchResponse.data:type_name -> api.ResponseData
-	37, // 45: api.StreamSearchResponse.summary:type_name -> api.ResponseSummary
-	33, // 46: api.ResponseHeader.typing:type_name -> api.Typing
-	6,  // 47: api.Typing.type:type_name -> api.DataType
-	35, // 48: api.ResponseData.batch:type_name -> api.RecordsBatch
-	36, // 49: api.RecordsBatch.records:type_name -> api.Record
-	38, // 50: api.ResponseSummary.error:type_name -> api.Error
-	12, // 51: api.ResponseSummary.explain:type_name -> api.ExplainEntry
-	3,  // 52: api.Error.code:type_name -> api.SearchErrorCode
-	39, // 53: api.SearchResponse.IdWithHint.id:type_name -> api.SearchResponse.Id
-	50, // 54: api.SearchResponse.Bin.ts:type_name -> google.protobuf.Timestamp
-	41, // 55: api.SearchResponse.Bin.hist:type_name -> api.SearchResponse.Histogram
+	3,  // 14: api.FetchAsyncSearchResultResponse.status:type_name -> api.AsyncSearchStatus
+	10, // 15: api.FetchAsyncSearchResultResponse.response:type_name -> api.SearchResponse
+	49, // 16: api.FetchAsyncSearchResultResponse.started_at:type_name -> google.protobuf.Timestamp
+	49, // 17: api.FetchAsyncSearchResultResponse.expires_at:type_name -> google.protobuf.Timestamp
+	49, // 18: api.FetchAsyncSearchResultResponse.canceled_at:type_name -> google.protobuf.Timestamp
+	8,  // 19: api.FetchAsyncSearchResultResponse.aggs:type_name -> api.AggQuery
+	49, // 20: api.FetchAsyncSearchResultResponse.from:type_name -> google.protobuf.Timestamp
+	49, // 21: api.FetchAsyncSearchResultResponse.to:type_name -> google.protobuf.Timestamp
+	48, // 22: api.FetchAsyncSearchResultResponse.retention:type_name -> google.protobuf.Duration
+	49, // 23: api.FetchAsyncSearchResultResponse.done_at:type_name -> google.protobuf.Timestamp
+	3,  // 24: api.GetAsyncSearchesListRequest.status:type_name -> api.AsyncSearchStatus
+	22, // 25: api.GetAsyncSearchesListResponse.searches:type_name -> api.AsyncSearchesListItem
+	3,  // 26: api.AsyncSearchesListItem.status:type_name -> api.AsyncSearchStatus
+	49, // 27: api.AsyncSearchesListItem.started_at:type_name -> google.protobuf.Timestamp
+	49, // 28: api.AsyncSearchesListItem.expires_at:type_name -> google.protobuf.Timestamp
+	49, // 29: api.AsyncSearchesListItem.canceled_at:type_name -> google.protobuf.Timestamp
+	8,  // 30: api.AsyncSearchesListItem.aggs:type_name -> api.AggQuery
+	49, // 31: api.AsyncSearchesListItem.from:type_name -> google.protobuf.Timestamp
+	49, // 32: api.AsyncSearchesListItem.to:type_name -> google.protobuf.Timestamp
+	48, // 33: api.AsyncSearchesListItem.retention:type_name -> google.protobuf.Duration
+	49, // 34: api.AsyncSearchesListItem.done_at:type_name -> google.protobuf.Timestamp
+	23, // 35: api.FetchRequest.ids_with_hints:type_name -> api.IdWithHint
+	47, // 36: api.FetchRequest.fields_filter:type_name -> api.FetchRequest.FieldsFilter
+	49, // 37: api.StatusResponse.oldest_time:type_name -> google.protobuf.Timestamp
+	28, // 38: api.StreamSearchRequest.query:type_name -> api.StreamSearchQuery
+	29, // 39: api.StreamSearchRequest.control:type_name -> api.StreamControl
+	49, // 40: api.StreamSearchQuery.from:type_name -> google.protobuf.Timestamp
+	49, // 41: api.StreamSearchQuery.to:type_name -> google.protobuf.Timestamp
+	4,  // 42: api.StreamControl.action:type_name -> api.ControlAction
+	31, // 43: api.StreamSearchResponse.header:type_name -> api.ResponseHeader
+	33, // 44: api.StreamSearchResponse.data:type_name -> api.ResponseData
+	36, // 45: api.StreamSearchResponse.summary:type_name -> api.ResponseSummary
+	32, // 46: api.ResponseHeader.typing:type_name -> api.Typing
+	5,  // 47: api.Typing.type:type_name -> api.DataType
+	34, // 48: api.ResponseData.batch:type_name -> api.RecordsBatch
+	35, // 49: api.RecordsBatch.records:type_name -> api.Record
+	37, // 50: api.ResponseSummary.error:type_name -> api.Error
+	11, // 51: api.ResponseSummary.explain:type_name -> api.ExplainEntry
+	2,  // 52: api.Error.code:type_name -> api.SearchErrorCode
+	38, // 53: api.SearchResponse.IdWithHint.id:type_name -> api.SearchResponse.Id
+	49, // 54: api.SearchResponse.Bin.ts:type_name -> google.protobuf.Timestamp
+	40, // 55: api.SearchResponse.Bin.hist:type_name -> api.SearchResponse.Histogram
 	0,  // 56: api.SearchResponse.AggValues.func:type_name -> api.AggFunc
-	46, // 57: api.SearchResponse.Agg.agg:type_name -> api.SearchResponse.Agg.AggEntry
-	47, // 58: api.SearchResponse.Agg.agg_histogram:type_name -> api.SearchResponse.Agg.AggHistogramEntry
-	42, // 59: api.SearchResponse.Agg.timeseries:type_name -> api.SearchResponse.Bin
-	43, // 60: api.SearchResponse.Agg.values:type_name -> api.SearchResponse.AggValues
-	41, // 61: api.SearchResponse.Agg.AggHistogramEntry.value:type_name -> api.SearchResponse.Histogram
-	7,  // 62: api.StoreApi.Bulk:input_type -> api.BulkRequest
-	10, // 63: api.StoreApi.Search:input_type -> api.SearchRequest
-	13, // 64: api.StoreApi.StartAsyncSearch:input_type -> api.StartAsyncSearchRequest
-	15, // 65: api.StoreApi.FetchAsyncSearchResult:input_type -> api.FetchAsyncSearchResultRequest
-	17, // 66: api.StoreApi.CancelAsyncSearch:input_type -> api.CancelAsyncSearchRequest
-	19, // 67: api.StoreApi.DeleteAsyncSearch:input_type -> api.DeleteAsyncSearchRequest
-	21, // 68: api.StoreApi.GetAsyncSearchesList:input_type -> api.GetAsyncSearchesListRequest
-	25, // 69: api.StoreApi.Fetch:input_type -> api.FetchRequest
-	26, // 70: api.StoreApi.Status:input_type -> api.StatusRequest
-	28, // 71: api.StoreApi.StreamSearch:input_type -> api.StreamSearchRequest
-	51, // 72: api.StoreApi.Bulk:output_type -> google.protobuf.Empty
-	11, // 73: api.StoreApi.Search:output_type -> api.SearchResponse
-	14, // 74: api.StoreApi.StartAsyncSearch:output_type -> api.StartAsyncSearchResponse
-	16, // 75: api.StoreApi.FetchAsyncSearchResult:output_type -> api.FetchAsyncSearchResultResponse
-	18, // 76: api.StoreApi.CancelAsyncSearch:output_type -> api.CancelAsyncSearchResponse
-	20, // 77: api.StoreApi.DeleteAsyncSearch:output_type -> api.DeleteAsyncSearchResponse
-	22, // 78: api.StoreApi.GetAsyncSearchesList:output_type -> api.GetAsyncSearchesListResponse
-	8,  // 79: api.StoreApi.Fetch:output_type -> api.BinaryData
-	27, // 80: api.StoreApi.Status:output_type -> api.StatusResponse
-	31, // 81: api.StoreApi.StreamSearch:output_type -> api.StreamSearchResponse
+	45, // 57: api.SearchResponse.Agg.agg:type_name -> api.SearchResponse.Agg.AggEntry
+	46, // 58: api.SearchResponse.Agg.agg_histogram:type_name -> api.SearchResponse.Agg.AggHistogramEntry
+	41, // 59: api.SearchResponse.Agg.timeseries:type_name -> api.SearchResponse.Bin
+	42, // 60: api.SearchResponse.Agg.values:type_name -> api.SearchResponse.AggValues
+	40, // 61: api.SearchResponse.Agg.AggHistogramEntry.value:type_name -> api.SearchResponse.Histogram
+	6,  // 62: api.StoreApi.Bulk:input_type -> api.BulkRequest
+	9,  // 63: api.StoreApi.Search:input_type -> api.SearchRequest
+	12, // 64: api.StoreApi.StartAsyncSearch:input_type -> api.StartAsyncSearchRequest
+	14, // 65: api.StoreApi.FetchAsyncSearchResult:input_type -> api.FetchAsyncSearchResultRequest
+	16, // 66: api.StoreApi.CancelAsyncSearch:input_type -> api.CancelAsyncSearchRequest
+	18, // 67: api.StoreApi.DeleteAsyncSearch:input_type -> api.DeleteAsyncSearchRequest
+	20, // 68: api.StoreApi.GetAsyncSearchesList:input_type -> api.GetAsyncSearchesListRequest
+	24, // 69: api.StoreApi.Fetch:input_type -> api.FetchRequest
+	25, // 70: api.StoreApi.Status:input_type -> api.StatusRequest
+	27, // 71: api.StoreApi.StreamSearch:input_type -> api.StreamSearchRequest
+	50, // 72: api.StoreApi.Bulk:output_type -> google.protobuf.Empty
+	10, // 73: api.StoreApi.Search:output_type -> api.SearchResponse
+	13, // 74: api.StoreApi.StartAsyncSearch:output_type -> api.StartAsyncSearchResponse
+	15, // 75: api.StoreApi.FetchAsyncSearchResult:output_type -> api.FetchAsyncSearchResultResponse
+	17, // 76: api.StoreApi.CancelAsyncSearch:output_type -> api.CancelAsyncSearchResponse
+	19, // 77: api.StoreApi.DeleteAsyncSearch:output_type -> api.DeleteAsyncSearchResponse
+	21, // 78: api.StoreApi.GetAsyncSearchesList:output_type -> api.GetAsyncSearchesListResponse
+	7,  // 79: api.StoreApi.Fetch:output_type -> api.BinaryData
+	26, // 80: api.StoreApi.Status:output_type -> api.StatusResponse
+	30, // 81: api.StoreApi.StreamSearch:output_type -> api.StreamSearchResponse
 	72, // [72:82] is the sub-list for method output_type
 	62, // [62:72] is the sub-list for method input_type
 	62, // [62:62] is the sub-list for extension type_name
@@ -3671,7 +3623,7 @@ func file_storeapi_store_api_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_storeapi_store_api_proto_rawDesc), len(file_storeapi_store_api_proto_rawDesc)),
-			NumEnums:      7,
+			NumEnums:      6,
 			NumMessages:   42,
 			NumExtensions: 0,
 			NumServices:   1,

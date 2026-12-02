@@ -201,7 +201,7 @@ func shouldUseStreamSearch(useStreamSearch bool, req *seqproxyapi.ComplexSearchR
 	if !useStreamSearch {
 		return false
 	}
-	// TODO(cheb0) support limit for new query engine
+	// TODO(cheb0) support converting limit complex search to stream search
 	if hasAggLimit(req.Aggs) {
 		return false
 	}
