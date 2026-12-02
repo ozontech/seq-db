@@ -157,6 +157,10 @@ func (ai *ActiveIndexer) appendWorker(index int) {
 		}
 		m.Stop()
 
+		if collector.HasNested {
+			active.MarkHasNested()
+		}
+
 		m = sw.Start("append_ids")
 		lids := active.AppendIDs(collector.IDs)
 		m.Stop()

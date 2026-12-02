@@ -53,7 +53,7 @@ func TestIterateEvalTreeDuplicateIDsAtBatchBoundary(t *testing.T) {
 		Order: seq.DocsOrderDesc,
 	}
 
-	total, ids, _, _, err := iterateEvalTree(context.Background(), params, idx, evalTree, nil, 1, 6, stopwatch.New())
+	total, ids, _, _, err := iterateEvalTree(context.Background(), params, false, idx, evalTree, nil, 1, 6, stopwatch.New())
 	require.NoError(t, err)
 
 	// 6 LIDs exist and the limit is not yet satisfied after the duplicate,
@@ -64,4 +64,77 @@ func TestIterateEvalTreeDuplicateIDsAtBatchBoundary(t *testing.T) {
 	}
 	require.Equal(t, []seq.MID{600, 500, 400}, got)
 	require.Equal(t, 4, total) // 4 LIDs scanned to produce 3 distinct IDs
+}
+
+func TestIterateEvalTreeNestedTotalAndHist(t *testing.T) {
+	ms := seq.MillisToMID
+	idx := &stubIDsIndex{ids: []seq.ID{
+		1: {MID: ms(3000), RID: 1},
+		2: {MID: ms(3000), RID: 1},
+		3: {MID: ms(3000), RID: 1},
+		4: {MID: ms(2000), RID: 1},
+		5: {MID: ms(1000), RID: 1},
+		6: {MID: ms(1000), RID: 1},
+	}}
+
+	tests := []struct {
+		name      string
+		hasNested bool
+		total     int
+		hist      map[seq.MID]uint64
+	}{
+		{
+			name:      "nested",
+			hasNested: true,
+			total:     3,
+			hist:      map[seq.MID]uint64{ms(3000): 1, ms(2000): 1, ms(1000): 1},
+		},
+		{
+			name:      "plain",
+			hasNested: false,
+			total:     6,
+			hist:      map[seq.MID]uint64{ms(3000): 3, ms(2000): 1, ms(1000): 2},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			evalTree := node.NewStaticBatched([]uint32{1, 2, 3, 4, 5, 6}, seq.DocsOrderDesc.IsDesc())
+			params := SearchParams{
+				Limit:        2,
+				Order:        seq.DocsOrderDesc,
+				WithTotal:    true,
+				HistInterval: 1000,
+				From:         ms(0),
+				To:           ms(4000),
+			}
+
+			total, ids, hist, _, err := iterateEvalTree(context.Background(), params, tt.hasNested, idx, evalTree, nil, 1, 6, stopwatch.New())
+			require.NoError(t, err)
+			require.Len(t, ids, 2)
+			require.Equal(t, tt.total, total)
+			require.Equal(t, tt.hist, hist.ToMap())
+		})
+	}
+}
+
+func TestIterateEvalTreeNestedTotalWithDownsample(t *testing.T) {
+	idx := &stubIDsIndex{ids: []seq.ID{
+		1: {MID: 300, RID: 1},
+		2: {MID: 300, RID: 1},
+		3: {MID: 200, RID: 1},
+		4: {MID: 100, RID: 1},
+		5: {MID: 100, RID: 1},
+	}}
+
+	evalTree := node.NewStaticBatched([]uint32{1, 2, 3, 4, 5}, seq.DocsOrderDesc.IsDesc())
+	params := SearchParams{
+		Order:      seq.DocsOrderDesc,
+		WithTotal:  true,
+		Downsample: 2,
+	}
+
+	total, _, _, _, err := iterateEvalTree(context.Background(), params, true, idx, evalTree, nil, 1, 5, stopwatch.New())
+	require.NoError(t, err)
+	require.Equal(t, 3, total)
 }

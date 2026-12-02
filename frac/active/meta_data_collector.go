@@ -22,6 +22,7 @@ type metaDataCollector struct {
 	MaxMID, MinMID seq.MID
 	DocsCounter    uint32
 	SizeCounter    uint64
+	HasNested      bool
 
 	// tokens
 	tokensBuf       []byte
@@ -61,6 +62,7 @@ func (c *metaDataCollector) AppendMeta(m indexer.MetaData) {
 	if m.Size == 0 {
 		// This is a nested document that must point to the parent.
 		pos = c.Positions[len(c.Positions)-1]
+		c.HasNested = true
 	} else {
 		pos = seq.PackDocPos(c.blockIndex, c.nextDocOffset)
 		const sizeFieldLen = 4 // len of uint32 field storing size of document; see docs/meta.png
@@ -158,6 +160,7 @@ func (c *metaDataCollector) Init(blockIndex uint32) {
 
 	c.DocsCounter = 0
 	c.SizeCounter = 0
+	c.HasNested = false
 
 	if size, need := c.solvers.ids.ReallocParams(len(c.IDs), cap(c.IDs)); need {
 		c.IDs = make([]seq.ID, 0, size)

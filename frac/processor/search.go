@@ -87,6 +87,7 @@ var searchBuffersPool = sync.Pool{
 func IndexSearch(
 	ctx context.Context,
 	fracVer config.BinaryDataVersion,
+	hasNested bool,
 	params SearchParams,
 	index searchIndex,
 	aggLimits AggLimits,
@@ -192,7 +193,7 @@ func IndexSearch(
 	}
 
 	m = sw.Start("iterate_eval_tree")
-	total, ids, histMap, aggs, err := iterateEvalTree(ctx, params, index, evalTree, aggSupplier, minLID, maxLID, sw)
+	total, ids, histMap, aggs, err := iterateEvalTree(ctx, params, hasNested, index, evalTree, aggSupplier, minLID, maxLID, sw)
 	m.Stop()
 
 	if len(aggs) > 0 {
@@ -254,6 +255,7 @@ func emptyQPR(params SearchParams) *seq.QPR {
 func iterateEvalTree(
 	ctx context.Context,
 	params SearchParams,
+	hasNested bool,
 	idsIndex idsIndex,
 	evalTree node.BatchedNode,
 	aggSupplier func(QueryStats) ([]Aggregator, error),
@@ -268,6 +270,9 @@ func iterateEvalTree(
 		hist   HistMap
 		lastID seq.ID
 		ids    seq.IDSources
+
+		lastTotalID seq.ID
+		lastHistID  seq.ID
 	)
 
 	if hasHist {
@@ -289,6 +294,18 @@ func iterateEvalTree(
 	timerAgg := sw.Timer("agg_node_count")
 
 	sample := sampler(params.Downsample)
+
+	readIDs := func(lids []node.LID, withRIDs bool) {
+		timerMID.Start()
+		mids = idsIndex.GetMIDs(lids, mids[:0])
+		timerMID.Stop()
+
+		if withRIDs {
+			timerRID.Start()
+			rids = idsIndex.GetRIDs(lids, rids[:0])
+			timerRID.Stop()
+		}
+	}
 
 	var aggs []Aggregator
 	for (params.Limit-len(ids)) > 0 || needScanAllRange {
@@ -338,8 +355,16 @@ func iterateEvalTree(
 			// get the copied LIDs part of batch
 			lidsBatch := lidsBuf[:n]
 
-			// TODO(cheb0) not correct for nested indexes
-			total += n
+			if hasNested {
+				readIDs(lidsBatch, true)
+
+				var cnt int
+				cnt, lastTotalID = countUniqueIDs(mids, rids, lastTotalID)
+
+				total += cnt
+			} else {
+				total += n
+			}
 
 			lidsBatch = sample(lidsBatch)
 
@@ -347,31 +372,33 @@ func iterateEvalTree(
 				continue
 			}
 
-			if hasHist || needIDs > 0 {
-				timerMID.Start()
-				mids = idsIndex.GetMIDs(lidsBatch, mids[:0])
-				timerMID.Stop()
+			stale := !hasNested || params.Downsample > 1
+			if stale && (hasHist || needIDs > 0) {
+				needRIDs := (needIDs > 0 || hasNested)
+				readIDs(lidsBatch, needRIDs)
+			}
 
-				if hasHist {
-					timerHist.Start()
-					hist.Update(mids)
-					timerHist.Stop()
-				}
-
-				if needIDs > 0 {
-					timerRID.Start()
-					rids = idsIndex.GetRIDs(lidsBatch, rids[:0])
-					timerRID.Stop()
-
-					// fill IDs for search
-					for i := 0; i < len(lidsBatch) && params.Limit-len(ids) > 0; i++ {
-						id := seq.ID{MID: mids[i], RID: rids[i]}
-						if len(ids) == 0 || lastID != id { // lids increase monotonically, it's enough to compare current id with the last one
-							ids = append(ids, seq.IDSource{ID: id})
-						}
-						lastID = id
+			if needIDs > 0 {
+				// fill IDs for search
+				for i := 0; i < len(lidsBatch) && params.Limit-len(ids) > 0; i++ {
+					id := seq.ID{MID: mids[i], RID: rids[i]}
+					if len(ids) == 0 || lastID != id { // lids increase monotonically, it's enough to compare current id with the last one
+						ids = append(ids, seq.IDSource{ID: id})
 					}
+					lastID = id
 				}
+			}
+
+			if hasHist {
+				timerHist.Start()
+
+				finalMids := mids
+				if hasNested {
+					finalMids, lastHistID = dedupMIDs(mids, rids, lastHistID)
+				}
+				hist.Update(finalMids)
+
+				timerHist.Stop()
 			}
 
 			// Update aggregators
@@ -385,6 +412,31 @@ func iterateEvalTree(
 	}
 
 	return total, ids, hist, aggs, nil
+}
+
+func countUniqueIDs(mids []seq.MID, rids []seq.RID, last seq.ID) (int, seq.ID) {
+	n := 0
+	for i, mid := range mids {
+		id := seq.ID{MID: mid, RID: rids[i]}
+		if id != last {
+			n++
+		}
+		last = id
+	}
+	return n, last
+}
+
+func dedupMIDs(mids []seq.MID, rids []seq.RID, last seq.ID) ([]seq.MID, seq.ID) {
+	n := 0
+	for i, mid := range mids {
+		id := seq.ID{MID: mid, RID: rids[i]}
+		if id != last {
+			mids[n] = mid
+			n++
+		}
+		last = id
+	}
+	return mids[:n], last
 }
 
 func updateAggs(
