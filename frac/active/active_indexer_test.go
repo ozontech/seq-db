@@ -17,6 +17,7 @@ import (
 	"github.com/RoaringBitmap/roaring/v2"
 
 	"github.com/ozontech/seq-db/cache"
+	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/frac/active"
 	"github.com/ozontech/seq-db/indexer"
@@ -80,7 +81,7 @@ func getTestProcessor() *indexer.Processor {
 		seq.TokenizerTypeExists:  tokenizer.NewExistsTokenizer(),
 	}
 
-	return indexer.NewProcessor(mapping, tokenizers, 0, 0)
+	return indexer.NewProcessor(mapping, tokenizers, 0, 0, config.DocIDModeTsAndRand)
 }
 
 type testSkipMaskProvider struct{}

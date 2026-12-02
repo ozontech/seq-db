@@ -12,6 +12,7 @@ import (
 	"github.com/alecthomas/units"
 
 	"github.com/ozontech/seq-db/bytespool"
+	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/indexer"
 	"github.com/ozontech/seq-db/logger"
@@ -36,6 +37,7 @@ type IngestorConfig struct {
 	MaxInflightBulks       int
 	AllowedTimeDrift       time.Duration
 	FutureAllowedTimeDrift time.Duration
+	DocIDMode              config.DocIDMode
 
 	MappingProvider MappingProvider
 
@@ -213,7 +215,13 @@ func (i *Ingestor) getProcessor() *indexer.Processor {
 		// The proc already initialized with current ingestor config, so we don't need to reinit it.
 		return procEface.(*indexer.Processor)
 	}
-	return indexer.NewProcessor(i.config.MappingProvider.GetMapping(), i.tokenizers, i.config.AllowedTimeDrift, i.config.FutureAllowedTimeDrift)
+	return indexer.NewProcessor(
+		i.config.MappingProvider.GetMapping(),
+		i.tokenizers,
+		i.config.AllowedTimeDrift,
+		i.config.FutureAllowedTimeDrift,
+		i.config.DocIDMode,
+	)
 }
 
 func (i *Ingestor) putProcessor(proc *indexer.Processor) {

@@ -220,6 +220,7 @@ func startProxy(
 			DocsZSTDCompressLevel:  cfg.Compression.DocsZstdCompressionLevel,
 			MetasZSTDCompressLevel: cfg.Compression.MetasZstdCompressionLevel,
 			MaxDocumentSize:        int(cfg.Limits.DocSize),
+			DocIDMode:              cfg.Indexing.DocIDMode,
 		},
 	}
 

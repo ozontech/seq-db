@@ -13,6 +13,13 @@ const (
 	defaultCacheSizeRatio = 0.3
 )
 
+type DocIDMode string
+
+const (
+	DocIDModeTsAndRand DocIDMode = "ts_and_rand"
+	DocIDModeTsAndHash DocIDMode = "ts_and_hash"
+)
+
 func Parse(path string) (Config, error) {
 	var c Config
 	c.QueryOptimization.MaterializedColumnAgg.Enabled = true
@@ -281,6 +288,12 @@ type Config struct {
 		// FutureAllowedTimeDrift specifies the maximum allowable offset for a message’s timestamp into the future.
 		// If a message’s timestamp is further in the future than FutureAllowedTimeDrift, it is overwritten.
 		FutureAllowedTimeDrift time.Duration `config:"future_allowed_time_drift" default:"5m"`
+		// DocIDMode is the second part of a document ID: the first part is derived
+		// from the document timestamp, this setting controls the other one.
+		// "ts_and_rand" generates a random value for every document.
+		// "ts_and_hash" derives the value from the document content,
+		// so identical documents within one bulk share a single ID and duplicates are skipped.
+		DocIDMode DocIDMode `config:"doc_id_mode" default:"ts_and_rand"`
 	} `config:"indexing"`
 
 	Mapping struct {
