@@ -751,14 +751,17 @@ func appendMergedBin(dst *AggregatableSamples, bin *mergeAggBin, samples *Sample
 	dst.Values.appendRow(samples)
 }
 
+// aggLimitProcessor top-k processor for aggregations. Maintains a single heap for every agg (even ts agg).
+// All QPR data is sorted by MID first, hence at most heap needed. Heap is flushed (top-k winners are appended
+// to the final QPR) and is reset when new MID (not seen so far) arrives.
 type aggLimitProcessor struct {
 	fn          AggFunc
-	quantile    float64
 	limit       uint32
 	active      bool
-	mid         MID // current MID under process
-	heap        aggLimitHeap
-	selectedIDs map[uint32]struct{}
+	mid         MID                 // current MID under process
+	heap        aggLimitHeap        // top-k heap for current MID
+	selectedIDs map[uint32]struct{} // only used for unique count aggs
+	quantile    float64             // only used for quantile agg
 }
 
 type aggLimitHeap struct {
@@ -784,13 +787,13 @@ func newLimitProcessor(fn AggFunc, args AggregateArgs) *aggLimitProcessor {
 		quantileValue = args.Quantiles[0]
 	}
 	return &aggLimitProcessor{
-		fn:          fn,
-		quantile:    quantileValue,
-		limit:       args.AggLimit.Limit,
-		selectedIDs: make(map[uint32]struct{}),
+		fn:    fn,
+		limit: args.AggLimit.Limit,
 		heap: aggLimitHeap{
 			order: args.AggLimit.Order,
 		},
+		selectedIDs: make(map[uint32]struct{}),
+		quantile:    quantileValue,
 	}
 }
 
