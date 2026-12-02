@@ -55,9 +55,9 @@ var orderMappingsPb = func() []seq.DocsOrder {
 	return mappings
 }()
 
-var aggOrderMappings = []AggOrder{
-	seq.AggOrderAsc:  AggOrder_AGG_ORDER_ASC,
-	seq.AggOrderDesc: AggOrder_AGG_ORDER_DESC,
+var aggOrderMappings = []Order{
+	seq.AggOrderAsc:  Order_ORDER_ASC,
+	seq.AggOrderDesc: Order_ORDER_DESC,
 }
 
 var aggOrderMappingsPb = func() []seq.AggOrder {
@@ -68,14 +68,14 @@ var aggOrderMappingsPb = func() []seq.AggOrder {
 	return mappings
 }()
 
-func (o AggOrder) ToAggOrder() (seq.AggOrder, error) {
+func (o Order) ToAggOrder() (seq.AggOrder, error) {
 	if int(o) >= len(aggOrderMappingsPb) || o < 0 {
 		return 0, fmt.Errorf("unknown aggregation order")
 	}
 	return aggOrderMappingsPb[o], nil
 }
 
-func (o AggOrder) MustAggOrder() seq.AggOrder {
+func (o Order) MustAggOrder() seq.AggOrder {
 	order, err := o.ToAggOrder()
 	if err != nil {
 		panic(err)
@@ -83,14 +83,14 @@ func (o AggOrder) MustAggOrder() seq.AggOrder {
 	return order
 }
 
-func ToProtoAggOrder(o seq.AggOrder) (AggOrder, error) {
+func ToProtoAggOrder(o seq.AggOrder) (Order, error) {
 	if int(o) >= len(aggOrderMappings) || o < 0 {
-		return AggOrder_AGG_ORDER_DESC, fmt.Errorf("unknown aggregation order")
+		return Order_ORDER_DESC, fmt.Errorf("unknown aggregation order")
 	}
 	return aggOrderMappings[o], nil
 }
 
-func MustProtoAggOrder(o seq.AggOrder) AggOrder {
+func MustProtoAggOrder(o seq.AggOrder) Order {
 	order, err := ToProtoAggOrder(o)
 	if err != nil {
 		panic(err)
