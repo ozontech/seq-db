@@ -400,13 +400,9 @@ func sortBuckets(args AggregateArgs, buckets []AggregationBucket) {
 	}
 
 	sortByTopKValue := func(left, right AggregationBucket) int {
-		valueOrder := cmp.Compare(left.Value, right.Value)
-		if args.AggLimit.Order == AggOrderDesc {
-			valueOrder = -valueOrder
-		}
 		return cmp.Or(
 			cmp.Compare(left.MID, right.MID),
-			valueOrder,
+			compareTopKValues(left.Value, right.Value, args.AggLimit.Order),
 			cmp.Compare(left.Name, right.Name),
 		)
 	}
@@ -916,13 +912,28 @@ func (h *aggLimitHeap) Pop() any {
 }
 
 func (h *aggLimitHeap) less(left, right aggLimitHeapItem) bool {
-	if c := cmp.Compare(left.value, right.value); c != 0 {
-		if h.order == AggOrderAsc {
-			return c > 0
-		}
-		return c < 0
+	if c := compareTopKValues(left.value, right.value, h.order); c != 0 {
+		return c > 0
 	}
 	return compareMergeAggBins(left.bin, right.bin) > 0
+}
+
+func compareTopKValues(left, right float64, order AggOrder) int {
+	leftNaN := math.IsNaN(left)
+	rightNaN := math.IsNaN(right)
+	if leftNaN || rightNaN {
+		if leftNaN && rightNaN {
+			return 0
+		}
+		if leftNaN {
+			return 1
+		}
+		return -1
+	}
+	if order == AggOrderDesc {
+		return cmp.Compare(right, left)
+	}
+	return cmp.Compare(left, right)
 }
 
 func compareMergeAggBins(left, right mergeAggBin) int {

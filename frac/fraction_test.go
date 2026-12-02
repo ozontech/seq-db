@@ -1006,6 +1006,111 @@ func (s *FractionTestSuite) TestAggMax() {
 	s.AssertAggregation(searchParams, seq.AggregateArgs{Func: seq.AggFuncMax}, expectedBuckets)
 }
 
+func (s *FractionTestSuite) TestAggLimit() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"srv1","v":10}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"srv2","v":-10}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"srv3","v":5}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"srv1","v":1}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"srv4","v":6}`,
+		`{"timestamp":"2000-01-01T13:00:00.004Z","service":"srv5","v":7}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:srv*",
+		withAggQuery(processor.AggQuery{
+			Field:   aggField("v"),
+			GroupBy: aggField("service"),
+			Func:    seq.AggFuncMin,
+		}))
+
+	s.AssertAggregation(searchParams, seq.AggregateArgs{
+		Func:     seq.AggFuncMin,
+		AggLimit: seq.AggLimit{Limit: 2, Order: seq.AggOrderAsc},
+	}, []seq.AggregationBucket{
+		{Name: "srv2", Value: -10, NotExists: 0},
+		{Name: "srv1", Value: 1, NotExists: 0},
+	})
+}
+
+// TestAggLimitWithNaN tests that empty (NaN values) lose in top-k competition
+func (s *FractionTestSuite) TestAggLimitWithNaN() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"srv1","v":5}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"srv2","v":-10}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"srv3","v":1}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"srv4"}`,
+		`{"timestamp":"2000-01-01T13:00:00.004Z","service":"srv5"}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:srv*",
+		withAggQuery(processor.AggQuery{
+			Field:   aggField("v"),
+			GroupBy: aggField("service"),
+			Func:    seq.AggFuncMin,
+		}))
+
+	s.AssertAggregation(searchParams, seq.AggregateArgs{
+		Func:     seq.AggFuncMin,
+		AggLimit: seq.AggLimit{Limit: 2, Order: seq.AggOrderAsc},
+	}, []seq.AggregationBucket{
+		{Name: "srv2", Value: -10, NotExists: 0},
+		{Name: "srv3", Value: 1, NotExists: 0},
+	})
+
+	s.AssertAggregation(searchParams, seq.AggregateArgs{
+		Func:     seq.AggFuncMin,
+		AggLimit: seq.AggLimit{Limit: 2, Order: seq.AggOrderDesc},
+	}, []seq.AggregationBucket{
+		{Name: "srv1", Value: 5, NotExists: 0},
+		{Name: "srv3", Value: 1, NotExists: 0},
+	})
+
+	s.AssertAggregation(searchParams, seq.AggregateArgs{
+		Func:     seq.AggFuncMin,
+		AggLimit: seq.AggLimit{Limit: 4, Order: seq.AggOrderAsc},
+	}, []seq.AggregationBucket{
+		{Name: "srv2", Value: -10, NotExists: 0},
+		{Name: "srv3", Value: 1, NotExists: 0},
+		{Name: "srv1", Value: 5, NotExists: 0},
+		{Name: "srv4", Value: math.NaN(), NotExists: 1},
+	})
+}
+
+func (s *FractionTestSuite) TestAggLimitAllNan() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"srv1"}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"srv2"}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"srv3"}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"srv4"}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"srv1"}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:srv*",
+		withAggQuery(processor.AggQuery{
+			Field:   aggField("v"),
+			GroupBy: aggField("service"),
+			Func:    seq.AggFuncMin,
+		}))
+
+	s.AssertAggregation(searchParams, seq.AggregateArgs{
+		Func:     seq.AggFuncMin,
+		AggLimit: seq.AggLimit{Limit: 3, Order: seq.AggOrderAsc},
+	}, []seq.AggregationBucket{
+		{Name: "srv1", Value: math.NaN(), NotExists: 2},
+		{Name: "srv2", Value: math.NaN(), NotExists: 1},
+		{Name: "srv3", Value: math.NaN(), NotExists: 1},
+	})
+}
+
 func (s *FractionTestSuite) TestAggQuantile() {
 	docs := []string{
 		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"quantile1","v":1}`,
