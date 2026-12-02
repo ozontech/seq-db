@@ -800,19 +800,23 @@ func (p *aggLimitProcessor) add(dst *AggregatableSamples, bin *mergeAggBin, samp
 	p.active = true
 	p.mid = bin.mid
 
+	value := samples.getValue(p.fn, p.quantile)
+	full := uint32(len(p.heap.items)) >= p.limit
+	if full && !p.heap.less(p.heap.items[0], aggLimitHeapItem{bin: *bin, value: value}) {
+		return
+	}
+
 	item := aggLimitHeapItem{
 		bin:     copyMergeAggBin(bin),
 		samples: copySamplesContainer(samples),
-		value:   samples.getValue(p.fn, p.quantile),
+		value:   value,
 	}
-	if uint32(len(p.heap.items)) < p.limit {
+	if !full {
 		heap.Push(&p.heap, item)
 		return
 	}
-	if p.heap.less(p.heap.items[0], item) {
-		p.heap.items[0] = item
-		heap.Fix(&p.heap, 0)
-	}
+	p.heap.items[0] = item
+	heap.Fix(&p.heap, 0)
 }
 
 func (p *aggLimitProcessor) flush(dst *AggregatableSamples) {
