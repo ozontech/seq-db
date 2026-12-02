@@ -83,6 +83,21 @@ func (o AggOrder) MustAggOrder() seq.AggOrder {
 	return order
 }
 
+func ToProtoAggOrder(o seq.AggOrder) (AggOrder, error) {
+	if int(o) >= len(aggOrderMappings) || o < 0 {
+		return AggOrder_AGG_ORDER_DESC, fmt.Errorf("unknown aggregation order")
+	}
+	return aggOrderMappings[o], nil
+}
+
+func MustProtoAggOrder(o seq.AggOrder) AggOrder {
+	order, err := ToProtoAggOrder(o)
+	if err != nil {
+		panic(err)
+	}
+	return order
+}
+
 func (o Order) ToDocsOrder() (seq.DocsOrder, error) {
 	if int(o) >= len(orderMappingsPb) {
 		return 0, fmt.Errorf("unknown order")

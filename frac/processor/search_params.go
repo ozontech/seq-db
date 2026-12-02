@@ -15,6 +15,8 @@ type AggQuery struct {
 	Func      seq.AggFunc
 	Quantiles []float64
 	Interval  int64
+	Limit     uint32
+	Order     seq.AggOrder
 }
 
 func (q AggQuery) MarshalLogObject(enc zapcore.ObjectEncoder) error {
