@@ -2,6 +2,7 @@ package seq
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -1094,6 +1095,63 @@ func TestMergeTopKQuantileAggregation(t *testing.T) {
 
 	require.Equal(t, []AggBin{{Token: "a"}}, aggBins(left))
 	require.Equal(t, [][]float64{{1, 2}}, quantilesValues(left.Values.Quantiles))
+}
+
+func TestMergeTopKNaNValues(t *testing.T) {
+	newAgg := func() AggregatableSamples {
+		return testAgg(AggFuncMin,
+			testAggRow{tokens: []string{"a"}, notExists: 2},
+			testAggRow{tokens: []string{"b"}, total: 1, min: 10},
+			testAggRow{tokens: []string{"c"}, total: 1, min: -5},
+			testAggRow{tokens: []string{"d"}, notExists: 1},
+		)
+	}
+
+	t.Run("asc_evicts_nan", func(t *testing.T) {
+		agg := newAgg()
+		args := AggregateArgs{
+			Func:     AggFuncMin,
+			AggLimit: AggLimit{Limit: 2, Order: AggOrderAsc},
+		}
+		agg.Merge([]AggregatableSamples{testAgg(AggFuncMin)}, args)
+		result := agg.Aggregate(args)
+		require.Equal(t, []string{"c", "b"}, bucketNames(result.Buckets))
+	})
+
+	t.Run("desc_evicts_nan", func(t *testing.T) {
+		agg := newAgg()
+		args := AggregateArgs{
+			Func:     AggFuncMin,
+			AggLimit: AggLimit{Limit: 2, Order: AggOrderDesc},
+		}
+		agg.Merge([]AggregatableSamples{testAgg(AggFuncMin)}, args)
+		result := agg.Aggregate(args)
+		require.Equal(t, []string{"b", "c"}, bucketNames(result.Buckets))
+	})
+
+	t.Run("asc_keeps_nan_last", func(t *testing.T) {
+		agg := newAgg()
+		args := AggregateArgs{
+			Func:     AggFuncMin,
+			AggLimit: AggLimit{Limit: 3, Order: AggOrderAsc},
+		}
+		agg.Merge([]AggregatableSamples{testAgg(AggFuncMin)}, args)
+		result := agg.Aggregate(args)
+		require.Equal(t, []string{"c", "b", "a"}, bucketNames(result.Buckets))
+		require.True(t, math.IsNaN(result.Buckets[2].Value))
+	})
+
+	t.Run("desc_keeps_nan_last", func(t *testing.T) {
+		agg := newAgg()
+		args := AggregateArgs{
+			Func:     AggFuncMin,
+			AggLimit: AggLimit{Limit: 3, Order: AggOrderDesc},
+		}
+		agg.Merge([]AggregatableSamples{testAgg(AggFuncMin)}, args)
+		result := agg.Aggregate(args)
+		require.Equal(t, []string{"b", "c", "a"}, bucketNames(result.Buckets))
+		require.True(t, math.IsNaN(result.Buckets[2].Value))
+	})
 }
 
 func TestMultiColumnAggregatableSamplesOrder(t *testing.T) {

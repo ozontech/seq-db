@@ -893,7 +893,7 @@ func (s *IntegrationTestSuite) TestAgg() {
 	}
 }
 
-func (s *IntegrationTestSuite) TestAggTopK() {
+func (s *IntegrationTestSuite) TestAggLimit() {
 	t := s.T()
 
 	env := setup.NewTestingEnv(s.Config)
