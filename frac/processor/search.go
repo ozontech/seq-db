@@ -97,13 +97,7 @@ func IndexSearch(
 	cache := make(tidsCache)
 
 	m := sw.Start("ast_resolve")
-	ast, empty, err := astResolve(
-		params.AST,
-		index,
-		cache,
-		sw,
-		uint64(index.Len()),
-	)
+	ast, empty, err := astResolve(params.AST, index, cache, sw)
 	m.Stop()
 	if err != nil {
 		return nil, err
@@ -118,13 +112,6 @@ func IndexSearch(
 	m = sw.Start("get_lids_borders")
 	minLID, maxLID := getLIDsBorders(params, index)
 	m.Stop()
-
-	if minLID > maxLID || minLID == 0 {
-		return &seq.QPR{
-			Histogram: make(map[seq.MID]uint64),
-			Aggs:      make([]seq.AggregatableSamples, len(params.AggQ)),
-		}, nil
-	}
 
 	m = sw.Start("get_skip_lids")
 	skipLIDs, hasSkipLIDs, release, err := index.GetSkipLIDs(minLID, maxLID, params.Order.IsReverse())
