@@ -154,6 +154,8 @@ func convertAggQueriesToProto(query []processor.AggQuery) []*storeapi.AggQuery {
 		pq := &storeapi.AggQuery{
 			Func:      storeapi.MustProtoAggFunc(q.Func),
 			Quantiles: q.Quantiles,
+			Limit:     q.Limit,
+			Order:     storeapi.MustProtoAggOrder(q.Order),
 		}
 		if q.Field != nil {
 			pq.Field = q.Field.Field

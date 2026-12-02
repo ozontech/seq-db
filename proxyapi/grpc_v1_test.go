@@ -34,3 +34,21 @@ func TestShouldUseStreamSearchWithAggLimit(t *testing.T) {
 
 	require.False(t, shouldUseStreamSearch(true, request))
 }
+
+func TestMakeProtoRequestAggregationsLimit(t *testing.T) {
+	aggs := makeProtoRequestAggregations([]search.AggQuery{{
+		Field:   "request_size",
+		GroupBy: "service",
+		Func:    seq.AggFuncSum,
+		Limit:   5,
+		Order:   seq.AggOrderAsc,
+	}})
+
+	require.Equal(t, []*seqproxyapi.AggQuery{{
+		Field:   "request_size",
+		GroupBy: "service",
+		Func:    seqproxyapi.AggFunc_AGG_FUNC_SUM,
+		Limit:   5,
+		Order:   seqproxyapi.AggOrder_AGG_ORDER_ASC,
+	}}, aggs)
+}

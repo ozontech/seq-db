@@ -227,7 +227,8 @@ func (si *Ingestor) FetchAsyncSearchResult(
 	intervalsInQueue := 0
 	histInterval := seq.MID(0)
 	pr := FetchAsyncSearchResultResponse{}
-	mergeStoreResp := func(sr *storeapi.FetchAsyncSearchResultResponse, replica string) error {
+	qprs := make([]*seq.QPR, 0, len(searchStores.Shards))
+	collectStoreResp := func(sr *storeapi.FetchAsyncSearchResultResponse, replica string) error {
 		pr.DiskUsage += sr.DiskUsage
 		intervalsInQueue += int(sr.IntervalsInQueue)
 		intervalsDone += int(sr.IntervalsDone)
@@ -269,7 +270,7 @@ func (si *Ingestor) FetchAsyncSearchResult(
 		if err != nil {
 			return fmt.Errorf("decode response from source %d: %w", si.sourceByClient[replica], err)
 		}
-		seq.MergeQPRs(&pr.QPR, []*seq.QPR{qpr}, r.Size+r.Offset, histInterval, r.Order, nil)
+		qprs = append(qprs, qpr)
 		return nil
 	}
 	var aggQueries []seq.AggregateArgs
@@ -285,15 +286,20 @@ func (si *Ingestor) FetchAsyncSearchResult(
 
 		successfulResponses++
 		storeResp := resp.data
-		if err := mergeStoreResp(storeResp, resp.replica); err != nil {
+		if err := collectStoreResp(storeResp, resp.replica); err != nil {
 			return FetchAsyncSearchResultResponse{}, nil, status.Error(codes.Internal, err.Error())
 		}
 
 		if len(aggQueries) == 0 {
 			for _, agg := range storeResp.Aggs {
 				aggQueries = append(aggQueries, seq.AggregateArgs{
-					Func:      agg.Func.MustAggFunc(),
-					Quantiles: agg.Quantiles,
+					Func:                 agg.Func.MustAggFunc(),
+					Quantiles:            agg.Quantiles,
+					SkipWithoutTimestamp: agg.Interval != 0,
+					AggLimit: seq.AggLimit{
+						Limit: agg.Limit,
+						Order: agg.Order.MustAggOrder(),
+					},
 				})
 			}
 		}
@@ -319,6 +325,8 @@ func (si *Ingestor) FetchAsyncSearchResult(
 	if successfulResponses == 0 && combinedErr != nil {
 		return FetchAsyncSearchResultResponse{}, nil, status.Error(codes.Internal, combinedErr.Error())
 	}
+
+	seq.MergeQPRs(&pr.QPR, qprs, r.Size+r.Offset, histInterval, r.Order, aggQueries)
 
 	if intervalsDone != 0 {
 		pr.Progress = float64(intervalsDone) / float64(intervalsDone+intervalsInQueue)
@@ -544,6 +552,8 @@ func buildRequestAggs(in []*storeapi.AggQuery) []AggQuery {
 			Func:      agg.Func.MustAggFunc(),
 			Quantiles: agg.Quantiles,
 			Interval:  seq.MillisToMID(uint64(agg.Interval)),
+			Limit:     agg.Limit,
+			Order:     agg.Order.MustAggOrder(),
 		})
 	}
 	return reqAggs

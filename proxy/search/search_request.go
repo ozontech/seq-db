@@ -78,6 +78,8 @@ func convertToAggsQuery(aggs []AggQuery) []*storeapi.AggQuery {
 		buf[i].Func = storeapi.AggFunc(query.Func)
 		buf[i].Quantiles = query.Quantiles
 		buf[i].Interval = int64(seq.MIDToMillis(query.Interval))
+		buf[i].Limit = query.Limit
+		buf[i].Order = storeapi.MustProtoAggOrder(query.Order)
 
 		aggQ[i] = &buf[i]
 	}

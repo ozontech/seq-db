@@ -2274,6 +2274,135 @@ func (s *IntegrationTestSuite) TestAsyncSearch() {
 	}, 10*time.Second, 50*time.Millisecond)
 }
 
+func (s *IntegrationTestSuite) TestAsyncSearchAggLimit() {
+	t := s.T()
+	r := require.New(t)
+
+	cfg := *s.Config
+	cfg.Mapping = map[string]seq.MappingTypes{
+		"service": seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
+		"size":    seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
+	}
+	env := setup.NewTestingEnv(&cfg)
+	defer env.StopAll()
+
+	baseTime := time.Now().UTC().Truncate(30 * time.Second).Add(-2 * time.Minute)
+	bin0 := baseTime
+	bin1 := baseTime.Add(30 * time.Second)
+
+	docs := []string{
+		fmt.Sprintf(`{"ts":%q,"service":"svc-a","size":50}`, bin0.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-b","size":10}`, bin0.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-c","size":30}`, bin0.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-d","size":5}`, bin0.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-a","size":60}`, bin0.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-b","size":20}`, bin0.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-c","size":40}`, bin0.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-d","size":15}`, bin0.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-a","size":10}`, bin1.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-b","size":90}`, bin1.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-c","size":20}`, bin1.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-d","size":70}`, bin1.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-a","size":15}`, bin1.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-b","size":95}`, bin1.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-c","size":25}`, bin1.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"service":"svc-d","size":75}`, bin1.Format(time.RFC3339Nano)),
+	}
+
+	bulksNum := max(2, getBulkIterationsNum(env))
+	chunks := make([][]string, bulksNum)
+	for i, doc := range docs {
+		chunks[i%bulksNum] = append(chunks[i%bulksNum], doc)
+	}
+	for _, chunk := range chunks {
+		setup.Bulk(t, env.IngestorBulkAddr(), chunk)
+	}
+	env.WaitIdle()
+
+	searcher := env.Ingestor().Ingestor.SearchIngestor
+	ctx := t.Context()
+
+	startReq := search.AsyncRequest{
+		Query:     "service:svc-*",
+		From:      baseTime.Add(-time.Minute),
+		To:        baseTime.Add(2 * time.Minute),
+		Retention: 5 * time.Minute,
+		Aggregations: []search.AggQuery{
+			{
+				Field:   "size",
+				GroupBy: "service",
+				Func:    seq.AggFuncSum,
+				Limit:   2,
+				Order:   seq.AggOrderDesc,
+			},
+			{
+				Field:   "size",
+				GroupBy: "service",
+				Func:    seq.AggFuncSum,
+				Limit:   2,
+				Order:   seq.AggOrderAsc,
+			},
+			{
+				Field:    "size",
+				GroupBy:  "service",
+				Func:     seq.AggFuncSum,
+				Interval: seq.DurationToMID(30 * time.Second),
+				Limit:    2,
+				Order:    seq.AggOrderDesc,
+			},
+		},
+	}
+
+	resp, err := searcher.StartAsyncSearch(ctx, startReq)
+	r.NoError(err)
+	r.NotEmpty(resp.ID)
+
+	freq := search.FetchAsyncSearchResultRequest{ID: resp.ID}
+	r.Eventually(func() bool {
+		fetchResp, _, err := searcher.FetchAsyncSearchResult(ctx, freq)
+		r.NoError(err)
+		return fetchResp.Status == asyncsearcher.AsyncSearchStatusDone
+	}, 10*time.Second, 50*time.Millisecond)
+
+	fresp, _, err := searcher.FetchAsyncSearchResult(ctx, freq)
+	r.NoError(err)
+	r.Equal(asyncsearcher.AsyncSearchStatusDone, fresp.Status)
+	r.Equal(startReq, fresp.Request)
+
+	r.Len(fresp.QPR.Aggs, 3)
+	r.Equal(2, fresp.QPR.Aggs[0].Count())
+	r.Equal(2, fresp.QPR.Aggs[1].Count())
+	r.Equal(4, fresp.QPR.Aggs[2].Count())
+
+	r.Equal([]seq.AggregationResult{
+		{
+			Buckets: []seq.AggregationBucket{
+				{Name: "svc-b", Value: 215},
+				{Name: "svc-d", Value: 165},
+			},
+		},
+		{
+			Buckets: []seq.AggregationBucket{
+				{Name: "svc-c", Value: 115},
+				{Name: "svc-a", Value: 135},
+			},
+		},
+		{
+			Buckets: []seq.AggregationBucket{
+				{Name: "svc-a", MID: seq.TimeToMID(bin0), Value: 110},
+				{Name: "svc-c", MID: seq.TimeToMID(bin0), Value: 70},
+				{Name: "svc-b", MID: seq.TimeToMID(bin1), Value: 185},
+				{Name: "svc-d", MID: seq.TimeToMID(bin1), Value: 145},
+			},
+		},
+	}, fresp.AggResult)
+
+	listResp, err := searcher.GetAsyncSearchesList(ctx, search.GetAsyncSearchesListRequest{IDs: []string{resp.ID}})
+	r.NoError(err)
+	r.Len(listResp, 1)
+	r.Equal(startReq, listResp[0].Request)
+}
+
 func (s *IntegrationTestSuite) TestPaginationWithOffsetAndSize() {
 	t := s.T()
 	r := require.New(t)
