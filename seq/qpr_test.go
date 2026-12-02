@@ -960,7 +960,7 @@ func TestOrdinaryAggregationKeepsMIDsNil(t *testing.T) {
 	}, aggBins(left))
 }
 
-func TestMergeTopKOrdinaryAggregation(t *testing.T) {
+func TestMergeWithLimitCountAgg(t *testing.T) {
 	left := testAgg(AggFuncCount,
 		testAggRow{tokens: []string{"a"}, total: 100},
 		testAggRow{tokens: []string{"b"}, total: 1},
@@ -979,7 +979,7 @@ func TestMergeTopKOrdinaryAggregation(t *testing.T) {
 	require.Equal(t, []int64{101, 2}, totalsValues(left.Values.Totals))
 }
 
-func TestMergeTopKEqualValues(t *testing.T) {
+func TestMergeWithLimitEqualValues(t *testing.T) {
 	agg := testAgg(AggFuncCount,
 		testAggRow{tokens: []string{"a"}, total: 2},
 		testAggRow{tokens: []string{"b"}, total: 2},
@@ -991,7 +991,7 @@ func TestMergeTopKEqualValues(t *testing.T) {
 	require.Equal(t, []AggBin{{Token: "a"}, {Token: "b"}}, aggBins(agg))
 }
 
-func TestMergeTopKOrdinaryAggregationAscending(t *testing.T) {
+func TestMergeWithAscLimitAgg(t *testing.T) {
 	left := testAgg(AggFuncSum,
 		testAggRow{tokens: []string{"a"}, total: 1, sum: 10, min: 10, max: 10},
 		testAggRow{tokens: []string{"b"}, total: 1, sum: 2, min: 2, max: 2},
@@ -1005,7 +1005,7 @@ func TestMergeTopKOrdinaryAggregationAscending(t *testing.T) {
 	require.Equal(t, []float64{2, 1}, sumsValues(left.Values.Sums))
 }
 
-func TestMergeTopKTimeseriesAggregation(t *testing.T) {
+func TestMergeWithLimitTsAgg(t *testing.T) {
 	left := testAgg(AggFuncCount,
 		testAggRow{tokens: []string{"a"}, mid: 2, total: 1},
 		testAggRow{tokens: []string{"b"}, mid: 2, total: 3},
@@ -1026,7 +1026,7 @@ func TestMergeTopKTimeseriesAggregation(t *testing.T) {
 	require.Equal(t, []int64{7, 5}, totalsValues(left.Values.Totals))
 }
 
-func TestTopKAggregationResultOrder(t *testing.T) {
+func TestLimitAggregationResultOrder(t *testing.T) {
 	agg := testAgg(AggFuncCount,
 		testAggRow{tokens: []string{"a"}, total: 3},
 		testAggRow{tokens: []string{"b"}, total: 1},
@@ -1049,7 +1049,7 @@ func TestTopKAggregationResultOrder(t *testing.T) {
 	require.Equal(t, []string{"b", "c"}, bucketNames(result.Buckets))
 }
 
-func TestMergeTopKUniqueCountValuesPool(t *testing.T) {
+func TestMergeLimitUniqueCountValuesPool(t *testing.T) {
 	agg := pooledAgg([]string{"a", "b", "c"},
 		uniqueRow("a", 2, 0, 1),
 		uniqueRow("b", 1, 2),
@@ -1061,7 +1061,7 @@ func TestMergeTopKUniqueCountValuesPool(t *testing.T) {
 	require.Equal(t, [][]uint32{{0, 1}}, uniqueIDsValues(agg.Values.UniqueIDs))
 }
 
-func TestMergeTopKTimeseriesUniqueCountValuesPool(t *testing.T) {
+func TestMergeLimitTsUniqueCountValuesPool(t *testing.T) {
 	agg := pooledAgg([]string{"a", "b", "c"},
 		uniqueRowAt("a", 2, 2, 0, 1),
 		uniqueRowAt("b", 1, 1, 2),
@@ -1076,7 +1076,7 @@ func TestMergeTopKTimeseriesUniqueCountValuesPool(t *testing.T) {
 	require.Equal(t, [][]uint32{{0, 1}, {2}}, uniqueIDsValues(agg.Values.UniqueIDs))
 }
 
-func TestMergeTopKQuantileAggregation(t *testing.T) {
+func TestMergeWithLimitQuantileAgg(t *testing.T) {
 	left := testAgg(AggFuncQuantile,
 		testAggRow{tokens: []string{"a"}, total: 1, samples: []float64{1}},
 		testAggRow{tokens: []string{"b"}, total: 1, samples: []float64{10}},
@@ -1097,7 +1097,7 @@ func TestMergeTopKQuantileAggregation(t *testing.T) {
 	require.Equal(t, [][]float64{{1, 2}}, quantilesValues(left.Values.Quantiles))
 }
 
-func TestMergeTopKNaNValues(t *testing.T) {
+func TestMergeLimitNaNValues(t *testing.T) {
 	newAgg := func() AggregatableSamples {
 		return testAgg(AggFuncMin,
 			testAggRow{tokens: []string{"a"}, notExists: 2},
