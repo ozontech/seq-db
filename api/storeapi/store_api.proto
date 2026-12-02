@@ -56,11 +56,6 @@ enum Order {
   ORDER_ASC = 1;
 }
 
-enum AggOrder {
-  AGG_ORDER_DESC = 0;
-  AGG_ORDER_ASC = 1;
-}
-
 message AggQuery {
   string field = 1;
   reserved 2;
@@ -68,8 +63,6 @@ message AggQuery {
   AggFunc func = 4;
   repeated double quantiles = 5;
   int64 interval = 6;
-  uint32 limit = 8;
-  AggOrder order = 9;
 }
 
 message SearchRequest {
