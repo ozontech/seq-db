@@ -35,6 +35,7 @@ import (
 	"github.com/ozontech/seq-db/proxy/stores"
 	"github.com/ozontech/seq-db/proxyapi"
 	"github.com/ozontech/seq-db/seq"
+	"github.com/ozontech/seq-db/skipindex"
 	"github.com/ozontech/seq-db/skipmaskmanager"
 	"github.com/ozontech/seq-db/storage/s3"
 	"github.com/ozontech/seq-db/storeapi"
@@ -364,6 +365,17 @@ func startStore(
 			TimeWindow:   cfg.Compaction.TimeWindow,
 			TickInterval: cfg.Compaction.TickInterval,
 		},
+		SkipIndex: skipindex.Config{
+			Enabled: cfg.SkipIndex.Mode == config.SkipIndexModeBuild,
+
+			BuildDelay:   cfg.SkipIndex.BuildDelay,
+			TickInterval: cfg.SkipIndex.TickInterval,
+
+			Retention: cfg.SkipIndex.Retention,
+			TotalSize: uint64(cfg.SkipIndex.TotalSize),
+
+			Fields: skipIndexFieldsFromCfg(cfg.SkipIndex.Fields),
+		},
 	}
 
 	s3cli := initS3Client(cfg)
@@ -417,6 +429,18 @@ func skipMaskParamsFromCfg(in []config.SkipMaskParams) []skipmaskmanager.SkipMas
 			Query: f.Query,
 			From:  seq.TimeToMID(f.From),
 			To:    seq.TimeToMID(f.To),
+		})
+	}
+	return out
+}
+
+func skipIndexFieldsFromCfg(in []config.SkipIndexField) []skipindex.Field {
+	out := make([]skipindex.Field, 0, len(in))
+	for _, f := range in {
+		out = append(out, skipindex.Field{
+			Name:              f.Name,
+			GramSize:          f.GramSize,
+			FalsePositiveRate: f.FalsePositiveRate,
 		})
 	}
 	return out

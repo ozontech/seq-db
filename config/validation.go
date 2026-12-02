@@ -113,6 +113,18 @@ func (c *Config) storeValidations() []validateFn {
 		)
 	}
 
+	validations = append(validations,
+		oneOf(
+			"skip_index.mode",
+			[]string{string(SkipIndexModeOff), string(SkipIndexModeBuild)},
+			string(c.SkipIndex.Mode),
+		),
+	)
+
+	if c.SkipIndex.Mode == SkipIndexModeBuild {
+		validations = append(validations, c.skipIndexValidations()...)
+	}
+
 	if c.Offloading.Enabled {
 		validations = append(validations,
 			notEmpty("offloading.bucket", c.Offloading.Bucket),
@@ -123,6 +135,30 @@ func (c *Config) storeValidations() []validateFn {
 	}
 
 	return validations
+}
+
+func (c *Config) skipIndexValidations() []validateFn {
+	validations := []validateFn{
+		notEmpty("epoch.enabled", c.Epoch.Enabled),
+		greaterThan("skip_index.tick_interval", 0, c.SkipIndex.TickInterval),
+		greaterOrEqThan("skip_index.build_delay", 0, c.SkipIndex.BuildDelay),
+		greaterOrEqThan("skip_index.retention", 0, c.SkipIndex.Retention),
+		greaterOrEqThan("skip_index.total_size", 0, c.SkipIndex.TotalSize),
+		greaterThan("skip_index.fields", 0, len(c.SkipIndex.Fields)),
+	}
+
+	names := make([]string, 0, len(c.SkipIndex.Fields))
+	for i, f := range c.SkipIndex.Fields {
+		prefix := fmt.Sprintf("skip_index.fields[%d]", i)
+		validations = append(validations,
+			notEmpty(prefix+".name", f.Name),
+			greaterOrEqThan(prefix+".false_positive_rate", 1e-6, f.FalsePositiveRate),
+			lessThan(prefix+".false_positive_rate", 1, f.FalsePositiveRate),
+		)
+		names = append(names, f.Name)
+	}
+
+	return append(validations, unique("skip_index.fields.name", names))
 }
 
 func notEmpty[T comparable](field string, v T) validateFn {
@@ -168,6 +204,18 @@ func lessOrEqThan[T cmp.Ordered](field string, base, v T) validateFn {
 	}
 }
 
+func lessThan[T cmp.Ordered](field string, base, v T) validateFn {
+	return func() error {
+		if v >= base {
+			return fmt.Errorf(
+				"field %q must be less than %v",
+				field, base,
+			)
+		}
+		return nil
+	}
+}
+
 func greaterOrEqThan[T cmp.Ordered](field string, base, v T) validateFn {
 	return func() error {
 		if v < base {
@@ -187,6 +235,22 @@ func inRange[T cmp.Ordered](field string, from, to, v T) validateFn {
 				"field %q must be in range [%v; %v]",
 				field, from, to,
 			)
+		}
+		return nil
+	}
+}
+
+func unique[T comparable](field string, values []T) validateFn {
+	return func() error {
+		seen := make(map[T]struct{}, len(values))
+		for _, v := range values {
+			if _, ok := seen[v]; ok {
+				return fmt.Errorf(
+					"field %q has duplicate value %v",
+					field, v,
+				)
+			}
+			seen[v] = struct{}{}
 		}
 		return nil
 	}
