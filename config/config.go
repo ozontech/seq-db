@@ -296,6 +296,34 @@ type Config struct {
 		MaxFractions int `config:"max_fractions"`
 	} `config:"epoch"`
 
+	// SkipIndex configures skip indexes of closed epochs.
+	// A skip index holds a bloom filter per configured field and lets search
+	// skip an epoch whose fractions cannot match the query.
+	// Requires epochs to be enabled.
+	SkipIndex struct {
+		// Mode specifies how skip indexes are used:
+		// "off" disables them, "build" builds and rotates them
+		// without using them in search.
+		Mode SkipIndexMode `config:"mode" default:"off"`
+		// BuildDelay specifies how long to wait after the newest fraction
+		// of a closed epoch was created before building its skip index.
+		// It gives compaction time to merge small fractions of the epoch.
+		BuildDelay time.Duration `config:"build_delay" default:"1m"`
+		// TickInterval specifies how often the builder looks for epochs
+		// to build skip indexes for and for skip indexes to remove.
+		TickInterval time.Duration `config:"tick_interval" default:"10s"`
+		// Retention specifies how long skip indexes are kept. The age of an epoch
+		// is measured from the creation time of its newest fraction.
+		// Setting this field to 0 disables limit.
+		Retention time.Duration `config:"retention"`
+		// TotalSize specifies upper bound of how much disk space can be occupied
+		// by skip indexes. Skip indexes of the oldest epochs are removed first.
+		// Setting this field to 0 disables limit.
+		TotalSize Bytes `config:"total_size"`
+		// Fields lists fields to build skip indexes for.
+		Fields []SkipIndexField `config:"fields"`
+	} `config:"skip_index"`
+
 	Indexing struct {
 		MaxTokenSize         int  `config:"max_token_size" default:"72"`
 		CaseSensitive        bool `config:"case_sensitive"`
@@ -409,6 +437,24 @@ type SkipMaskParams struct {
 	Query string    `config:"query"`
 	From  time.Time `config:"from"`
 	To    time.Time `config:"to"`
+}
+
+type SkipIndexMode string
+
+const (
+	SkipIndexModeOff   SkipIndexMode = "off"
+	SkipIndexModeBuild SkipIndexMode = "build"
+)
+
+type SkipIndexField struct {
+	// Name specifies the field to build a skip index for.
+	Name string `config:"name"`
+	// GramSize specifies the length of n-grams used as filter keys.
+	// Setting this field to 0 uses whole tokens as keys.
+	GramSize uint32 `config:"gram_size"`
+	// FalsePositiveRate specifies the target false positive rate of the filter.
+	// Must be in [1e-6, 1).
+	FalsePositiveRate float64 `config:"false_positive_rate"`
 }
 
 type Bytes units.Base2Bytes

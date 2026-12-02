@@ -87,6 +87,9 @@ const (
 	RemoteFractionTmpSuffix      = "._remote"
 	RemoteFractionDeletingSuffix = ".remote.del"
 
+	SkipIndexFileSuffix    = ".skip"
+	SkipIndexTmpFileSuffix = "._skip"
+
 	FracCacheFileSuffix = ".frac-cache"
 	CompactionPlan      = ".compaction-plan"
 

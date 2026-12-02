@@ -104,21 +104,49 @@ func (fs *fractionsSnapshot) AcquireInRange(from, to seq.MID) ([]frac.Fraction, 
 	}
 }
 
-func (fs *fractionsSnapshot) AcquireFunc(pred func(frac.Fraction) bool) ([]frac.Fraction, []func()) {
-	fracs := make(List, 0)
-	releases := make([]func(), 0)
+func (fs *fractionsSnapshot) Epochs() map[uint64]uint64 {
+	epochs := make(map[uint64]uint64)
+	for _, f := range fs.fractions {
+		info := f.Info()
+		epochs[info.Epoch] = max(epochs[info.Epoch], info.CreationTime)
+	}
+	return epochs
+}
+
+func (fs *fractionsSnapshot) AcquireEpoch(epoch uint64) ([]*sealed.Sealed, func(), bool) {
+	var (
+		fractions []*sealed.Sealed
+		counters  []RefCounter
+	)
 
 	for i, f := range fs.fractions {
-		if pred(f) {
-			c := fs.counters[i]
-			c.Inc()
-
-			fracs = append(fracs, f)
-			releases = append(releases, c.Dec)
+		if f.Info().Epoch != epoch {
+			continue
 		}
+
+		// TODO(dkharms): Maybe we should add methods to [fractionSnapshot]
+		// which will return fractions by the requested type?
+		//
+		// Meanwhile, this is a workaround which helps us to skip
+		// active and remote fractions.
+		s, ok := f.(*refCountedSealed)
+		if !ok {
+			return nil, func() {}, false
+		}
+
+		fractions = append(fractions, s.Sealed)
+		counters = append(counters, fs.counters[i])
 	}
 
-	return fracs, releases
+	for _, c := range counters {
+		c.Inc()
+	}
+
+	return fractions, func() {
+		for _, c := range counters {
+			c.Dec()
+		}
+	}, true
 }
 
 func (fs *fractionsSnapshot) AcquireOne(name string) (frac.Fraction, func(), bool) {

@@ -28,8 +28,8 @@ type fractionRegistry struct {
 	offloading PartitionedCollection[*refCountedSealed] // fractions being offloaded (0-5 typical)
 	remotes    PartitionedCollection[*refCountedRemote] // offloaded fractions (can be thousands)
 
-	stats  registryStats // size statistics for monitoring
-	epochs epochTracker
+	stats   registryStats // size statistics for monitoring
+	tracker epochTracker
 
 	muAppender sync.RWMutex
 	sappender  *syncAppender // currently active writable fraction
@@ -59,7 +59,7 @@ func NewFractionRegistry(
 
 	reg := fractionRegistry{
 		sappender: &syncAppender{refCountedActive: refCountedActive{Active: a}},
-		epochs:    epochs,
+		tracker:   epochs,
 
 		sealing:    map[string]*syncAppender{},
 		sealed:     NewPartitionedCollection(func(s *refCountedSealed) uint64 { return creationTime(s) }),
@@ -115,21 +115,29 @@ func (r *fractionRegistry) acquireFractionsInRange(from, to seq.MID) ([]frac.Fra
 	return r.snapshot.AcquireInRange(from, to)
 }
 
-func (r *fractionRegistry) acquireFractionsFunc(pred func(frac.Fraction) bool) ([]frac.Fraction, []func()) {
+func (r *fractionRegistry) epochs() map[uint64]uint64 {
 	r.muSnapshot.RLock()
 	defer r.muSnapshot.RUnlock()
 
-	return r.snapshot.AcquireFunc(pred)
+	return r.snapshot.Epochs()
+}
+
+func (r *fractionRegistry) acquireEpoch(epoch uint64) ([]*sealed.Sealed, func(), bool) {
+	r.muSnapshot.RLock()
+	defer r.muSnapshot.RUnlock()
+
+	return r.snapshot.AcquireEpoch(epoch)
 }
 
 func (r *fractionRegistry) oldestOpenEpoch() uint64 {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	oldest := r.epochs.current
+	oldest := r.tracker.current
 	for _, a := range r.sealing {
 		oldest = min(oldest, a.Info().Epoch)
 	}
+
 	return oldest
 }
 
@@ -137,15 +145,15 @@ func (r *fractionRegistry) rollEpoch(now time.Time) uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.epochs.roll(now)
-	return r.epochs.current
+	r.tracker.roll(now)
+	return r.tracker.current
 }
 
 func (r *fractionRegistry) assignEpoch(now time.Time) uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	return r.epochs.assign(now)
+	return r.tracker.assign(now)
 }
 
 // statistics returns current size statistics of the registry.
@@ -202,7 +210,7 @@ func (r *fractionRegistry) rotateIfFull(maxSize uint64, ap activeProvider) (*ref
 
 	old := r.sappender
 
-	old.SetEpoch(r.epochs.assign(time.Now()))
+	old.SetEpoch(r.tracker.assign(time.Now()))
 	r.sealing[old.Info().Name()] = old
 
 	r.setAppender(&syncAppender{Active: ap.CreateActive()})
