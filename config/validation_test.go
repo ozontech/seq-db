@@ -253,6 +253,47 @@ sealing:
 			mode:      "single",
 			expectErr: true,
 		},
+		{
+			name: "Invalid docs_sorting disabled with non-empty field",
+			cfg: createCfgFile(t, base+`
+docs_sorting:
+  enabled: false
+  field: service
+`),
+			expectErr: true,
+		},
+		{
+			name: "Valid docs_sorting enabled with non-empty field",
+			cfg: createCfgFile(t, base+`
+docs_sorting:
+  enabled: true
+  field: service
+`),
+			env: map[string]string{"SEQDB_RESOURCES_SORT_DOCS_CACHE_SIZE": "1GiB"},
+		},
+		{
+			name: "Invalid docs_sorting.field without sort_docs_cache_size",
+			cfg: createCfgFile(t, base+`
+docs_sorting:
+  enabled: true
+  field: service
+`),
+			expectErr: true,
+		},
+		{
+			name: "Valid docs_sorting enabled",
+			cfg: createCfgFile(t, base+`
+docs_sorting:
+  enabled: true
+`),
+		},
+		{
+			name: "Valid docs_sotring disabled",
+			cfg: createCfgFile(t, base+`
+docs_sorting:
+  enabled: false
+`),
+		},
 	}
 
 	for _, tt := range tests {

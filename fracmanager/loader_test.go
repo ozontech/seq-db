@@ -634,3 +634,30 @@ func TestDiscover_ZombieRemote_S3Unavailable(t *testing.T) {
 	_, statErr := os.Stat(basePath + consts.RemoteFractionTmpSuffix)
 	assert.NoError(t, statErr, "._remote marker must survive discovery")
 }
+
+func TestDiscoverInterruptedSorting(t *testing.T) {
+	fp, loader, tearDown := setupLoaderTest(t, &Config{Fraction: frac.Config{SkipSortDocs: true, KeepWalFile: true}})
+	defer tearDown()
+	actv := fp.CreateActive()
+	appendDocsToActive(t, actv, 1)
+	name := actv.BaseFileName
+	actv.Release()
+
+	require.NoError(t, os.WriteFile(name+consts.SdocsTmpFileSuffix, nil, 0o600))
+	require.NoError(t, os.WriteFile(name+consts.SdocsFileSuffix, nil, 0o600))
+
+	actives, locals, remotes, _, err := loader.discover(t.Context())
+
+	require.NoError(t, err)
+	require.Empty(t, locals)
+	require.Empty(t, remotes)
+	require.Len(t, actives, 1)
+	defer actives[0].Release()
+	require.NoFileExists(t, name+consts.SdocsTmpFileSuffix)
+	require.NoFileExists(t, name+consts.SdocsFileSuffix)
+	require.NoError(t, actives[0].Replay(t.Context()))
+	docs, err := actives[0].Fetch(t.Context(), []seq.ID{seq.SimpleID(1)}, false)
+	require.NoError(t, err)
+	require.Equal(t, [][]byte{[]byte(`{"timestamp": 0, "message": "msg"}`)}, docs,
+		"must recover active fraction despite unfinished .sdocs files")
+}
