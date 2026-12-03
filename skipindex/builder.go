@@ -333,7 +333,8 @@ func (b *Builder) loadEpoch(epoch uint64, path string) error {
 }
 
 func (b *Builder) epochBasePath(epoch uint64) string {
-	return filepath.Join(b.cfg.DataDir, strconv.FormatUint(epoch, 10))
+	name := epochFilePrefix + strconv.FormatUint(epoch, 10)
+	return filepath.Join(b.cfg.DataDir, name)
 }
 
 func (b *Builder) epochPath(epoch uint64) string {
@@ -357,12 +358,17 @@ func LastEpoch(dir string) (uint64, error) {
 }
 
 func parseEpoch(name string) (uint64, bool) {
-	base, ok := strings.CutSuffix(name, consts.SkipIndexFileSuffix)
+	name, ok := strings.CutPrefix(name, epochFilePrefix)
 	if !ok {
 		return 0, false
 	}
 
-	epoch, err := strconv.ParseUint(base, 10, 64)
+	name, ok = strings.CutSuffix(name, consts.SkipIndexFileSuffix)
+	if !ok {
+		return 0, false
+	}
+
+	epoch, err := strconv.ParseUint(name, 10, 64)
 	if err != nil || epoch == 0 {
 		return 0, false
 	}

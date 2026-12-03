@@ -244,7 +244,7 @@ func TestBuilderLoad(t *testing.T) {
 	t.Run("temporary_file", func(t *testing.T) {
 		dir := t.TempDir()
 
-		path := filepath.Join(dir, "1"+consts.SkipIndexTmpFileSuffix)
+		path := filepath.Join(dir, "epoch-1._skip")
 		require.NoError(t, os.WriteFile(path, []byte("partial"), 0o600))
 
 		testBuilder(t, &testSource{}, testConfig(dir))
@@ -255,7 +255,7 @@ func TestBuilderLoad(t *testing.T) {
 	t.Run("invalid_file", func(t *testing.T) {
 		dir := t.TempDir()
 
-		path := filepath.Join(dir, "1"+consts.SkipIndexFileSuffix)
+		path := filepath.Join(dir, "epoch-1.skip")
 		require.NoError(t, os.WriteFile(path, []byte("garbage"), 0o600))
 
 		_, err := newBuilder(t.Context(), &testSource{}, testConfig(dir))
@@ -276,9 +276,9 @@ func TestLastEpoch(t *testing.T) {
 		dir := t.TempDir()
 
 		for _, name := range []string{
-			"3" + consts.SkipIndexFileSuffix,
-			"10" + consts.SkipIndexFileSuffix,
-			"12" + consts.SkipIndexTmpFileSuffix,
+			"epoch-3.skip",
+			"epoch-10.skip",
+			"epoch-12._skip",
 			"unrelated",
 		} {
 			require.NoError(t, os.WriteFile(filepath.Join(dir, name), nil, 0o600))
