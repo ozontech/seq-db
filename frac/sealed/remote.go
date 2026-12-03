@@ -272,7 +272,6 @@ func (f *Remote) Suicide(ctx context.Context) error {
 	files := []string{
 		filepath.Base(f.BaseFileName) + consts.DocsFileSuffix,
 		filepath.Base(f.BaseFileName) + consts.SdocsFileSuffix,
-		filepath.Base(f.BaseFileName) + consts.StdocsFileSuffix,
 		// Legacy single-file format.
 		filepath.Base(f.BaseFileName) + consts.IndexFileSuffix,
 		// New split format.
@@ -496,18 +495,23 @@ func (f *Remote) openDocs() error {
 		return nil
 	}
 
-	for _, suffix := range []string{consts.DocsFileSuffix, consts.SdocsFileSuffix, consts.StdocsFileSuffix} {
-		docsFile, err := f.openRemoteFile(suffix, false)
+	docsFile, err := f.openRemoteFile(consts.DocsFileSuffix, false)
+	if err != nil {
+		return err
+	}
+
+	if docsFile == nil {
+		docsFile, err = f.openRemoteFile(consts.SdocsFileSuffix, false)
 		if err != nil {
 			return err
 		}
-
-		if docsFile != nil {
-			f.docsFile = docsFile
-			return nil
+		if docsFile == nil {
+			return fmt.Errorf("missing %q and %q files", consts.DocsFileSuffix, consts.SdocsFileSuffix)
 		}
 	}
-	return fmt.Errorf("missing documents file for %q", f.BaseFileName)
+
+	f.docsFile = docsFile
+	return nil
 }
 
 func (f *Remote) computeIndexSize() {

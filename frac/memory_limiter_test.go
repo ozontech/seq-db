@@ -14,7 +14,7 @@ func TestMemoryLimiterWaitsForRelease(t *testing.T) {
 		first, second uint64
 	}{
 		{name: "within limit", first: 60, second: 60},
-		{name: "clamped to limit", first: 1000, second: 1},
+		{name: "whole limit", first: 100, second: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -61,6 +61,16 @@ func TestMemoryLimiterCancel(t *testing.T) {
 		synctest.Wait()
 		require.ErrorIs(t, <-acquired, context.Canceled)
 	})
+}
+
+func TestMemoryLimiterOverLimit(t *testing.T) {
+	l := NewMemoryLimiter(100)
+	_, err := l.Acquire(t.Context(), 101)
+	require.ErrorContains(t, err, "requested more bytes than limit")
+
+	release, err := l.Acquire(t.Context(), 100)
+	require.NoError(t, err)
+	release()
 }
 
 func TestMemoryLimiterNil(t *testing.T) {

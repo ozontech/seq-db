@@ -1,28 +1,13 @@
 package frac_test
 
 import (
-	"fmt"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"github.com/stretchr/testify/suite"
 
-	"github.com/ozontech/seq-db/cache"
-	"github.com/ozontech/seq-db/compaction"
-	"github.com/ozontech/seq-db/consts"
-	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/frac/active"
-	"github.com/ozontech/seq-db/frac/sealed"
 	"github.com/ozontech/seq-db/seq"
-	"github.com/ozontech/seq-db/storage"
 )
-
-func TestFieldSortedFractionTestSuite(t *testing.T) {
-	suite.Run(t, &SealedFractionTestSuite{
-		FractionTestSuite: FractionTestSuite{sortDocsField: "service"},
-	})
-}
 
 func setupFieldSortTest(t *testing.T, field string) *FractionTestSuite {
 	t.Helper()
@@ -112,49 +97,6 @@ func TestSortDocsByField(t *testing.T) {
 			}
 			require.Equal(t, tc.blocksByLID, blocksByLID)
 			require.Len(t, src.BlockOffsets(), len(tc.docs)+1)
-		})
-	}
-}
-
-func TestCompactionMixedDocsFormats(t *testing.T) {
-	s := setupFieldSortTest(t, "")
-	s.sealParams.DocBlockSize = 1
-	var docs []string
-	var sources []*sealed.SealedSource
-	for i, cfg := range []frac.Config{{SkipSortDocs: true}, {}, {SortDocsField: "service"}} {
-		bulk := []string{
-			fmt.Sprintf(`{"timestamp":"2000-01-01T00:00:%02dZ","service":"b"}`, i*2),
-			fmt.Sprintf(`{"timestamp":"2000-01-01T00:00:%02dZ","service":"a"}`, i*2+1),
-		}
-		docs = append(docs, bulk...)
-		s.config = &cfg
-		f := s.newSealed(bulk)
-		//nolint:gocritic
-		defer f.Release()
-		sources = append(sources, sealed.NewSealedSource(f))
-	}
-	base := filepath.Join(s.tmpDir, "merged")
-	_, err := compaction.Merge(base, s.sealParams, sources[0], sources[1], sources[2])
-	require.NoError(t, err)
-	merged := sealed.NewSealed(base, storage.NewReadLimiter(1, nil), sealed.NewIndexCache(), cache.NewConcurrentCache[[]byte](nil, nil), nil, &frac.Config{SkipSortDocs: true}, testSkipMaskProvider{})
-	defer merged.Release()
-	s.fraction = merged
-	s.AssertSearch("", docs, []int{5, 4, 3, 2, 1, 0})
-}
-
-func TestFieldSortedDocsDeletion(t *testing.T) {
-	for _, mode := range []sealed.PSD{sealed.Off, sealed.HalfRename, sealed.HalfRemove} {
-		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			s := setupFieldSortTest(t, "service")
-			f := s.newSealed([]string{`{"timestamp":"2000-01-01T00:00:00Z","service":"a"}`})
-			f.PartialSuicideMode = mode
-			f.Suicide()
-			require.NoFileExists(t, f.BaseFileName+consts.StdocsFileSuffix)
-			if mode == sealed.Off {
-				require.NoFileExists(t, f.BaseFileName+consts.StdocsDelFileSuffix)
-			} else {
-				require.FileExists(t, f.BaseFileName+consts.StdocsDelFileSuffix)
-			}
 		})
 	}
 }

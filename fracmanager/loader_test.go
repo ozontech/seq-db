@@ -635,82 +635,7 @@ func TestDiscover_ZombieRemote_S3Unavailable(t *testing.T) {
 	assert.NoError(t, statErr, "._remote marker must survive discovery")
 }
 
-func sealDocsForLoaderTest(t *testing.T, fp *fractionProvider) *sealed.Sealed {
-	t.Helper()
-	actv := fp.CreateActive()
-	defer actv.Release()
-	appendDocsToActive(t, actv, 1)
-	sld, err := fp.Seal(actv)
-	require.NoError(t, err)
-	return sld
-}
-
-func TestDiscoverStdocsWithSortingDisabled(t *testing.T) {
-	cfg := &Config{Fraction: frac.Config{SortDocsField: "service"}}
-	fp, loader, tearDown := setupLoaderTest(t, cfg)
-	defer tearDown()
-	sld := sealDocsForLoaderTest(t, fp)
-	name := sld.BaseFileName
-	sld.Release()
-
-	leftovers := []string{consts.DocsFileSuffix, consts.StdocsTmpFileSuffix, consts.StdocsDelFileSuffix}
-	for _, suffix := range leftovers {
-		require.NoError(t, os.WriteFile(name+suffix, nil, 0o600))
-	}
-	require.NoError(t, os.WriteFile(name+consts.SdocsFileSuffix, nil, 0o600))
-	cfg.Fraction = frac.Config{SkipSortDocs: true}
-
-	actives, locals, remotes, _, err := loader.discover(t.Context())
-
-	require.NoError(t, err)
-	require.Empty(t, actives)
-	require.Empty(t, remotes)
-	require.Len(t, locals, 1)
-	defer locals[0].Release()
-	for _, suffix := range leftovers {
-		require.NoFileExists(t, name+suffix)
-	}
-	docs, err := locals[0].Fetch(t.Context(), []seq.ID{seq.SimpleID(1)}, false)
-	require.NoError(t, err)
-	require.Equal(t, [][]byte{[]byte(`{"timestamp": 0, "message": "msg"}`)}, docs,
-		"must read .stdocs even with sorting disabled and empty .sdocs present")
-}
-
-func TestDiscoverStdocsFromRemote(t *testing.T) {
-	fp, loader, tearDown := setupLoaderTest(t, &Config{Fraction: frac.Config{SortDocsField: "service"}})
-	defer tearDown()
-	sld := sealDocsForLoaderTest(t, fp)
-	name := sld.BaseFileName
-	_, err := fp.Offload(t.Context(), sld)
-	sld.Release()
-	require.NoError(t, err)
-
-	actives, locals, remotes, _, err := loader.discover(t.Context())
-
-	require.NoError(t, err)
-	require.Empty(t, actives)
-	require.Empty(t, locals)
-	require.Len(t, remotes, 1)
-	remote := remotes[0]
-	files, err := filepath.Glob(name + ".*")
-	require.NoError(t, err)
-	require.Equal(t, []string{name + consts.RemoteFractionSuffix}, files)
-	docs, err := remote.Fetch(t.Context(), []seq.ID{seq.SimpleID(1)}, false)
-	require.NoError(t, err)
-	require.Equal(t, [][]byte{[]byte(`{"timestamp": 0, "message": "msg"}`)}, docs,
-		"must read .stdocs from S3 after local files are removed")
-
-	key := filepath.Base(name) + consts.StdocsFileSuffix
-	exists, err := fp.s3cli.Exists(t.Context(), key)
-	require.NoError(t, err)
-	require.True(t, exists)
-	require.NoError(t, remote.Suicide(t.Context()))
-	exists, err = fp.s3cli.Exists(t.Context(), key)
-	require.NoError(t, err)
-	require.False(t, exists)
-}
-
-func TestDiscoverInterruptedStdocsSorting(t *testing.T) {
+func TestDiscoverInterruptedSorting(t *testing.T) {
 	fp, loader, tearDown := setupLoaderTest(t, &Config{Fraction: frac.Config{SkipSortDocs: true, KeepWalFile: true}})
 	defer tearDown()
 	actv := fp.CreateActive()
@@ -718,8 +643,7 @@ func TestDiscoverInterruptedStdocsSorting(t *testing.T) {
 	name := actv.BaseFileName
 	actv.Release()
 
-	require.NoError(t, os.WriteFile(name+consts.StdocsFileSuffix, nil, 0o600))
-	require.NoError(t, os.WriteFile(name+consts.StdocsTmpFileSuffix, nil, 0o600))
+	require.NoError(t, os.WriteFile(name+consts.SdocsTmpFileSuffix, nil, 0o600))
 	require.NoError(t, os.WriteFile(name+consts.SdocsFileSuffix, nil, 0o600))
 
 	actives, locals, remotes, _, err := loader.discover(t.Context())
@@ -729,12 +653,11 @@ func TestDiscoverInterruptedStdocsSorting(t *testing.T) {
 	require.Empty(t, remotes)
 	require.Len(t, actives, 1)
 	defer actives[0].Release()
-	require.NoFileExists(t, name+consts.StdocsTmpFileSuffix)
-	require.NoFileExists(t, name+consts.StdocsFileSuffix)
+	require.NoFileExists(t, name+consts.SdocsTmpFileSuffix)
 	require.NoFileExists(t, name+consts.SdocsFileSuffix)
 	require.NoError(t, actives[0].Replay(t.Context()))
 	docs, err := actives[0].Fetch(t.Context(), []seq.ID{seq.SimpleID(1)}, false)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{[]byte(`{"timestamp": 0, "message": "msg"}`)}, docs,
-		"must recover active fraction despite unfinished .stdocs files")
+		"must recover active fraction despite unfinished .sdocs files")
 }

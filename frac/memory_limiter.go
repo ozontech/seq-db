@@ -2,6 +2,7 @@ package frac
 
 import (
 	"context"
+	"fmt"
 
 	"golang.org/x/sync/semaphore"
 )
@@ -20,7 +21,10 @@ func (l *MemoryLimiter) Acquire(ctx context.Context, bytes uint64) (release func
 		return func() {}, nil
 	}
 
-	bytes = min(bytes, l.limit)
+	if bytes > l.limit {
+		return func() {}, fmt.Errorf("requested more bytes than limit: requested %d bytes, limit %d bytes", bytes, l.limit)
+	}
+
 	if err := l.sem.Acquire(ctx, int64(bytes)); err != nil {
 		return nil, err
 	}

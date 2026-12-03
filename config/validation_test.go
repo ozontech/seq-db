@@ -232,16 +232,16 @@ docs_sorting:
 			expectErr: true,
 		},
 		{
-			name: "Valid docs_sotring enabled with non-empty field",
+			name: "Valid docs_sorting enabled with non-empty field",
 			cfg: createCfgFile(t, base+`
 docs_sorting:
   enabled: true
   field: service
 `),
-			env: map[string]string{"SEQDB_RESOURCES_SORT_DOCS_MEMORY_LIMIT": "1GiB"},
+			env: map[string]string{"SEQDB_RESOURCES_SORT_DOCS_CACHE_SIZE": "1GiB"},
 		},
 		{
-			name: "Invalid docs_sorting.field without sort_docs_memory_limit",
+			name: "Invalid docs_sorting.field without sort_docs_cache_size",
 			cfg: createCfgFile(t, base+`
 docs_sorting:
   enabled: true

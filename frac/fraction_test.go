@@ -3246,6 +3246,12 @@ func TestSealedFractionTestSuite(t *testing.T) {
 	suite.Run(t, new(SealedFractionTestSuite))
 }
 
+func TestFieldSortedFractionTestSuite(t *testing.T) {
+	suite.Run(t, &SealedFractionTestSuite{
+		sortDocsField: "service",
+	})
+}
+
 func TestSealedLoadedFractionTestSuite(t *testing.T) {
 	suite.Run(t, new(SealedLoadedFractionTestSuite))
 }

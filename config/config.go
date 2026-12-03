@@ -228,10 +228,9 @@ type Config struct {
 		ReplayWorkers int `config:"replay_workers" default:"2"`
 		// CacheSize specifies maxium size of cache.
 		// By default this setting is equal to 30% of available RAM.
-		CacheSize           Bytes `config:"cache_size"`
-		SortDocsCacheSize   Bytes `config:"sort_docs_cache_size"`
-		SortDocsMemoryLimit Bytes `config:"sort_docs_memory_limit"`
-		SkipFsync           bool  `config:"skip_fsync"`
+		CacheSize         Bytes `config:"cache_size"`
+		SortDocsCacheSize Bytes `config:"sort_docs_cache_size"`
+		SkipFsync         bool  `config:"skip_fsync"`
 	} `config:"resources"`
 
 	Compression struct {
@@ -294,9 +293,11 @@ type Config struct {
 	} `config:"mapping"`
 
 	DocsSorting struct {
-		Field string `config:"field"`
 		// Enabled enables/disables documents sorting.
 		Enabled bool `config:"enabled"`
+		// Field by which the documents will be sorted.
+		// If not specified, the sorting will only be by timestamp.
+		Field string `config:"field"`
 		// DocBlockSize sets document block size.
 		// Large size consumes more RAM but improves compression ratio.
 		DocBlockSize Bytes `config:"doc_block_size" default:"128KiB"`

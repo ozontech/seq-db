@@ -98,7 +98,7 @@ func (c *Config) storeValidations() []validateFn {
 
 	if c.DocsSorting.Field != "" {
 		validations = append(validations,
-			greaterThan("resources.sort_docs_memory_limit", 0, c.Resources.SortDocsMemoryLimit),
+			greaterThan("resources.sort_docs_cache_size", 0, c.Resources.SortDocsCacheSize),
 		)
 	}
 
