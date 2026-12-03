@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/frac/active"
 	"github.com/ozontech/seq-db/indexer"
 	"github.com/ozontech/seq-db/seq"
@@ -34,7 +35,7 @@ func newDocReader(
 
 	return &docReader{
 		scanner:         scanner,
-		proc:            indexer.NewProcessor(mapping, tokenizers, 0, 0),
+		proc:            indexer.NewProcessor(mapping, tokenizers, 0, 0, config.DocIDModeTsAndRand),
 		docsPerDocBlock: docsPerDockBlock,
 	}, nil
 }

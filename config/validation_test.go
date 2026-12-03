@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"os"
 	"path"
 	"path/filepath"
@@ -35,6 +36,7 @@ limits:
 		name      string
 		cfg       string
 		env       map[string]string
+		mode      string
 		expectErr bool
 	}{
 		{
@@ -222,6 +224,35 @@ sealing:
 			env:       map[string]string{"SEQDB_SEALING_TOKENS_BLOCK_SIZE": "32KiB"},
 			expectErr: false,
 		},
+
+		{
+			name:      "Valid indexing.doc_id_mode 1",
+			cfg:       baseCfg,
+			env:       map[string]string{"SEQDB_INDEXING_DOC_ID_MODE": "ts_and_rand"},
+			mode:      "single",
+			expectErr: false,
+		},
+		{
+			name:      "Valid indexing.doc_id_mode 2",
+			cfg:       baseCfg,
+			env:       map[string]string{"SEQDB_INDEXING_DOC_ID_MODE": "ts_and_hash"},
+			mode:      "single",
+			expectErr: false,
+		},
+		{
+			name:      "Invalid indexing.doc_id_mode 1",
+			cfg:       baseCfg,
+			env:       map[string]string{"SEQDB_INDEXING_DOC_ID_MODE": "hash"},
+			mode:      "single",
+			expectErr: true,
+		},
+		{
+			name:      "Invalid indexing.doc_id_mode 2",
+			cfg:       baseCfg,
+			env:       map[string]string{"SEQDB_INDEXING_DOC_ID_MODE": "unknown"},
+			mode:      "single",
+			expectErr: true,
+		},
 		{
 			name: "Invalid docs_sorting disabled with non-empty field",
 			cfg: createCfgFile(t, base+`
@@ -274,7 +305,7 @@ docs_sorting:
 			c, err := Parse(tt.cfg)
 			assert.NoError(t, err)
 
-			res := c.Validate("store")
+			res := c.Validate(cmp.Or(tt.mode, "store"))
 			if tt.expectErr {
 				assert.Error(t, res)
 			} else {
