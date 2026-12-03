@@ -295,6 +295,13 @@ func (f *Active) AppendIDs(ids []seq.ID) []uint32 {
 	return lidsList
 }
 
+func (f *Active) MarkHasNested() {
+	f.infoMu.Lock()
+	defer f.infoMu.Unlock()
+
+	f.info.HasNested = true
+}
+
 func (f *Active) UpdateStats(minMID, maxMID seq.MID, docCount uint32, sizeCount uint64) {
 	f.infoMu.Lock()
 	defer f.infoMu.Unlock()
