@@ -3,6 +3,7 @@ package config
 import (
 	"cmp"
 	"fmt"
+	"slices"
 )
 
 type validateFn func() error
@@ -43,6 +44,8 @@ func (c *Config) proxyValidations() []validateFn {
 		greaterThan("limits.query_rate", 0, c.Limits.QueryRate),
 		greaterThan("limits.inflight_bulks", 0, c.Limits.InflightBulks),
 		greaterThan("limits.doc_size", 0, c.Limits.DocSize),
+
+		oneOf("indexing.doc_id_mode", []string{string(DocIDModeTsAndRand), string(DocIDModeTsAndHash)}, string(c.Indexing.DocIDMode)),
 	}
 }
 
@@ -111,6 +114,15 @@ func notEmpty[T comparable](field string, v T) validateFn {
 			return fmt.Errorf("field %q is required", field)
 		}
 		return nil
+	}
+}
+
+func oneOf(field string, values []string, v string) validateFn {
+	return func() error {
+		if slices.Contains(values, v) {
+			return nil
+		}
+		return fmt.Errorf("field %q must be one of %v", field, values)
 	}
 }
 

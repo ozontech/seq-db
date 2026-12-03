@@ -62,7 +62,7 @@ func newStoreSenderWithClient(
 
 	return &storeSender{
 		client: client,
-		proc:   indexer.NewProcessor(mapping, tokenizers, 0, 0),
+		proc:   indexer.NewProcessor(mapping, tokenizers, 0, 0, config.DocIDModeTsAndRand),
 		comp:   indexer.GetDocsMetasCompressor(1, 1),
 	}
 }

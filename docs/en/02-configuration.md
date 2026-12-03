@@ -156,6 +156,7 @@ Settings for document indexing behavior.
 | `indexing.partial_field_indexing` | bool | `false` | Whether to enable partial field indexing |
 | `indexing.past_allowed_time_drift` | Duration | `24h` | How much time can elapse since the message's timestamp. If more time than this has passed since the message's timestamp, the message's timestamp gets overwritten |
 | `indexing.future_allowed_time_drift` | Duration | `5m` | Maximum allowable offset for a message's timestamp into the future. If a message's timestamp is further in the future than this, it is overwritten |
+| `indexing.doc_id_mode` | string | `ts_and_rand` | A document ID consists of two parts: one derived from the document timestamp and one controlled by this setting. `ts_and_rand` — a random value per document; `ts_and_hash` — a hash of the document content, so identical documents share a single ID and duplicates are skipped |
 
 ## Mapping Configuration
 
@@ -187,6 +188,7 @@ Configuration for asynchronous search operations.
 | `async_search.max_total_size` | Bytes | `1GiB` | - |
 | `async_search.max_size_per_request` | Bytes | `100MiB` | - |
 | `async_search.max_documents_per_request` | int | `100000` | - |
+| `async_search.max_qpr_memory` | Bytes | - | Max heap memory a single merged async search QPR can use; defaults to `limits.qpr_memory_usage` |
 
 ## API Configuration
 

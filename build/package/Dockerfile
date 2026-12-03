@@ -20,19 +20,19 @@ ARG GOEXPERIMENT
 
 RUN CGO_ENABLED=${CGO_ENABLED} GOEXPERIMENT=${GOEXPERIMENT} go build -trimpath \
     -tags 'netgo osusergo' \
-    -ldflags "-w -s  \
+    -ldflags "-s=false -w=false  \
     -X github.com/ozontech/seq-db/buildinfo.Version=${VERSION}  \
     -X github.com/ozontech/seq-db/buildinfo.BuildTime=${BUILD_TIME}" \
     -o seq-db ./cmd/seq-db
 
 RUN CGO_ENABLED=${CGO_ENABLED} GOEXPERIMENT=${GOEXPERIMENT} go build -trimpath \
     -tags 'netgo osusergo' \
-    -ldflags "-w -s" \
+    -ldflags "-s -w" \
     -o fraction ./cmd/fraction
 
 RUN CGO_ENABLED=${CGO_ENABLED} GOEXPERIMENT=${GOEXPERIMENT} go build -trimpath \
     -tags 'netgo osusergo' \
-    -ldflags "-w -s" \
+    -ldflags "-s -w" \
     -o replay ./cmd/replay
 
 # Deploy
