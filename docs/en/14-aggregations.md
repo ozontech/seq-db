@@ -21,6 +21,7 @@ seq-db supports various aggregation functions:
 - `AGG_FUNC_MAX` — maximum value of the field
 - `AGG_FUNC_QUANTILE` — quantile value for the field
 - `AGG_FUNC_UNIQUE` — computation of unique field values (not supported in timeseries)
+- `AGG_FUNC_UNIQUE_COUNT` — number of unique values of the field in each group
 - `AGG_FUNC_COUNT` — number of documents for each unique value of the field
 
 For the API of the functions, please refer to [public API](10-public-api.md#aggregation-examples)
@@ -65,6 +66,55 @@ grpcurl -plaintext -d '
   ]
 }' localhost:9004 seqproxyapi.v1.SeqProxyApi/GetAggregation
 ```
+
+### Limiting and ordering aggregation results
+
+Functional aggregations support top-k results with the `limit` and `order` fields:
+
+- `limit` is the maximum number of buckets to return. The default value `0` means unlimited.
+- `order` is the aggregation-value order used for top-k: `ORDER_DESC` by default or `ORDER_ASC`.
+- `order` is used when `limit` is positive; unlimited aggregations retain their function-specific ordering.
+- Equal aggregation values are ordered by group key in ascending order.
+- For timeseries aggregations, the limit is applied independently to every time interval. It is not applied globally to all `(time, group)` buckets.
+- For quantile aggregations, the first requested quantile is used as the ranking value.
+- For `AGG_FUNC_UNIQUE`, the aggregation value is not defined. All buckets have equal ranking, so a positive limit selects buckets by group-key tie-breaking.
+- NaN values, including groups without values for the aggregated field, rank below numeric values. They can be returned only when the limit exceeds the number of numeric buckets.
+- The limit applies to the final result. seq-db still calculates the full aggregation on stores, and existing aggregation resource limits remain in effect.
+
+The equivalent SQL query is:
+
+```sql
+SELECT service, AVG(response_time)
+FROM db
+WHERE response_time:*
+GROUP BY service
+ORDER BY AVG(response_time) DESC
+LIMIT 10
+```
+
+Using the API:
+
+```sh
+grpcurl -plaintext -d '
+{
+  "query": {
+    "from": "2000-01-01T00:00:00Z",
+    "to": "2077-01-01T00:00:00Z",
+    "query": "response_time:*"
+  },
+  "aggs": [
+    {
+      "field": "response_time",
+      "func": "AGG_FUNC_AVG",
+      "group_by": "service",
+      "limit": 10,
+      "order": "ORDER_DESC"
+    }
+  ]
+}' localhost:9004 seqproxyapi.v1.SeqProxyApi/GetAggregation
+```
+
+The same fields are supported by `GetAggregation`, `ComplexSearch`, and async searches.
 
 Considering real-world example, we may want to calculate average response time for services having `response_time`
 field, then we will write the following query:
