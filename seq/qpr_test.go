@@ -991,6 +991,38 @@ func TestMergeWithLimitEqualValues(t *testing.T) {
 	require.Equal(t, []AggBin{{Token: "a"}, {Token: "b"}}, aggBins(agg))
 }
 
+func TestMergeWithExactLimitCountAgg(t *testing.T) {
+	t.Run("desc", func(t *testing.T) {
+		agg := testAgg(AggFuncCount,
+			testAggRow{tokens: []string{"a"}, total: 1 << 53},
+			testAggRow{tokens: []string{"z"}, total: 1<<53 + 1},
+		)
+
+		agg.Merge(
+			[]AggregatableSamples{testAgg(AggFuncCount)},
+			AggregateArgs{AggLimit: AggLimit{Limit: 1, Order: AggOrderDesc}},
+		)
+
+		require.Equal(t, []AggBin{{Token: "z"}}, aggBins(agg))
+		require.Equal(t, []int64{1<<53 + 1}, totalsValues(agg.Values.Totals))
+	})
+
+	t.Run("asc", func(t *testing.T) {
+		agg := testAgg(AggFuncCount,
+			testAggRow{tokens: []string{"a"}, total: 1<<53 + 1},
+			testAggRow{tokens: []string{"z"}, total: 1 << 53},
+		)
+
+		agg.Merge(
+			[]AggregatableSamples{testAgg(AggFuncCount)},
+			AggregateArgs{AggLimit: AggLimit{Limit: 1, Order: AggOrderAsc}},
+		)
+
+		require.Equal(t, []AggBin{{Token: "z"}}, aggBins(agg))
+		require.Equal(t, []int64{1 << 53}, totalsValues(agg.Values.Totals))
+	})
+}
+
 func TestMergeWithAscLimitAgg(t *testing.T) {
 	left := testAgg(AggFuncSum,
 		testAggRow{tokens: []string{"a"}, total: 1, sum: 10, min: 10, max: 10},
