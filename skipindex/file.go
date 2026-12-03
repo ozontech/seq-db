@@ -9,6 +9,8 @@ import (
 	"github.com/ozontech/seq-db/util/blockedbloom"
 )
 
+const epochFilePrefix = "epoch-"
+
 type EpochFile struct {
 	file     *os.File
 	size     int64
