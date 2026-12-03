@@ -402,7 +402,7 @@ func sortBuckets(args AggregateArgs, buckets []AggregationBucket) {
 	sortByLimitValue := func(left, right AggregationBucket) int {
 		return cmp.Or(
 			cmp.Compare(left.MID, right.MID),
-			compareLimitValues(left.Value, right.Value, args.AggLimit.Order),
+			cmpLimitValues(left.Value, right.Value, args.AggLimit.Order),
 			cmp.Compare(left.Name, right.Name),
 		)
 	}
@@ -772,7 +772,15 @@ type aggLimitHeap struct {
 type aggLimitHeapItem struct {
 	bin     mergeAggBin
 	samples SamplesContainer
-	value   float64 // value of this agg bucket derived from samples (min, max, etc.)
+	value   aggLimitValue
+}
+
+// aggLimitValue keeps agg value to rank against other top-k participants in the heap. Can be either exact (value
+// derived form int64 value, count/unique count agg funcs) or float (approximate).
+type aggLimitValue struct {
+	floatValue float64
+	exactValue int64
+	exact      bool
 }
 
 func newLimitProcessor(fn AggFunc, args AggregateArgs) *aggLimitProcessor {
@@ -804,7 +812,7 @@ func (p *aggLimitProcessor) add(dst *AggregatableSamples, bin *mergeAggBin, samp
 	p.active = true
 	p.mid = bin.mid
 
-	value := samples.getValue(p.fn, p.quantile)
+	value := newAggLimitValue(p.fn, samples, p.quantile)
 	full := uint32(len(p.heap.items)) >= p.limit
 	if full && !p.heap.less(p.heap.items[0], aggLimitHeapItem{bin: *bin, value: value}) {
 		return
@@ -909,13 +917,40 @@ func (h *aggLimitHeap) Pop() any {
 }
 
 func (h *aggLimitHeap) less(left, right aggLimitHeapItem) bool {
-	if c := compareLimitValues(left.value, right.value, h.order); c != 0 {
+	if c := cmpAggLimitValues(left.value, right.value, h.order); c != 0 {
 		return c > 0
 	}
 	return compareMergeAggBins(left.bin, right.bin) > 0
 }
 
-func compareLimitValues(left, right float64, order AggOrder) int {
+func newAggLimitValue(fn AggFunc, samples *SamplesContainer, quantile float64) aggLimitValue {
+	value := aggLimitValue{
+		floatValue: samples.getValue(fn, quantile),
+	}
+	switch fn {
+	case AggFuncCount:
+		value.exactValue = samples.Total
+		value.exact = true
+	case AggFuncUniqueCount:
+		if samples.Total != 0 {
+			value.exactValue = int64(len(samples.Values))
+			value.exact = true
+		}
+	}
+	return value
+}
+
+func cmpAggLimitValues(left, right aggLimitValue, order AggOrder) int {
+	if left.exact && right.exact {
+		if order == AggOrderDesc {
+			return cmp.Compare(right.exactValue, left.exactValue)
+		}
+		return cmp.Compare(left.exactValue, right.exactValue)
+	}
+	return cmpLimitValues(left.floatValue, right.floatValue, order)
+}
+
+func cmpLimitValues(left, right float64, order AggOrder) int {
 	leftNaN := math.IsNaN(left)
 	rightNaN := math.IsNaN(right)
 	if leftNaN || rightNaN {
