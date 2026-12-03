@@ -74,6 +74,7 @@ func (dp *sealedDataProvider) getTokenIndex() *sealedTokenIndex {
 		lidsTable:        dp.lidsTable,
 		tokenTableLoader: dp.tokenTableLoader,
 		tokenBlockLoader: dp.tokenBlockLoader,
+		docsTotal:        dp.info.DocsTotal,
 	}
 }
 
@@ -229,9 +230,15 @@ type sealedTokenIndex struct {
 	lidsLoader       *lids.Loader
 	tokenTableLoader *token.TableLoader
 	tokenBlockLoader *token.BlockLoader
+	docsTotal        uint32
 }
 
+const allTID = math.MaxUint32
+
 func (ti *sealedTokenIndex) GetValByTID(tid uint32, field string) []byte {
+	if tid == allTID {
+		return []byte{}
+	}
 	tokenTable := ti.tokenTableLoader.Load()
 	if entry := tokenTable.GetEntryByTID(tid, field); entry != nil {
 		block := ti.tokenBlockLoader.GetTokenBlock(entry.BlockIndex)
@@ -241,6 +248,9 @@ func (ti *sealedTokenIndex) GetValByTID(tid uint32, field string) []byte {
 }
 
 func (ti *sealedTokenIndex) GetTIDsByField(field string) ([]uint32, error) {
+	if field == seq.TokenAll {
+		return []uint32{allTID}, nil
+	}
 	table := ti.tokenTableLoader.Load()
 
 	entries := table.SelectEntries(field, "")
@@ -260,6 +270,9 @@ func (ti *sealedTokenIndex) GetTIDsByField(field string) ([]uint32, error) {
 }
 
 func (ti *sealedTokenIndex) GetTIDsByTokenExpr(t parser.Token) ([]uint32, error) {
+	if parser.IsMatchAll(t) {
+		return []uint32{allTID}, nil
+	}
 	if pattern.IsExactLiteral(t) {
 		return ti.lookupTIDs(t)
 	}
@@ -324,6 +337,10 @@ func (ti *sealedTokenIndex) GetFreqsByTIDs(tids []uint32, field string) []uint32
 		if tid == 0 {
 			continue
 		}
+		if tid == allTID {
+			freqs[i] = ti.docsTotal
+			continue
+		}
 		entry := tokenTable.GetEntryByTID(tid, field)
 		block := ti.tokenBlockLoader.GetTokenBlock(entry.BlockIndex)
 		freqs[i] = block.GetFreq(entry.GetIndexInTokensBlock(tid))
@@ -351,11 +368,17 @@ func (ti *sealedTokenIndex) GetLIDsFromTIDs(tids []uint32, stats lids.Counter, m
 
 	startIndexes := make([]uint32, len(tids))
 	for i, tid := range tids {
-		startIndexes[i] = getBlockIndex(tid)
+		if tid != allTID {
+			startIndexes[i] = getBlockIndex(tid)
+		}
 	}
 
 	nodes := make([]node.Node, len(tids))
 	for i, tid := range tids {
+		if tid == allTID {
+			nodes[i] = ti.allLIDs(minLID, maxLID, order)
+			continue
+		}
 		nodes[i] = getLIDsIterator(startIndexes[i], tid)
 	}
 
@@ -382,15 +405,34 @@ func (ti *sealedTokenIndex) GetBatchedLIDsFromTIDs(tids []uint32, stats lids.Cou
 
 	startIndexes := make([]uint32, len(tids))
 	for i, tid := range tids {
-		startIndexes[i] = getBlockIndex(tid)
+		if tid != allTID {
+			startIndexes[i] = getBlockIndex(tid)
+		}
 	}
 
 	nodes := make([]node.BatchedNode, len(tids))
 	for i, tid := range tids {
+		if tid == allTID {
+			minLID, maxLID := ti.allLIDsBorders(minLID, maxLID)
+			nodes[i] = node.NewRangeBatched(minLID, maxLID, order.IsDesc())
+			continue
+		}
 		nodes[i] = getBatchedLIDsIterator(startIndexes[i], tid)
 	}
 
 	return nodes
+}
+
+func (ti *sealedTokenIndex) allLIDsBorders(minLID, maxLID uint32) (uint32, uint32) {
+	return max(minLID, 1), min(maxLID, ti.docsTotal)
+}
+
+func (ti *sealedTokenIndex) allLIDs(minLID, maxLID uint32, order seq.DocsOrder) node.Node {
+	minLID, maxLID = ti.allLIDsBorders(minLID, maxLID)
+	if order.IsDesc() {
+		return node.NewRange(node.NewAscLID(minLID), node.NewAscLID(maxLID))
+	}
+	return node.NewRange(node.NewDescLID(maxLID), node.NewDescLID(minLID))
 }
 
 func (ti *sealedTokenIndex) FieldIterator(tids []uint32, stats lids.Counter) processor.FieldLIDs {
