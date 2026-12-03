@@ -41,7 +41,7 @@ func TestMergeMinUsesMinColumnOnly(t *testing.T) {
 	right := NewAggregatableSamples(AggFuncMin, 1, 1)
 	right.AppendSamples([]string{"a"}, 1, SamplesContainer{Total: 2, Min: 2})
 
-	left.Merge([]AggregatableSamples{*right})
+	left.Merge([]AggregatableSamples{*right}, AggregateArgs{Func: AggFuncMin})
 
 	require.Equal(t, 1, left.Count())
 	samples := left.Values.NewSamplesIter()
