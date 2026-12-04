@@ -113,7 +113,17 @@ type QPR struct {
 }
 
 func (q *QPR) Empty() bool {
-	return len(q.IDs) == 0 && len(q.Histogram) == 0 && len(q.Aggs) == 0
+	if len(q.IDs) != 0 || len(q.Histogram) != 0 {
+		return false
+	}
+	// Aggs may contain zero-row aggregation state. It is empty unless one of the
+	// aggregations has rows or a non-zero NotExists counter.
+	for i := range q.Aggs {
+		if q.Aggs[i].Count() > 0 || q.Aggs[i].NotExists != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // MemUsage returns estimated total memory used by the QPR and its nested structs.
