@@ -94,8 +94,8 @@ func NewRemote(
 		skipMaskProvider: skipMaskProvider,
 	}
 
-	// A non-empty .remote is authoritative even when the fraction-info cache has a valid index size.
-	// The cache can skip info loading only for an empty legacy marker.
+	// A remote manifest is authoritative even when the fraction-info cache has a valid index size.
+	// Cached info can skip loading legacy metadata.
 	cached := info != nil && info.IndexOnDisk > 0
 	loaded, err := f.tryLoadLocal(cached)
 	if err != nil {
@@ -392,9 +392,8 @@ func (f *Remote) loadInfo() error {
 }
 
 // tryLoadLocal loads the fraction manifest or legacy info from the local .remote file.
-// A non-empty file is authoritative: manifest or legacy SEQM info. An empty marker
-// allows cached info to skip the S3 fallback. The result reports whether initialization
-// can stop here.
+// A remote manifest is authoritative. Cached info skips legacy metadata loading.
+// The result reports whether initialization can stop here.
 func (f *Remote) tryLoadLocal(cached bool) (bool, error) {
 	data, err := os.ReadFile(f.BaseFileName + consts.RemoteFractionSuffix)
 	if err != nil {
@@ -421,6 +420,10 @@ func (f *Remote) tryLoadLocal(cached bool) (bool, error) {
 		}
 		f.manifest = manifest
 		f.info = manifest.Info
+		return true, nil
+	}
+
+	if cached {
 		return true, nil
 	}
 
@@ -546,7 +549,7 @@ func (f *Remote) openIndex() error {
 // openRemoteFile returns (nil, nil) if the file is missing and mustExist is false.
 func (f *Remote) openRemoteFile(suffix string, mustExist bool) (storage.ImmutableFile, error) {
 	if f.manifest != nil {
-		file, ok := f.manifest.file(remoteFileRoleBySuffix(suffix))
+		file, ok := f.manifest.fileByRole(remoteFileRoleBySuffix(suffix))
 		if !ok {
 			if mustExist {
 				return nil, fmt.Errorf("remote manifest is missing %q file", suffix)

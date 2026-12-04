@@ -237,11 +237,11 @@ func TestTryLoadLocalMissingFile(t *testing.T) {
 	assert.Nil(t, r.manifest)
 }
 
-func TestTryLoadLocalLegacyInfoOverridesCache(t *testing.T) {
+func TestNewRemoteLegacyInfoUsesCache(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "seq-db-test")
 	localInfo := &frac.Info{
 		Path:          base,
-		BinaryDataVer: config.BinaryDataV2,
+		BinaryDataVer: config.CurrentFracVersion,
 		DocsTotal:     42,
 	}
 	blockInfo := BlockInfo{Info: localInfo}
@@ -250,17 +250,14 @@ func TestTryLoadLocalLegacyInfoOverridesCache(t *testing.T) {
 
 	cachedInfo := &frac.Info{
 		Path:          base,
-		BinaryDataVer: config.BinaryDataV2,
+		BinaryDataVer: config.CurrentFracVersion,
 		DocsTotal:     100,
 		IndexOnDisk:   4096,
 	}
-	r := Remote{BaseFileName: base, info: cachedInfo}
 
-	loaded, err := r.tryLoadLocal(true)
-	require.NoError(t, err)
-	require.True(t, loaded)
-	assert.Equal(t, localInfo.DocsTotal, r.info.DocsTotal)
-	assert.NotSame(t, cachedInfo, r.info)
+	r := NewRemote(t.Context(), base, nil, nil, nil, cachedInfo, nil, nil, nil)
+
+	assert.Same(t, cachedInfo, r.info)
 	assert.Nil(t, r.manifest)
 }
 

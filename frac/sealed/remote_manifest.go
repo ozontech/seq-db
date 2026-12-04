@@ -84,15 +84,12 @@ func newRemoteManifest(info *frac.Info, files map[remoteFileRole]storage.Immutab
 		}
 	}
 
-	if err := m.validate(); err != nil {
-		return nil, err
-	}
 	m.normalizeInfo()
 
 	return m, nil
 }
 
-func (m *remoteManifest) file(role remoteFileRole) (remoteManifestFile, bool) {
+func (m *remoteManifest) fileByRole(role remoteFileRole) (remoteManifestFile, bool) {
 	file, ok := m.Files[role]
 	return file, ok
 }
@@ -173,7 +170,7 @@ func (m *remoteManifest) validate() error {
 	}
 
 	for role := range required {
-		if _, ok := m.file(role); !ok {
+		if _, ok := m.fileByRole(role); !ok {
 			return fmt.Errorf("remote manifest is missing %q", role)
 		}
 	}
