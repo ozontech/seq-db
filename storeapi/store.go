@@ -111,6 +111,7 @@ func (s *Store) Stop() {
 	defer cancel()
 
 	s.grpcServer.Stop(ctx)
+	s.grpcServer.apiV1.asyncSearcher.Stop()
 	s.fracManagerStop()
 	s.SkipMaskManager.Stop()
 	s.CompactionExecutor.Stop()

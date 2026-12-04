@@ -68,8 +68,13 @@ type AsyncSearcher struct {
 	requests   map[string]asyncSearchInfo
 	rateLimit  chan struct{}
 	readOnly   atomic.Bool
+	stopping   atomic.Bool
 
 	processWg *sync.WaitGroup
+
+	maintenanceCtx    context.Context
+	maintenanceCancel context.CancelFunc
+	maintenanceWg     *sync.WaitGroup
 }
 
 type AsyncSearcherConfig struct {
@@ -100,14 +105,18 @@ func newAsync(config AsyncSearcherConfig, mp MappingProvider, fracProvider fract
 		workers = runtime.GOMAXPROCS(0)
 	}
 
+	maintenanceCtx, maintenanceCancel := context.WithCancel(context.Background())
 	as := &AsyncSearcher{
-		config:        config,
-		mp:            mp,
-		requestsMu:    &sync.RWMutex{},
-		requests:      asyncSearches,
-		rateLimit:     make(chan struct{}, workers),
-		createDirOnce: &sync.Once{},
-		processWg:     &sync.WaitGroup{},
+		config:            config,
+		mp:                mp,
+		requestsMu:        &sync.RWMutex{},
+		requests:          asyncSearches,
+		rateLimit:         make(chan struct{}, workers),
+		createDirOnce:     &sync.Once{},
+		processWg:         &sync.WaitGroup{},
+		maintenanceCtx:    maintenanceCtx,
+		maintenanceCancel: maintenanceCancel,
+		maintenanceWg:     &sync.WaitGroup{},
 	}
 
 	notProcessedIDs := notProcessedTasks(asyncSearches)
@@ -126,8 +135,23 @@ func newAsync(config AsyncSearcherConfig, mp MappingProvider, fracProvider fract
 
 func MustStartAsync(config AsyncSearcherConfig, mp MappingProvider, fracProvider fractionAcquirer) *AsyncSearcher {
 	as := newAsync(config, mp, fracProvider)
-	go as.startMaintenance()
+	as.maintenanceWg.Go(func() {
+		as.startMaintenance(as.maintenanceCtx)
+	})
 	return as
+}
+
+func (as *AsyncSearcher) Stop() {
+	as.requestsMu.Lock()
+	as.stopping.Store(true)
+	for id := range as.requests {
+		as.requests[id].cancel()
+	}
+	as.requestsMu.Unlock()
+
+	as.maintenanceCancel()
+	as.maintenanceWg.Wait()
+	as.processWg.Wait()
 }
 
 type AsyncSearchRequest struct {
@@ -220,6 +244,10 @@ func (i *asyncSearchInfo) Status() AsyncSearchStatus {
 }
 
 func (as *AsyncSearcher) StartSearch(r AsyncSearchRequest, fracProvider fractionAcquirer) error {
+	if as.stopping.Load() {
+		return fmt.Errorf("cannot start search: async searcher is stopping")
+	}
+
 	if as.readOnly.Load() {
 		return fmt.Errorf("cannot start search on read-only mode")
 	}
@@ -258,29 +286,27 @@ func (as *AsyncSearcher) StartSearch(r AsyncSearchRequest, fracProvider fraction
 		return fmt.Errorf("retention time should be less than %s, got %s", maxRetention, r.Retention)
 	}
 
-	if ok := as.saveSearchInfo(r, from, to); !ok {
-		// Request was saved previously, skip it
+	as.requestsMu.Lock()
+	defer as.requestsMu.Unlock()
+
+	if as.stopping.Load() {
+		return fmt.Errorf("cannot start search: async searcher is stopping")
+	}
+
+	if _, ok := as.requests[r.ID]; ok {
 		return nil
 	}
+
+	info := newAsyncSearchInfo(r)
+	info.SearchFrom = from
+	info.SearchTo = to
+	as.storeSearchInfoLocked(r.ID, info)
 
 	asyncSearchActiveSearches.Add(1)
 	as.processWg.Add(1)
 	go as.processRequest(r.ID, fracProvider)
 
 	return nil
-}
-
-func (as *AsyncSearcher) saveSearchInfo(r AsyncSearchRequest, from, to seq.MID) bool {
-	as.requestsMu.Lock()
-	defer as.requestsMu.Unlock()
-	if _, ok := as.requests[r.ID]; ok {
-		return false
-	}
-	info := newAsyncSearchInfo(r)
-	info.SearchFrom = from
-	info.SearchTo = to
-	as.storeSearchInfoLocked(r.ID, info)
-	return true
 }
 
 func (as *AsyncSearcher) narrowSearchInterval(from, to seq.MID, fracProvider fractionAcquirer) (seq.MID, seq.MID) {
@@ -478,6 +504,9 @@ func (as *AsyncSearcher) markSearchFinished(id string) {
 // canceled by the user or expired mid-way.
 func (as *AsyncSearcher) markSearchStopped(id string) {
 	as.updateSearchInfo(id, func(info *asyncSearchInfo) {
+		if !info.Canceled() && !info.Expired() {
+			return
+		}
 		info.Finished = true
 		if info.CanceledAt.IsZero() {
 			info.CanceledAt = time.Now()
@@ -866,7 +895,7 @@ func (as *AsyncSearcher) FetchSearchResult(r FetchSearchResultRequest) (FetchSea
 
 	paths := as.getRequestQPRsPaths(r.ID, info)
 	hist := seq.MillisToMID(info.Request.Params.HistInterval)
-	qpr, _, loadErr := as.loadSearchResult(r.ID, paths, r.Limit, r.Order, hist)
+	qpr, _, loadErr := as.loadSearchResult(context.Background(), r.ID, paths, r.Limit, r.Order, hist)
 
 	intervalsDone, intervalsInQueue := getProgress(info)
 
@@ -903,10 +932,20 @@ func (as *AsyncSearcher) FetchSearchResult(r FetchSearchResultRequest) (FetchSea
 	}, true
 }
 
-func (as *AsyncSearcher) loadSearchResult(id string, qprsPaths []string, limit int, order seq.DocsOrder, histInterval seq.MID) (seq.QPR, int, error) {
+func (as *AsyncSearcher) loadSearchResult(
+	ctx context.Context,
+	id string,
+	qprsPaths []string,
+	limit int,
+	order seq.DocsOrder,
+	histInterval seq.MID,
+) (seq.QPR, int, error) {
 	qpr := seq.QPR{}
 	size := 0
 	for _, qprPath := range qprsPaths {
+		if ctx.Err() != nil {
+			return seq.QPR{}, 0, ctx.Err()
+		}
 		if as.shouldDropResults(id) {
 			return seq.QPR{}, 0, errRequestRemoved
 		}
@@ -952,23 +991,22 @@ func (as *AsyncSearcher) loadSearchResult(id string, qprsPaths []string, limit i
 
 var timeNow = time.Now
 
-func (as *AsyncSearcher) startMaintenance() {
-	for {
+func (as *AsyncSearcher) startMaintenance(ctx context.Context) {
+	const maintenanceInterval = 5 * time.Second
+	util.RunEvery(ctx.Done(), maintenanceInterval, func() {
 		logger.Info("async search maintenance iteration")
 		now := timeNow()
 		as.removeExpiredResults(now)
-		as.merge()
+		as.merge(ctx)
 		as.checkDiskUsage()
-		const maintenanceInterval = 5 * time.Second
-		time.Sleep(maintenanceInterval)
-	}
+	})
 }
 
 func needMerge(info asyncSearchInfo) bool {
 	return info.Finished && !info.merged.Load() && info.Error == ""
 }
 
-func (as *AsyncSearcher) merge() {
+func (as *AsyncSearcher) merge(ctx context.Context) {
 	var mergeJobs []mergeJob
 	as.requestsMu.RLock()
 	for id := range as.requests {
@@ -988,8 +1026,11 @@ func (as *AsyncSearcher) merge() {
 	as.requestsMu.RUnlock()
 
 	for id := range mergeJobs {
+		if ctx.Err() != nil {
+			return
+		}
 		job := mergeJobs[id]
-		as.mergeQPRs(job)
+		as.mergeQPRs(ctx, job)
 	}
 }
 
@@ -998,7 +1039,7 @@ type mergeJob struct {
 	Info asyncSearchInfo
 }
 
-func (as *AsyncSearcher) mergeQPRs(job mergeJob) {
+func (as *AsyncSearcher) mergeQPRs(ctx context.Context, job mergeJob) {
 	start := time.Now()
 
 	paths, err := as.findQPRs(job.ID)
@@ -1010,8 +1051,11 @@ func (as *AsyncSearcher) mergeQPRs(job mergeJob) {
 	params := job.Info.Request.Params
 	hist := seq.MillisToMID(params.HistInterval)
 
-	qpr, sizeBefore, err := as.loadSearchResult(job.ID, paths, params.Limit, params.Order, hist)
+	qpr, sizeBefore, err := as.loadSearchResult(ctx, job.ID, paths, params.Limit, params.Order, hist)
 	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		if !errors.Is(err, errRequestRemoved) {
 			as.markSearchError(job.ID, err)
 		}

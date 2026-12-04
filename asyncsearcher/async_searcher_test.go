@@ -121,7 +121,7 @@ func TestMerge(t *testing.T) {
 			r.NoError(as.StartSearch(req, provider))
 			as.processWg.Wait()
 
-			as.merge()
+			as.merge(context.Background())
 
 			resp, ok := as.FetchSearchResult(FetchSearchResultRequest{ID: req.ID, Limit: 1000, Order: tt.order})
 			r.True(ok)
@@ -290,6 +290,54 @@ func TestAsyncSearchCancelDoesNotSetError(t *testing.T) {
 	r.Equal("", resp.Error)
 	r.Equal(0, resp.IntervalsDone)
 	r.Equal(1, resp.IntervalsInQueue)
+}
+
+func TestAsyncSearcherStop(t *testing.T) {
+	r := require.New(t)
+
+	cfg := AsyncSearcherConfig{DataDir: t.TempDir()}
+	mp, err := mappingprovider.New("", mappingprovider.WithMapping(seq.Mapping{}))
+	r.NoError(err)
+	provider := &fakeFractionProvider{
+		&blockingFrac{info: frac.Info{Path: "1", From: 0, To: seq.DurationToMID(defaultSearchInterval)}},
+	}
+	as := MustStartAsync(cfg, mp, provider)
+	t.Cleanup(as.Stop)
+
+	req := AsyncSearchRequest{
+		ID: uuid.New().String(),
+		Params: processor.SearchParams{
+			Limit: 1000,
+			From:  0,
+			To:    seq.DurationToMID(defaultSearchInterval),
+		},
+		Query:     "*",
+		Retention: time.Hour,
+	}
+	r.NoError(as.StartSearch(req, provider))
+
+	as.Stop()
+	// second stop is safe
+	as.Stop()
+
+	// search was stopped mid-way, but not cancelled
+	resp, ok := as.FetchSearchResult(FetchSearchResultRequest{ID: req.ID, Limit: 1000, Order: seq.DocsOrderDesc})
+	r.True(ok)
+	r.Equal(AsyncSearchStatusInProgress, resp.Status)
+	r.Empty(resp.Error)
+	r.Zero(resp.CanceledAt)
+
+	// search gets picked and finished after restart
+	restartProvider := &fakeFractionProvider{
+		&fakeFrac{info: frac.Info{Path: "1", From: 0, To: seq.DurationToMID(defaultSearchInterval)}},
+	}
+	restarted := newAsync(cfg, mp, restartProvider)
+	restarted.processWg.Wait()
+
+	resp, ok = restarted.FetchSearchResult(FetchSearchResultRequest{ID: req.ID, Limit: 1000, Order: seq.DocsOrderDesc})
+	r.True(ok)
+	r.Equal(AsyncSearchStatusDone, resp.Status)
+	restarted.Stop()
 }
 
 // rangedFakeFrac intersects with a range only if its info does.
@@ -463,6 +511,27 @@ func startTwoIntervalSearch(t *testing.T, as *AsyncSearcher) string {
 	return req.ID
 }
 
+func TestMergeStopsOnCanceledContext(t *testing.T) {
+	r := require.New(t)
+
+	cfg := AsyncSearcherConfig{DataDir: t.TempDir()}
+	as := newTestAsync(t, cfg)
+
+	id := startTwoIntervalSearch(t, as)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	as.merge(ctx)
+
+	assertNoMergedQPR(t, as, id)
+	info, ok := as.getSearchInfo(id)
+	r.True(ok)
+	r.Empty(info.Error, "a canceled context must not be recorded as a merge error")
+	r.False(info.merged.Load(), "a canceled merge must not mark the request as merged")
+	r.True(info.Finished, "a canceled merge must not change the finished state")
+}
+
 func TestMergeSkipsErroredRequests(t *testing.T) {
 	r := require.New(t)
 
@@ -473,7 +542,7 @@ func TestMergeSkipsErroredRequests(t *testing.T) {
 
 	as.markSearchError(id, errors.New("some error"))
 
-	as.merge()
+	as.merge(context.Background())
 
 	assertNoMergedQPR(t, as, id)
 	info, ok := as.getSearchInfo(id)
@@ -492,7 +561,7 @@ func TestMergeSkipsRemovedRequests(t *testing.T) {
 	// simulate the request being removed concurrently by removeExpiredResults
 	info := removeFromQueue(as, id)
 
-	as.mergeQPRs(mergeJob{ID: id, Info: info})
+	as.mergeQPRs(context.Background(), mergeJob{ID: id, Info: info})
 
 	assertNoMergedQPR(t, as, id)
 	r.False(info.merged.Load(), "mergeQPRs must not touch the state of a removed request")
@@ -509,7 +578,7 @@ func TestMergeMemoryLimitMarksRequestError(t *testing.T) {
 
 	id := startTwoIntervalSearch(t, as)
 
-	as.merge()
+	as.merge(context.Background())
 
 	info, ok := as.getSearchInfo(id)
 	r.True(ok)
@@ -535,7 +604,7 @@ func TestLoadSearchResultMemoryLimit(t *testing.T) {
 	const id = "00000000-0000-0000-0000-000000000000"
 	addToQueue(as, id)
 
-	_, _, err := as.loadSearchResult(id, []string{p}, 1000, seq.DocsOrderDesc, 0)
+	_, _, err := as.loadSearchResult(context.Background(), id, []string{p}, 1000, seq.DocsOrderDesc, 0)
 	r.ErrorIs(err, consts.ErrMemoryLimitExceeded)
 }
 
@@ -554,13 +623,13 @@ func TestLoadSearchResultStopsOnRemovedRequest(t *testing.T) {
 	const id = "00000000-0000-0000-0000-000000000001"
 	addToQueue(as, id)
 
-	_, _, err := as.loadSearchResult(id, paths, 1000, seq.DocsOrderDesc, 0)
+	_, _, err := as.loadSearchResult(context.Background(), id, paths, 1000, seq.DocsOrderDesc, 0)
 	r.NoError(err)
 
 	// simulate the request being removed concurrently by removeExpiredResults
 	removeFromQueue(as, id)
 
-	_, _, err = as.loadSearchResult(id, paths, 1000, seq.DocsOrderDesc, 0)
+	_, _, err = as.loadSearchResult(context.Background(), id, paths, 1000, seq.DocsOrderDesc, 0)
 	r.ErrorIs(err, errRequestRemoved, "loading must abort on the first liveness check of a removed request")
 }
 
