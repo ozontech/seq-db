@@ -317,7 +317,7 @@ func (it *stringColumnIter) Value() []byte {
 
 func decodeStringColumn(rows int, payload []byte) (Column[[]byte], error) {
 	if rows == 0 {
-		return &StringColumn{}, nil
+		return NewStringColumn(0), nil
 	}
 	offsetsSize := (rows + 1) * util.SizeOfUint32
 	if len(payload) < offsetsSize {
