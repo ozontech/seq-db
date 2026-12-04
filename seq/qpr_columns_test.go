@@ -324,6 +324,9 @@ func TestStringColumnEmptyEncoding(t *testing.T) {
 	decoded, err := UnpackStringColumn(encoded)
 	require.NoError(t, err)
 	require.Zero(t, decoded.Len())
+	decoded.Append([]byte("a"))
+	require.Equal(t, 1, decoded.Len())
+	requireColumnRows(t, decoded, "a")
 
 	compressed := col.Compress(zstdCodec[[]byte]{})
 	require.Zero(t, compressed.Len())
