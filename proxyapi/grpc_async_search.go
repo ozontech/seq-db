@@ -277,6 +277,8 @@ func makeProtoRequestAggregations(sourceAggs []search.AggQuery) []*seqproxyapi.A
 			GroupBy:   a.GroupBy,
 			Func:      seqproxyapi.AggFunc(a.Func),
 			Quantiles: a.Quantiles,
+			Limit:     a.Limit,
+			Order:     seqproxyapi.MustProtoAggOrder(a.Order),
 		}
 
 		if a.Interval != 0 {

@@ -63,6 +63,9 @@ message AggQuery {
   AggFunc func = 4;
   repeated double quantiles = 5;
   int64 interval = 6;
+  // store never applies limit but need to persist these fields for async search
+  uint32 limit = 8;
+  Order order = 9;
 }
 
 message SearchRequest {

@@ -436,12 +436,19 @@ func aggQueryFromProto(aggQuery *storeapi.AggQuery) (processor.AggQuery, error) 
 		return processor.AggQuery{}, err
 	}
 
+	aggOrder, err := aggQuery.Order.ToAggOrder()
+	if err != nil {
+		return processor.AggQuery{}, err
+	}
+
 	return processor.AggQuery{
 		Field:     field,
 		GroupBy:   groupBy,
 		Func:      aggFunc,
 		Interval:  aggQuery.Interval,
 		Quantiles: aggQuery.Quantiles,
+		Limit:     aggQuery.Limit,
+		Order:     aggOrder,
 	}, nil
 }
 

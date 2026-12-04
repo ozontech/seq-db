@@ -506,7 +506,7 @@ func (as *AsyncSearcher) acquireAndProcessFracsInInterval(
 		if fracQPR.Empty() {
 			continue
 		}
-		seq.MergeQPRs(qpr, []*seq.QPR{fracQPR}, params.Limit, seq.MillisToMID(params.HistInterval), params.Order)
+		seq.MergeQPRs(qpr, []*seq.QPR{fracQPR}, params.Limit, seq.MillisToMID(params.HistInterval), params.Order, nil)
 	}
 
 	if qpr.Empty() {
@@ -869,7 +869,7 @@ func (as *AsyncSearcher) loadSearchResult(
 		if len(tail) > 0 {
 			logger.Fatal("unexpected tail when unmarshaling binary QPR", zap.String("path", qprPath))
 		}
-		seq.MergeQPRs(&qpr, []*seq.QPR{&tmp}, limit, histInterval, order)
+		seq.MergeQPRs(&qpr, []*seq.QPR{&tmp}, limit, histInterval, order, nil)
 	}
 	return qpr, size
 }

@@ -55,6 +55,49 @@ var orderMappingsPb = func() []seq.DocsOrder {
 	return mappings
 }()
 
+var aggOrderMappings = []Order{
+	seq.AggOrderAsc:  Order_ORDER_ASC,
+	seq.AggOrderDesc: Order_ORDER_DESC,
+}
+
+var aggOrderMappingsPb = func() []seq.AggOrder {
+	mappings := make([]seq.AggOrder, len(aggOrderMappings))
+	for from, to := range aggOrderMappings {
+		mappings[to] = seq.AggOrder(from)
+	}
+	return mappings
+}()
+
+func (o Order) ToAggOrder() (seq.AggOrder, error) {
+	if int(o) >= len(aggOrderMappingsPb) || o < 0 {
+		return 0, fmt.Errorf("unknown aggregation order")
+	}
+	return aggOrderMappingsPb[o], nil
+}
+
+func (o Order) MustAggOrder() seq.AggOrder {
+	order, err := o.ToAggOrder()
+	if err != nil {
+		panic(err)
+	}
+	return order
+}
+
+func ToProtoAggOrder(o seq.AggOrder) (Order, error) {
+	if int(o) >= len(aggOrderMappings) || o < 0 {
+		return Order_ORDER_DESC, fmt.Errorf("unknown aggregation order")
+	}
+	return aggOrderMappings[o], nil
+}
+
+func MustProtoAggOrder(o seq.AggOrder) Order {
+	order, err := ToProtoAggOrder(o)
+	if err != nil {
+		panic(err)
+	}
+	return order
+}
+
 func (o Order) ToDocsOrder() (seq.DocsOrder, error) {
 	if int(o) >= len(orderMappingsPb) {
 		return 0, fmt.Errorf("unknown order")

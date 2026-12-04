@@ -199,6 +199,18 @@ Supported aggregation functions:
 - `AGG_FUNC_UNIQUE_COUNT` — count of unique field values (can be used with group by)
 - `AGG_FUNC_COUNT` — count of documents per group
 
+Aggregation queries support top-k results:
+
+- `limit` — maximum number of returned buckets; `0` or omitted means unlimited.
+- `order` — aggregation-value order for top-k: `ORDER_DESC` by default or `ORDER_ASC`.
+- `order` is used when `limit` is positive; unlimited aggregations retain their function-specific ordering.
+- Equal values are ordered by group key in ascending order.
+- For timeseries, the limit applies independently to each time interval.
+- The first requested quantile is used to rank quantile aggregations.
+- For `AGG_FUNC_UNIQUE`, all buckets have equal ranking, so a positive limit selects buckets by group-key order.
+- NaN values rank below numeric values and are returned only when the limit exceeds the number of numeric buckets.
+- The limit affects only the final response. Stores still calculate the full aggregation, and aggregation resource limits still apply.
+
 #### Aggregation Examples
 
 Sample documents:
@@ -267,6 +279,45 @@ grpcurl -plaintext -d '
     {
       "buckets": [
         {"value": 500}
+      ]
+    }
+  ]
+}
+```
+
+##### Limiting aggregation results
+
+**Request:**
+
+```sh
+grpcurl -plaintext -d '
+{
+  "query": {
+    "from": "2000-01-01T00:00:00Z",
+    "to": "2077-01-01T00:00:00Z",
+    "query": "*"
+  },
+  "aggs": [
+    {
+      "field": "latency",
+      "func": "AGG_FUNC_SUM",
+      "group_by": "service",
+      "limit": 2,
+      "order": "ORDER_DESC"
+    }
+  ]
+}' localhost:9004 seqproxyapi.v1.SeqProxyApi/GetAggregation
+```
+
+**Response:**
+
+```json
+{
+  "aggs": [
+    {
+      "buckets": [
+        {"key": "svc2", "value": 600},
+        {"key": "svc3", "value": 500}
       ]
     }
   ]
@@ -581,6 +632,8 @@ Example successful response
 Search request combining fetch of [documents](#search), [aggregations](#getaggregation)
 and [histograms](#gethistogram)
 
+Aggregation queries support `limit` and `order`; see [Limiting aggregation results](#limiting-aggregation-results).
+
 Example request:
 
 ```bash
@@ -786,6 +839,8 @@ Example successful response:
 ### `/StartAsyncSearch`
 
 Start an async search.
+
+Aggregation queries support `limit` and `order`; see [Limiting aggregation results](#limiting-aggregation-results).
 
 Returns an ID that can later be used to fetch results, cancel, or delete the search.
 
