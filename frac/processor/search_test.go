@@ -65,3 +65,15 @@ func TestIterateEvalTreeDuplicateIDsAtBatchBoundary(t *testing.T) {
 	require.Equal(t, []seq.MID{600, 500, 400}, got)
 	require.Equal(t, 4, total) // 4 LIDs scanned to produce 3 distinct IDs
 }
+
+func TestEmptyQPRWithAggregation(t *testing.T) {
+	params := SearchParams{
+		AggQ: []AggQuery{{Func: seq.AggFuncCount}},
+	}
+
+	qpr := emptyQPR(params)
+
+	require.True(t, qpr.Empty())
+	require.Len(t, qpr.Aggs, 1)
+	require.Equal(t, seq.AggFunc(seq.AggFuncCount), qpr.Aggs[0].Values.Func)
+}
