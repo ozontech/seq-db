@@ -54,10 +54,10 @@ func (g *GrpcV1) StartAsyncSearch(
 }
 
 func (g *GrpcV1) FetchAsyncSearchResult(
-	_ context.Context,
+	ctx context.Context,
 	r *storeapi.FetchAsyncSearchResultRequest,
 ) (*storeapi.FetchAsyncSearchResultResponse, error) {
-	fr, exists := g.asyncSearcher.FetchSearchResult(asyncsearcher.FetchSearchResultRequest{
+	fr, exists := g.asyncSearcher.FetchSearchResult(ctx, asyncsearcher.FetchSearchResultRequest{
 		ID:    r.SearchId,
 		Limit: int(r.Size + r.Offset),
 		Order: r.Order.MustDocsOrder(),
