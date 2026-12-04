@@ -879,6 +879,21 @@ func TestMergeQPRsZeroRowAggregation(t *testing.T) {
 	require.Equal(t, int64(7), dst.Aggs[0].NotExists)
 }
 
+func TestQPREmptyWithZeroRowAggregation(t *testing.T) {
+	qpr := &QPR{
+		Aggs: []AggregatableSamples{
+			*NewAggregatableSamples(AggFuncCount, 1, 0),
+		},
+	}
+	require.True(t, qpr.Empty())
+
+	qpr.Aggs[0].NotExists = 1
+	require.False(t, qpr.Empty())
+
+	qpr.Aggs[0] = testAgg(AggFuncCount, testAggRow{tokens: []string{"a"}, total: 1})
+	require.False(t, qpr.Empty())
+}
+
 func TestOrdinaryAggregationKeepsMIDsNil(t *testing.T) {
 	left := testAgg(AggFuncCount,
 		testAggRow{tokens: []string{"a"}, total: 1},

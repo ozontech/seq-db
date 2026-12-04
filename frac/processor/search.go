@@ -243,6 +243,8 @@ func IndexSearch(
 }
 
 // emptyQPR is the result IndexSearch produces when the eval tree yields no LIDs.
+// Aggs are still allocated to keep the requested aggregation schema for merging
+// and final aggregation. QPR.Empty recognizes this zero-row state as empty.
 func emptyQPR(params SearchParams) *seq.QPR {
 	qpr := &seq.QPR{}
 	if params.HasHist() {
