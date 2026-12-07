@@ -150,5 +150,5 @@ func TestEmptyQPRWithAggregation(t *testing.T) {
 
 	require.True(t, qpr.Empty())
 	require.Len(t, qpr.Aggs, 1)
-	require.Equal(t, seq.AggFunc(seq.AggFuncCount), qpr.Aggs[0].Values.Func)
+	require.Equal(t, seq.AggValueColumns{Totals: true}, qpr.Aggs[0].Values[0].Columns)
 }

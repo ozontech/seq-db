@@ -97,7 +97,7 @@ func TestUnmarshalAggsDoesNotAliasPooledBuffer(t *testing.T) {
 	}
 	require.Equal(t, []string{"a", "b"}, got)
 
-	totals := decoded[0].Values.Totals.NewIter()
+	totals := decoded[0].Values[0].Totals.NewIter()
 	var values []int64
 	for totals.Next() {
 		values = append(values, totals.Value())
@@ -135,16 +135,16 @@ func testAgg(fn seq.AggFunc, width int, rows ...testAggRow) seq.AggregatableSamp
 		}
 		switch fn {
 		case seq.AggFuncCount:
-			agg.Values.Totals.Append(row.total)
+			agg.Values[0].Totals.Append(row.total)
 		case seq.AggFuncSum, seq.AggFuncMin, seq.AggFuncMax, seq.AggFuncAvg:
-			appendNumericAggRow(&agg.Values, row)
+			appendNumericAggRow(&agg.Values[0], row)
 		case seq.AggFuncQuantile:
-			appendNumericAggRow(&agg.Values, row)
-			agg.Values.Quantiles.Append(row.samples)
+			appendNumericAggRow(&agg.Values[0], row)
+			agg.Values[0].Quantiles.Append(row.samples)
 		case seq.AggFuncUniqueCount:
-			agg.Values.Totals.Append(row.total)
-			agg.Values.NotExists.Append(row.notExists)
-			agg.Values.UniqueIDs.Append(row.uniqueIDs)
+			agg.Values[0].Totals.Append(row.total)
+			agg.Values[0].NotExists.Append(row.notExists)
+			agg.Values[0].UniqueIDs.Append(row.uniqueIDs)
 		case seq.AggFuncUnique:
 		}
 	}
@@ -216,7 +216,7 @@ func marshalLegacyAggregatableSamples(s seq.AggregatableSamples, dst []byte, ver
 	if s.MIDs != nil {
 		mids = s.MIDs.NewIter()
 	}
-	samples := s.Values.NewSamplesIter()
+	samples := s.Values[0].NewSamplesIter()
 	samples.Next()
 	for range rows {
 		var token string
@@ -274,11 +274,11 @@ func TestQPRVersion1Compatibility(t *testing.T) {
 				seq.MID(1761812502456),
 				seq.MID(1761812502953),
 			),
-			Values: seq.NewAggValuesFromSamples(seq.AggFuncQuantile, []seq.SamplesContainer{
+			Values: []seq.AggValues{seq.NewAggValuesFromSamples(seq.AggFuncQuantile, []seq.SamplesContainer{
 				{Total: 1},
 				{Min: 2, Max: 6, Sum: 544, Total: 2, NotExists: 3, Samples: []float64{324}},
 				{Min: 3, Max: 5, Sum: 794, Total: 1, NotExists: 7, Samples: []float64{324}},
-			}),
+			})},
 			NotExists: 5412,
 		}},
 	}
@@ -304,7 +304,7 @@ func TestQPRVersion1Compatibility(t *testing.T) {
 		int64(seq.MID(1761812502456000000)),
 		int64(consts.DummyMID),
 	}, int64ColumnValues(agg.MIDs))
-	require.Equal(t, []int64{1, 2, 1}, int64ColumnValues(agg.Values.Totals))
+	require.Equal(t, []int64{1, 2, 1}, int64ColumnValues(agg.Values[0].Totals))
 }
 
 func TestQPRSortsAggBins(t *testing.T) {
@@ -330,9 +330,9 @@ func TestQPRSortsAggBins(t *testing.T) {
 		Aggs: []seq.AggregatableSamples{{
 			Tokens: []seq.Column[[]byte]{stringColumn("b", "a", "a")},
 			MIDs:   midsColumn(2, 3, 1),
-			Values: seq.NewAggValuesFromSamples(seq.AggFuncCount, []seq.SamplesContainer{
+			Values: []seq.AggValues{seq.NewAggValuesFromSamples(seq.AggFuncCount, []seq.SamplesContainer{
 				{}, {}, {},
-			}),
+			})},
 		}},
 	}
 	rawQPR = slices.Clone(marshalLegacyQPR(&unsortedQPR, nil, qprBinVersion2))
@@ -410,6 +410,14 @@ func TestQPRVersion3Compatibility(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 0, len(tail))
 	require.Len(t, actual.Aggs, 1)
+
+	pooled := aggsCompressBufferPool.Get()
+	pooled.B = pooled.B[:cap(pooled.B)]
+	for i := range pooled.B {
+		pooled.B[i] = 0xff
+	}
+	aggsCompressBufferPool.Put(pooled)
+
 	requireAggsEqual(t, expected, actual.Aggs[0])
 }
 
@@ -432,13 +440,63 @@ func TestQPRVersion3MultipleTokenColumns(t *testing.T) {
 	requireAggsEqual(t, expected, actual.Aggs[0])
 }
 
+func TestQPRVersion3MultiFieldAggregations(t *testing.T) {
+	fields := []seq.AggFieldArg{
+		{Field: "v", Func: seq.AggFuncMin},
+		{Field: "v", Func: seq.AggFuncMax},
+		{Field: "rps", Func: seq.AggFuncAvg},
+		{Field: "rps", Func: seq.AggFuncUniqueCount},
+	}
+	slots, _ := seq.PlanAggValueSlots(fields)
+	rows := [][]seq.SamplesContainer{
+		{
+			{Total: 2, Min: 1, Max: 5, Sum: 6},
+			{Total: 2, Sum: 30, Values: map[uint32]struct{}{0: {}, 1: {}}},
+		},
+		{
+			{NotExists: 1},
+		},
+	}
+	expected := *seq.NewAggregatableSamplesSlots(slots, 1, len(rows))
+	for i, values := range rows {
+		token := string(rune('a' + i))
+		expected.AppendSamples([]string{token}, consts.DummyMID, values)
+	}
+	expected.ValuesPool = []string{"10", "20"}
+	expected.NotExists = 3
+
+	qpr := seq.QPR{
+		Histogram: map[seq.MID]uint64{},
+		Aggs:      []seq.AggregatableSamples{expected},
+	}
+	rawQPR := marshalQPR(&qpr, nil)
+
+	var actual seq.QPR
+	tail, err := unmarshalQPR(&actual, rawQPR, math.MaxInt)
+	require.NoError(t, err)
+	require.Equal(t, 0, len(tail))
+	require.Len(t, actual.Aggs, 1)
+	requireAggsEqual(t, expected, actual.Aggs[0])
+}
+
 func requireAggsEqual(t *testing.T, expected, actual seq.AggregatableSamples) {
 	t.Helper()
 	require.Equal(t, expected.Count(), actual.Count())
-	require.Equal(t, expected.Values.Func, actual.Values.Func)
+	require.Equal(t, len(expected.Values), len(actual.Values))
+	for i := range expected.Values {
+		require.Equal(t, expected.Values[i].Columns, actual.Values[i].Columns)
+	}
 	require.Equal(t, expected.NotExists, actual.NotExists)
 	require.Equal(t, expected.ValuesPool, actual.ValuesPool)
-	require.Equal(t, testAggRows(expected), testAggRows(actual))
+	for slot := range expected.Values {
+		require.Equal(t, testAggSlotRows(expected, slot), testAggSlotRows(actual, slot))
+	}
+}
+
+func testAggSlotRows(agg seq.AggregatableSamples, slot int) []testAggRow {
+	slotAgg := agg
+	slotAgg.Values = agg.Values[slot : slot+1]
+	return testAggRows(slotAgg)
 }
 
 func testAggRows(agg seq.AggregatableSamples) []testAggRow {
@@ -453,7 +511,7 @@ func testAggRows(agg seq.AggregatableSamples) []testAggRow {
 		mids = agg.MIDs.NewIter()
 		mids.Next()
 	}
-	samples := agg.Values.NewSamplesIter()
+	samples := agg.Values[0].NewSamplesIter()
 	samples.Next()
 	for range agg.Count() {
 		var mid seq.MID

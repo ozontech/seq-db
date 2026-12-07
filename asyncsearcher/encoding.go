@@ -419,7 +419,6 @@ func unmarshalAggs(dst []seq.AggregatableSamples, src []byte, version qprBinVers
 
 func marshalAggregatableSamples(s seq.AggregatableSamples, dst []byte) []byte {
 	rows := s.Count()
-	dst = binary.AppendUvarint(dst, uint64(s.Values.Func))
 	dst = appendInt(dst, len(s.Tokens))
 	dst = be.AppendUint64(dst, uint64(rows))
 
@@ -431,14 +430,20 @@ func marshalAggregatableSamples(s seq.AggregatableSamples, dst []byte) []byte {
 		dst = appendColumn(dst, s.MIDs)
 	}
 
-	values := &s.Values
-	dst = appendColumn(dst, values.Totals)
-	dst = appendColumn(dst, values.NotExists)
-	dst = appendColumn(dst, values.Sums)
-	dst = appendColumn(dst, values.Mins)
-	dst = appendColumn(dst, values.Maxs)
-	dst = appendColumn(dst, values.Quantiles)
-	dst = appendColumn(dst, values.UniqueIDs)
+	dst = binary.AppendUvarint(dst, uint64(len(s.Values)))
+	for i := range s.Values {
+		dst = binary.AppendUvarint(dst, uint64(s.Values[i].Columns.Mask()))
+	}
+	for i := range s.Values {
+		values := &s.Values[i]
+		dst = appendColumn(dst, values.Totals)
+		dst = appendColumn(dst, values.NotExists)
+		dst = appendColumn(dst, values.Sums)
+		dst = appendColumn(dst, values.Mins)
+		dst = appendColumn(dst, values.Maxs)
+		dst = appendColumn(dst, values.Quantiles)
+		dst = appendColumn(dst, values.UniqueIDs)
+	}
 
 	dst = appendBool(dst, s.ValuesPool != nil)
 	if s.ValuesPool != nil {
@@ -483,10 +488,6 @@ func unmarshalAggregatableSamples(q *seq.AggregatableSamples, src []byte, versio
 }
 
 func unmarshalAggregatableSamplesV3(q *seq.AggregatableSamples, src []byte) ([]byte, error) {
-	fn, src, err := readAggFunc(src)
-	if err != nil {
-		return nil, err
-	}
 	tokensCnt, src, err := readInt(src)
 	if err != nil {
 		return nil, err
@@ -518,22 +519,36 @@ func unmarshalAggregatableSamplesV3(q *seq.AggregatableSamples, src []byte) ([]b
 	if err != nil {
 		return nil, err
 	}
-	agg := seq.NewAggregatableSamplesFromColumns(fn, tokens)
-	if hasMIDs {
-		mids, tail, err := unmarshalInt64Column(src)
-		if err != nil {
-			return nil, err
-		}
-		src = tail
-		if mids.Len() != int(rows) {
-			return nil, fmt.Errorf("invalid mids column length %d; want %d", mids.Len(), rows)
-		}
-		agg.MIDs = mids
-	}
-
-	agg.Values, src, err = unmarshalAggValues(src, fn)
+	mids, src, err := unmarshalInt64ColumnIfPresent(src, hasMIDs)
 	if err != nil {
 		return nil, err
+	}
+	if mids != nil && mids.Len() != int(rows) {
+		return nil, fmt.Errorf("invalid mids column length %d; want %d", mids.Len(), rows)
+	}
+
+	slotsCnt, n := binary.Uvarint(src)
+	if n <= 0 {
+		return nil, fmt.Errorf("invalid field slots count")
+	}
+	src = src[n:]
+	columns := make([]seq.AggValueColumns, slotsCnt)
+	for i := range columns {
+		mask, n := binary.Uvarint(src)
+		if n <= 0 || mask > math.MaxUint32 {
+			return nil, fmt.Errorf("invalid field slot %d columns mask", i)
+		}
+		src = src[n:]
+		columns[i] = seq.AggValueColumnsFromMask(uint32(mask))
+	}
+
+	agg := seq.NewAggregatableSamplesFromColumns(columns, tokens)
+	agg.MIDs = mids
+	for i := range agg.Values {
+		agg.Values[i], src, err = unmarshalAggValues(src, columns[i])
+		if err != nil {
+			return nil, fmt.Errorf("invalid field slot %d values: %w", i, err)
+		}
 	}
 	agg.ValuesPool, src, err = unmarshalValuesPool(src)
 	if err != nil {
@@ -547,12 +562,11 @@ func unmarshalAggregatableSamplesV3(q *seq.AggregatableSamples, src []byte) ([]b
 	return tail, nil
 }
 
-func readAggFunc(src []byte) (seq.AggFunc, []byte, error) {
-	value, n := binary.Uvarint(src)
-	if n <= 0 || value > math.MaxUint8 {
-		return 0, nil, fmt.Errorf("invalid aggregation func")
+func unmarshalInt64ColumnIfPresent(src []byte, present bool) (seq.Column[int64], []byte, error) {
+	if !present {
+		return nil, src, nil
 	}
-	return seq.AggFunc(value), src[n:], nil
+	return unmarshalInt64Column(src)
 }
 
 func readInt(src []byte) (int, []byte, error) {
@@ -584,8 +598,8 @@ func unmarshalFloat64Column(src []byte) (seq.Column[float64], []byte, error) {
 	return column, tail, nil
 }
 
-func unmarshalAggValues(src []byte, fn seq.AggFunc) (seq.AggValues, []byte, error) {
-	values := seq.NewAggValuesFromSamples(fn, nil)
+func unmarshalAggValues(src []byte, columns seq.AggValueColumns) (seq.AggValues, []byte, error) {
+	values := seq.NewAggValues(columns, 0)
 	var err error
 	values.Totals, src, err = unmarshalInt64Column(src)
 	if err != nil {
@@ -724,7 +738,7 @@ func unmarshalAggregatableSamplesV1V2(q *seq.AggregatableSamples, src []byte, ve
 	seq.SortAggBinSamples(bins)
 	*q = *seq.NewAggregatableSamples(aggFunc, 1, len(bins))
 	for i := range bins {
-		q.AppendSamples([]string{bins[i].Bin.Token}, bins[i].Bin.MID, bins[i].Samples)
+		q.AppendSamples([]string{bins[i].Bin.Token}, bins[i].Bin.MID, []seq.SamplesContainer{bins[i].Samples})
 	}
 
 	q.NotExists = int64(be.Uint64(src))

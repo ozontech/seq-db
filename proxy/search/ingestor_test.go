@@ -81,15 +81,17 @@ func TestAggValuesToQPR(t *testing.T) {
 		maxs.Append(3)
 		maxs.Append(1)
 		encoded := &storeapi.SearchResponse_AggValues{
-			Func:      storeapi.AggFunc_AGG_FUNC_SUM,
-			Tokens:    [][]byte{tokens.Pack()},
-			Totals:    totals.Pack(),
-			NotExists: notExists.Pack(),
-			Sums:      sums.Pack(),
-			Mins:      mins.Pack(),
-			Maxs:      maxs.Pack(),
-			Quantiles: (&seq.ArraysColumn[float64]{}).Pack(),
-			UniqueIds: (&seq.ArraysColumn[uint32]{}).Pack(),
+			Tokens: [][]byte{tokens.Pack()},
+			Fields: []*storeapi.SearchResponse_AggFieldValues{{
+				ColumnsMask: seq.AggFunc(seq.AggFuncSum).RequiredValueColumns().Mask(),
+				Totals:      totals.Pack(),
+				NotExists:   notExists.Pack(),
+				Sums:        sums.Pack(),
+				Mins:        mins.Pack(),
+				Maxs:        maxs.Pack(),
+				Quantiles:   (&seq.ArraysColumn[float64]{}).Pack(),
+				UniqueIds:   (&seq.ArraysColumn[uint32]{}).Pack(),
+			}},
 		}
 
 		agg, err := aggValuesToQPR(encoded)
@@ -118,11 +120,13 @@ func TestAggValuesToQPR(t *testing.T) {
 		maxs.Append(3)
 		maxs.Append(1)
 		encoded := &storeapi.SearchResponse_AggValues{
-			Func:      storeapi.AggFunc_AGG_FUNC_SUM,
-			Tokens:    [][]byte{tokens.Pack()},
-			Totals:    totals.Pack(),
-			NotExists: notExists.Pack(),
-			Sums:      sums.Pack(),
+			Tokens: [][]byte{tokens.Pack()},
+			Fields: []*storeapi.SearchResponse_AggFieldValues{{
+				ColumnsMask: seq.AggFunc(seq.AggFuncSum).RequiredValueColumns().Mask(),
+				Totals:      totals.Pack(),
+				NotExists:   notExists.Pack(),
+				Sums:        sums.Pack(),
+			}},
 		}
 
 		_, err := aggValuesToQPR(encoded)
@@ -141,16 +145,18 @@ func TestAggValuesToQPR(t *testing.T) {
 		totals.Append(2)
 		totals.Append(1)
 		encoded := &storeapi.SearchResponse_AggValues{
-			Func:      storeapi.AggFunc_AGG_FUNC_COUNT,
-			Tokens:    [][]byte{tokens.Pack()},
-			Mids:      mids.Pack(),
-			Totals:    totals.Pack(),
-			NotExists: seq.NewInt64Column(0).Pack(),
-			Sums:      seq.NewFloat64Column(0).Pack(),
-			Mins:      seq.NewFloat64Column(0).Pack(),
-			Maxs:      seq.NewFloat64Column(0).Pack(),
-			Quantiles: (&seq.ArraysColumn[float64]{}).Pack(),
-			UniqueIds: (&seq.ArraysColumn[uint32]{}).Pack(),
+			Tokens: [][]byte{tokens.Pack()},
+			Mids:   mids.Pack(),
+			Fields: []*storeapi.SearchResponse_AggFieldValues{{
+				ColumnsMask: seq.AggFunc(seq.AggFuncCount).RequiredValueColumns().Mask(),
+				Totals:      totals.Pack(),
+				NotExists:   seq.NewInt64Column(0).Pack(),
+				Sums:        seq.NewFloat64Column(0).Pack(),
+				Mins:        seq.NewFloat64Column(0).Pack(),
+				Maxs:        seq.NewFloat64Column(0).Pack(),
+				Quantiles:   (&seq.ArraysColumn[float64]{}).Pack(),
+				UniqueIds:   (&seq.ArraysColumn[uint32]{}).Pack(),
+			}},
 		}
 
 		agg, err := aggValuesToQPR(encoded)
@@ -174,18 +180,20 @@ func TestAggValuesToQPR(t *testing.T) {
 		totals.Append(2)
 		totals.Append(1)
 		encoded := &storeapi.SearchResponse_AggValues{
-			Func: storeapi.AggFunc_AGG_FUNC_COUNT,
 			Tokens: [][]byte{
 				firstTokens.Pack(),
 				secondTokens.Pack(),
 			},
-			Totals:    totals.Pack(),
-			NotExists: seq.NewEmptyInt64Column().Pack(),
-			Sums:      seq.NewFloat64Column(0).Pack(),
-			Mins:      seq.NewFloat64Column(0).Pack(),
-			Maxs:      seq.NewFloat64Column(0).Pack(),
-			Quantiles: (&seq.ArraysColumn[float64]{}).Pack(),
-			UniqueIds: (&seq.ArraysColumn[uint32]{}).Pack(),
+			Fields: []*storeapi.SearchResponse_AggFieldValues{{
+				ColumnsMask: seq.AggFunc(seq.AggFuncCount).RequiredValueColumns().Mask(),
+				Totals:      totals.Pack(),
+				NotExists:   seq.NewEmptyInt64Column().Pack(),
+				Sums:        seq.NewFloat64Column(0).Pack(),
+				Mins:        seq.NewFloat64Column(0).Pack(),
+				Maxs:        seq.NewFloat64Column(0).Pack(),
+				Quantiles:   (&seq.ArraysColumn[float64]{}).Pack(),
+				UniqueIds:   (&seq.ArraysColumn[uint32]{}).Pack(),
+			}},
 		}
 
 		agg, err := aggValuesToQPR(encoded)
@@ -198,8 +206,10 @@ func TestAggValuesToQPR(t *testing.T) {
 
 	t.Run("invalid token column is rejected", func(t *testing.T) {
 		encoded := &storeapi.SearchResponse_AggValues{
-			Func:   storeapi.AggFunc_AGG_FUNC_SUM,
 			Tokens: [][]byte{[]byte("ab")},
+			Fields: []*storeapi.SearchResponse_AggFieldValues{{
+				ColumnsMask: seq.AggFunc(seq.AggFuncSum).RequiredValueColumns().Mask(),
+			}},
 		}
 		_, err := aggValuesToQPR(encoded)
 		assert.ErrorContains(t, err, "not enough data")
@@ -212,18 +222,20 @@ func TestAggValuesToQPR(t *testing.T) {
 		}
 		mids := seq.NewInt64Column(1)
 		mids.Append(1)
-		values := seq.NewAggValuesFromSamples(seq.AggFuncSum, []seq.SamplesContainer{{}})
+		slotValues := seq.NewAggValuesFromSamples(seq.AggFuncSum, []seq.SamplesContainer{{}})
 		encoded := &storeapi.SearchResponse_AggValues{
-			Func:      storeapi.AggFunc_AGG_FUNC_SUM,
-			Tokens:    [][]byte{tokens.Pack()},
-			Mids:      mids.Pack(),
-			Totals:    values.Totals.Pack(),
-			NotExists: values.NotExists.Pack(),
-			Sums:      values.Sums.Pack(),
-			Mins:      values.Mins.Pack(),
-			Maxs:      values.Maxs.Pack(),
-			Quantiles: values.Quantiles.Pack(),
-			UniqueIds: values.UniqueIDs.Pack(),
+			Tokens: [][]byte{tokens.Pack()},
+			Mids:   mids.Pack(),
+			Fields: []*storeapi.SearchResponse_AggFieldValues{{
+				ColumnsMask: seq.AggFunc(seq.AggFuncSum).RequiredValueColumns().Mask(),
+				Totals:      slotValues.Totals.Pack(),
+				NotExists:   slotValues.NotExists.Pack(),
+				Sums:        slotValues.Sums.Pack(),
+				Mins:        slotValues.Mins.Pack(),
+				Maxs:        slotValues.Maxs.Pack(),
+				Quantiles:   slotValues.Quantiles.Pack(),
+				UniqueIds:   slotValues.UniqueIDs.Pack(),
+			}},
 		}
 
 		_, err := aggValuesToQPR(encoded)
@@ -257,27 +269,30 @@ func TestAggValuesToQPRAllColumns(t *testing.T) {
 				Values:    map[uint32]struct{}{7: {}},
 			}})
 			encoded := &storeapi.SearchResponse_AggValues{
-				Func:      storeapi.MustProtoAggFunc(fn),
-				Tokens:    [][]byte{tokens.Pack()},
-				Totals:    values.Totals.Pack(),
-				NotExists: values.NotExists.Pack(),
-				Sums:      values.Sums.Pack(),
-				Mins:      values.Mins.Pack(),
-				Maxs:      values.Maxs.Pack(),
-				Quantiles: values.Quantiles.Pack(),
-				UniqueIds: values.UniqueIDs.Pack(),
+				Tokens: [][]byte{tokens.Pack()},
+				Fields: []*storeapi.SearchResponse_AggFieldValues{{
+					ColumnsMask: fn.RequiredValueColumns().Mask(),
+					Totals:      values.Totals.Pack(),
+					NotExists:   values.NotExists.Pack(),
+					Sums:        values.Sums.Pack(),
+					Mins:        values.Mins.Pack(),
+					Maxs:        values.Maxs.Pack(),
+					Quantiles:   values.Quantiles.Pack(),
+					UniqueIds:   values.UniqueIDs.Pack(),
+				}},
 			}
 
 			agg, err := aggValuesToQPR(encoded)
 			require.NoError(t, err)
 			require.Equal(t, 1, agg.Count())
-			require.Equal(t, values.Totals.Len(), agg.Values.Totals.Len())
-			require.Equal(t, values.NotExists.Len(), agg.Values.NotExists.Len())
-			require.Equal(t, values.Sums.Len(), agg.Values.Sums.Len())
-			require.Equal(t, values.Mins.Len(), agg.Values.Mins.Len())
-			require.Equal(t, values.Maxs.Len(), agg.Values.Maxs.Len())
-			require.Equal(t, values.Quantiles.Len(), agg.Values.Quantiles.Len())
-			require.Equal(t, values.UniqueIDs.Len(), agg.Values.UniqueIDs.Len())
+			require.Equal(t, fn.RequiredValueColumns(), agg.Values[0].Columns)
+			require.Equal(t, values.Totals.Len(), agg.Values[0].Totals.Len())
+			require.Equal(t, values.NotExists.Len(), agg.Values[0].NotExists.Len())
+			require.Equal(t, values.Sums.Len(), agg.Values[0].Sums.Len())
+			require.Equal(t, values.Mins.Len(), agg.Values[0].Mins.Len())
+			require.Equal(t, values.Maxs.Len(), agg.Values[0].Maxs.Len())
+			require.Equal(t, values.Quantiles.Len(), agg.Values[0].Quantiles.Len())
+			require.Equal(t, values.UniqueIDs.Len(), agg.Values[0].UniqueIDs.Len())
 		})
 	}
 }
@@ -318,12 +333,12 @@ func TestResponseToQPRLegacyAggregation(t *testing.T) {
 		}},
 	}
 
-	qpr, err := responseToQPR(resp, 11, false, []seq.AggFunc{seq.AggFuncUniqueCount})
+	qpr, err := responseToQPR(resp, 11, false, []AggQuery{{Func: seq.AggFuncUniqueCount}})
 	require.NoError(t, err)
 	require.Len(t, qpr.Aggs, 1)
 
 	agg := qpr.Aggs[0]
-	require.Equal(t, seq.AggFunc(seq.AggFuncUniqueCount), agg.Values.Func)
+	require.Equal(t, seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns(), agg.Values[0].Columns)
 	require.Equal(t, int64(7), agg.NotExists)
 	require.Equal(t, []string{"value"}, agg.ValuesPool)
 
@@ -335,7 +350,7 @@ func TestResponseToQPRLegacyAggregation(t *testing.T) {
 	require.Equal(t, []string{"a", "b", "z"}, tokens)
 
 	mids := agg.MIDs.NewIter()
-	samples := agg.Values.NewSamplesIter()
+	samples := agg.Values[0].NewSamplesIter()
 	samples.Next()
 	mids.Next()
 	require.Equal(t, seq.MID(now.UnixNano()), seq.MID(mids.Value()))
@@ -361,7 +376,7 @@ func TestResponseToQPRLegacyWithoutAggFuncs(t *testing.T) {
 
 	qpr, err := responseToQPR(resp, 11, false, nil)
 	require.Nil(t, qpr)
-	require.ErrorContains(t, err, "no agg func for legacy aggregation 0")
+	require.ErrorContains(t, err, "legacy format")
 }
 
 func TestResponseToQPRLegacyRequestedNumericAggregation(t *testing.T) {
@@ -381,12 +396,12 @@ func TestResponseToQPRLegacyRequestedNumericAggregation(t *testing.T) {
 		AggQ: []AggQuery{{Func: seq.AggFuncMin}},
 	}
 
-	qpr, err := responseToQPR(resp, 11, false, sr.aggFuncs())
+	qpr, err := responseToQPR(resp, 11, false, sr.AggQ)
 	require.NoError(t, err)
 	require.Len(t, qpr.Aggs, 1)
 
 	agg := qpr.Aggs[0]
-	require.Equal(t, seq.AggFunc(seq.AggFuncMin), agg.Values.Func)
+	require.Equal(t, seq.AggFunc(seq.AggFuncMin).RequiredValueColumns(), agg.Values[0].Columns)
 
 	result := agg.Aggregate(seq.AggregateArgs{Func: seq.AggFuncMin})
 	require.Len(t, result.Buckets, 1)
@@ -407,7 +422,7 @@ func TestMixedLegacyColumnarUniqueCountMerge(t *testing.T) {
 			ValuesPool: []string{"pod-a", "pod-b"},
 		}},
 	}
-	legacyQPR, err := responseToQPR(legacyResp, 1, false, []seq.AggFunc{seq.AggFuncUniqueCount})
+	legacyQPR, err := responseToQPR(legacyResp, 1, false, []AggQuery{{Func: seq.AggFuncUniqueCount}})
 	require.NoError(t, err)
 
 	tokens := seq.NewStringColumn(1)
@@ -418,26 +433,21 @@ func TestMixedLegacyColumnarUniqueCountMerge(t *testing.T) {
 	notExists.Append(0)
 	uniqueIds := seq.NewArraysColumn[uint32](0)
 	uniqueIds.Append([]uint32{0, 1})
-	values := seq.NewAggValuesFromSamples(seq.AggFuncUniqueCount, []seq.SamplesContainer{{
-		Total: 2,
-	}})
 	columnarResp := &storeapi.SearchResponse{
 		Aggs: []*storeapi.SearchResponse_Agg{{
 			Values: &storeapi.SearchResponse_AggValues{
-				Func:      storeapi.AggFunc_AGG_FUNC_UNIQUE_COUNT,
-				Tokens:    [][]byte{tokens.Pack()},
-				Totals:    totals.Pack(),
-				NotExists: notExists.Pack(),
-				Sums:      values.Sums.Pack(),
-				Mins:      values.Mins.Pack(),
-				Maxs:      values.Maxs.Pack(),
-				Quantiles: values.Quantiles.Pack(),
-				UniqueIds: uniqueIds.Pack(),
+				Tokens: [][]byte{tokens.Pack()},
+				Fields: []*storeapi.SearchResponse_AggFieldValues{{
+					ColumnsMask: seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns().Mask(),
+					Totals:      totals.Pack(),
+					NotExists:   notExists.Pack(),
+					UniqueIds:   uniqueIds.Pack(),
+				}},
 			},
 			ValuesPool: []string{"pod-c", "pod-d"},
 		}},
 	}
-	columnarQPR, err := responseToQPR(columnarResp, 2, false, []seq.AggFunc{seq.AggFuncUniqueCount})
+	columnarQPR, err := responseToQPR(columnarResp, 2, false, []AggQuery{{Func: seq.AggFuncUniqueCount}})
 	require.NoError(t, err)
 
 	mergeAndAggregate := func(qprs []*seq.QPR) []seq.AggregationResult {
@@ -480,17 +490,43 @@ func TestResponseToQPRReturnsAggregationDecodeError(t *testing.T) {
 	require.ErrorContains(t, err, "decode token column 0")
 }
 
+func TestResponseToQPRRejectsLegacyMultiFieldAggregation(t *testing.T) {
+	now := time.Unix(1000000, 0)
+	resp := &storeapi.SearchResponse{
+		Aggs: []*storeapi.SearchResponse_Agg{{
+			Timeseries: []*storeapi.SearchResponse_Bin{{
+				Label: "svc",
+				Ts:    timestamppb.New(now),
+				Hist:  &storeapi.SearchResponse_Histogram{Total: 1},
+			}},
+		}},
+	}
+	reqAggs := []AggQuery{{
+		GroupBy: "service",
+		Fields: []AggField{
+			{Field: "v", Func: seq.AggFuncMax},
+			{Func: seq.AggFuncCount},
+		},
+	}}
+
+	qpr, err := responseToQPR(resp, 11, false, reqAggs)
+	require.Nil(t, qpr)
+	require.ErrorContains(t, err, "answered in the legacy format by a store that does not support multi-field aggregations")
+}
+
 func TestAggValuesToQPRZeroRows(t *testing.T) {
 	encoded := &storeapi.SearchResponse_AggValues{
-		Func:      storeapi.AggFunc_AGG_FUNC_QUANTILE,
-		Tokens:    [][]byte{seq.NewStringColumn(0).Pack()},
-		Totals:    seq.NewEmptyInt64Column().Pack(),
-		NotExists: seq.NewEmptyInt64Column().Pack(),
-		Sums:      seq.NewFloat64Column(0).Pack(),
-		Mins:      seq.NewFloat64Column(0).Pack(),
-		Maxs:      seq.NewFloat64Column(0).Pack(),
-		Quantiles: (&seq.ArraysColumn[float64]{}).Pack(),
-		UniqueIds: (&seq.ArraysColumn[uint32]{}).Pack(),
+		Tokens: [][]byte{seq.NewStringColumn(0).Pack()},
+		Fields: []*storeapi.SearchResponse_AggFieldValues{{
+			ColumnsMask: seq.AggFunc(seq.AggFuncQuantile).RequiredValueColumns().Mask(),
+			Totals:      seq.NewEmptyInt64Column().Pack(),
+			NotExists:   seq.NewEmptyInt64Column().Pack(),
+			Sums:        seq.NewFloat64Column(0).Pack(),
+			Mins:        seq.NewFloat64Column(0).Pack(),
+			Maxs:        seq.NewFloat64Column(0).Pack(),
+			Quantiles:   (&seq.ArraysColumn[float64]{}).Pack(),
+			UniqueIds:   (&seq.ArraysColumn[uint32]{}).Pack(),
+		}},
 	}
 
 	agg, err := aggValuesToQPR(encoded)
@@ -517,21 +553,21 @@ func stringColumnRows(t *testing.T, column seq.Column[[]byte]) []string {
 
 func requireAggTokens(t *testing.T, agg *seq.AggregatableSamples, want ...string) {
 	t.Helper()
-	assert.Equal(t, seq.AggFunc(1), agg.Values.Func)
+	assert.Equal(t, seq.AggFunc(seq.AggFuncSum).RequiredValueColumns(), agg.Values[0].Columns)
 	assert.Nil(t, agg.MIDs)
 	totals := []int64{}
-	totalsIt := agg.Values.Totals.NewIter()
+	totalsIt := agg.Values[0].Totals.NewIter()
 	for totalsIt.Next() {
 		totals = append(totals, totalsIt.Value())
 	}
 	assert.Equal(t, []int64{2, 1}, totals)
 	notExists := []int64{}
-	notExistsIt := agg.Values.NotExists.NewIter()
+	notExistsIt := agg.Values[0].NotExists.NewIter()
 	for notExistsIt.Next() {
 		notExists = append(notExists, notExistsIt.Value())
 	}
 	assert.Equal(t, []int64{7, 8}, notExists)
-	require.Equal(t, []float64{4, 1}, sumsFromColumn(agg.Values.Sums))
+	require.Equal(t, []float64{4, 1}, sumsFromColumn(agg.Values[0].Sums))
 
 	var got []string
 	it := agg.Tokens[0].NewIter()

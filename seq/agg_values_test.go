@@ -37,17 +37,17 @@ func TestNewAggValuesFromSamplesStoresRequiredColumns(t *testing.T) {
 
 func TestMergeMinUsesMinColumnOnly(t *testing.T) {
 	left := NewAggregatableSamples(AggFuncMin, 1, 1)
-	left.AppendSamples([]string{"a"}, 1, SamplesContainer{Total: 1, Min: 4})
+	left.AppendSamples([]string{"a"}, 1, []SamplesContainer{{Total: 1, Min: 4}})
 	right := NewAggregatableSamples(AggFuncMin, 1, 1)
-	right.AppendSamples([]string{"a"}, 1, SamplesContainer{Total: 2, Min: 2})
+	right.AppendSamples([]string{"a"}, 1, []SamplesContainer{{Total: 2, Min: 2}})
 
 	left.Merge([]AggregatableSamples{*right}, AggregateArgs{Func: AggFuncMin})
 
 	require.Equal(t, 1, left.Count())
-	samples := left.Values.NewSamplesIter()
+	samples := left.Values[0].NewSamplesIter()
 	samples.Next()
 	require.Equal(t, int64(3), samples.Samples().Total)
 	require.Equal(t, float64(2), samples.Samples().Min)
-	require.Zero(t, left.Values.Sums.Len())
-	require.Zero(t, left.Values.Maxs.Len())
+	require.Zero(t, left.Values[0].Sums.Len())
+	require.Zero(t, left.Values[0].Maxs.Len())
 }

@@ -67,6 +67,39 @@ grpcurl -plaintext -d '
 }' localhost:9004 seqproxyapi.v1.SeqProxyApi/GetAggregation
 ```
 
+### Multiple fields in one aggregation
+
+A single aggregation query can calculate several functions for the same groups:
+
+```sql
+SELECT service,
+       MIN(latency),
+       MAX(latency),
+       SUM(request_size),
+       COUNT(*)
+FROM db
+WHERE <filtering_query>
+GROUP BY service
+ORDER BY SUM(request_size) DESC
+LIMIT 10
+```
+
+Use the repeated `fields` field instead of the deprecated top-level `field`, `func`, and `quantiles` fields:
+
+- all entries share the aggregation's `group_by` and `interval`.
+- `group_by` is required.
+- the same source field may appear multiple times with different functions.
+- `AGG_FUNC_COUNT` is represented by an entry without `field`.
+- `AGG_FUNC_UNIQUE` is not supported in `fields`.
+- each `AGG_FUNC_QUANTILE` entry has its own `quantiles`.
+- response values are aligned with the request `fields` order.
+- for non-timeseries buckets, each returned value has its own `not_exists` counter for documents in the group without that source field.
+- the aggregation-level `not_exists` counter counts matching documents without the `group_by` field.
+
+For top-k results, `order_by` selects the zero-based `fields` index used for ranking. The default value is `0`.
+
+For a complete request and response example, see [public API](10-public-api.md#multiple-aggregation-fields).
+
 ### Limiting and ordering aggregation results
 
 Functional aggregations support top-k results with the `limit` and `order` fields:

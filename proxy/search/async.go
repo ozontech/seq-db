@@ -262,11 +262,7 @@ func (si *Ingestor) FetchAsyncSearchResult(
 			pr.DoneAt = t
 		}
 
-		aggFuncs := make([]seq.AggFunc, len(sr.Aggs))
-		for i, agg := range sr.Aggs {
-			aggFuncs[i] = agg.Func.MustAggFunc()
-		}
-		qpr, err := responseToQPR(sr.Response, si.sourceByClient[replica], false, aggFuncs)
+		qpr, err := responseToQPR(sr.Response, si.sourceByClient[replica], false, buildRequestAggs(sr.Aggs))
 		if err != nil {
 			return fmt.Errorf("decode response from source %d: %w", si.sourceByClient[replica], err)
 		}
@@ -565,12 +561,13 @@ func fixAggQueriesLimit(dst, src []*storeapi.AggQuery) error {
 		if src[i].Limit == 0 {
 			continue
 		}
-		if dst[i].Limit != 0 && (dst[i].Limit != src[i].Limit || dst[i].Order != src[i].Order) {
+		if dst[i].Limit != 0 && (dst[i].Limit != src[i].Limit || dst[i].Order != src[i].Order || dst[i].OrderBy != src[i].OrderBy) {
 			return fmt.Errorf("inconsistent async search limit for aggregation %d", i)
 		}
 		if dst[i].Limit == 0 {
 			dst[i].Limit = src[i].Limit
 			dst[i].Order = src[i].Order
+			dst[i].OrderBy = src[i].OrderBy
 		}
 	}
 	return nil
@@ -579,7 +576,7 @@ func fixAggQueriesLimit(dst, src []*storeapi.AggQuery) error {
 func buildRequestAggs(in []*storeapi.AggQuery) []AggQuery {
 	reqAggs := make([]AggQuery, 0, len(in))
 	for _, agg := range in {
-		reqAggs = append(reqAggs, AggQuery{
+		reqAgg := AggQuery{
 			Field:     agg.Field,
 			GroupBy:   agg.GroupBy,
 			Func:      agg.Func.MustAggFunc(),
@@ -587,7 +584,16 @@ func buildRequestAggs(in []*storeapi.AggQuery) []AggQuery {
 			Interval:  seq.MillisToMID(uint64(agg.Interval)),
 			Limit:     agg.Limit,
 			Order:     agg.Order.MustAggOrder(),
-		})
+			OrderBy:   agg.OrderBy,
+		}
+		for _, f := range agg.Fields {
+			reqAgg.Fields = append(reqAgg.Fields, AggField{
+				Field:     f.Field,
+				Func:      f.Func.MustAggFunc(),
+				Quantiles: f.Quantiles,
+			})
+		}
+		reqAggs = append(reqAggs, reqAgg)
 	}
 	return reqAggs
 }

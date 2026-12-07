@@ -160,6 +160,14 @@ message Aggregation {
     int64 not_exists = 4;                      // Number of documents without presence of that field.
     repeated double quantiles = 5;             // Value of quantiles for given request. Returned when quantiles aggregation func used.
     optional google.protobuf.Timestamp ts = 6; // Will be used to determine bin of time series.
+    repeated Value values = 7;                 // Per-field aggregation values, aligned with the request `fields` order.
+  }
+
+  // Result of a single field aggregation inside a multi-field bucket.
+  message Value {
+    double value = 1;              // Calculated aggregation value.
+    int64 not_exists = 2;          // Number of documents in the bucket without presence of that field.
+    repeated double quantiles = 3; // Value of quantiles for given request. Returned when quantiles aggregation func used.
   }
 
   repeated Bucket buckets = 1; // List of aggregations for given request.
@@ -206,14 +214,22 @@ enum Order {
 
 // Aggregation query. Generally uses `field` and `group_by`, for details, refer to AggFunc definition.
 message AggQuery {
+  string field = 1 [deprecated = true]; // Field over which aggregation function is used on. Deprecated in favor of `fields`.
+  reserved 2;                           //
+  string group_by = 3;                  // Field over which to create group for further aggregation.
+  AggFunc func = 4 [deprecated = true]; // Function to apply on aggregated field. Deprecated in favor of `fields`.
+  repeated double quantiles = 5 [deprecated = true]; // Field used only for `AGG_FUNC_QUANTILE`. Represents list of quantiles to calculate. Deprecated in favor of `fields`.
+  optional string interval = 6;         // Field used only for time series.
+  repeated AggField fields = 7;         // List of fields to aggregate. All fields share `group_by` and `interval`.
+  uint32 limit = 8;                     // Top-k limit for the aggregation. 0 means no limit.
+  Order order = 9;                      // Top-k order. Applied only when `limit` is set.
+  uint32 order_by = 10;                 // Index into `fields` the top-k is ranked by. Applied only when `limit` is set.
+}
+
+message AggField {
   string field = 1;              // Field over which aggregation function is used on.
-  reserved 2;                    //
-  string group_by = 3;           // Field over which to create group for further aggregation.
-  AggFunc func = 4;              // Function to apply on aggregated field.
-  repeated double quantiles = 5; // Field used only for `AGG_FUNC_QUANTILE`. Represents list of quantiles to calculate.
-  optional string interval = 6;  // Field used only for time series.
-  uint32 limit = 8;
-  Order order = 9;
+  AggFunc func = 2;              // Function to apply on aggregated field.
+  repeated double quantiles = 3; // Field used only for `AGG_FUNC_QUANTILE`. Represents list of quantiles to calculate.
 }
 
 // Histogram query

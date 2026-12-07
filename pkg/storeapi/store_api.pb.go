@@ -474,15 +474,20 @@ func (x *BinaryData) GetData() []byte {
 }
 
 type AggQuery struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	Field     string                 `protobuf:"bytes,1,opt,name=field,proto3" json:"field,omitempty"`
-	GroupBy   string                 `protobuf:"bytes,3,opt,name=group_by,json=groupBy,proto3" json:"group_by,omitempty"`
-	Func      AggFunc                `protobuf:"varint,4,opt,name=func,proto3,enum=api.AggFunc" json:"func,omitempty"`
-	Quantiles []float64              `protobuf:"fixed64,5,rep,packed,name=quantiles,proto3" json:"quantiles,omitempty"`
-	Interval  int64                  `protobuf:"varint,6,opt,name=interval,proto3" json:"interval,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Deprecated: Marked as deprecated in storeapi/store_api.proto.
+	Field   string `protobuf:"bytes,1,opt,name=field,proto3" json:"field,omitempty"`
+	GroupBy string `protobuf:"bytes,3,opt,name=group_by,json=groupBy,proto3" json:"group_by,omitempty"`
+	// Deprecated: Marked as deprecated in storeapi/store_api.proto.
+	Func AggFunc `protobuf:"varint,4,opt,name=func,proto3,enum=api.AggFunc" json:"func,omitempty"`
+	// Deprecated: Marked as deprecated in storeapi/store_api.proto.
+	Quantiles []float64   `protobuf:"fixed64,5,rep,packed,name=quantiles,proto3" json:"quantiles,omitempty"`
+	Interval  int64       `protobuf:"varint,6,opt,name=interval,proto3" json:"interval,omitempty"`
+	Fields    []*AggField `protobuf:"bytes,7,rep,name=fields,proto3" json:"fields,omitempty"`
 	// store never applies limit but need to persist these fields for async search
 	Limit         uint32 `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`
 	Order         Order  `protobuf:"varint,9,opt,name=order,proto3,enum=api.Order" json:"order,omitempty"`
+	OrderBy       uint32 `protobuf:"varint,10,opt,name=order_by,json=orderBy,proto3" json:"order_by,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -517,6 +522,7 @@ func (*AggQuery) Descriptor() ([]byte, []int) {
 	return file_storeapi_store_api_proto_rawDescGZIP(), []int{2}
 }
 
+// Deprecated: Marked as deprecated in storeapi/store_api.proto.
 func (x *AggQuery) GetField() string {
 	if x != nil {
 		return x.Field
@@ -531,6 +537,7 @@ func (x *AggQuery) GetGroupBy() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in storeapi/store_api.proto.
 func (x *AggQuery) GetFunc() AggFunc {
 	if x != nil {
 		return x.Func
@@ -538,6 +545,7 @@ func (x *AggQuery) GetFunc() AggFunc {
 	return AggFunc_AGG_FUNC_COUNT
 }
 
+// Deprecated: Marked as deprecated in storeapi/store_api.proto.
 func (x *AggQuery) GetQuantiles() []float64 {
 	if x != nil {
 		return x.Quantiles
@@ -552,6 +560,13 @@ func (x *AggQuery) GetInterval() int64 {
 	return 0
 }
 
+func (x *AggQuery) GetFields() []*AggField {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
 func (x *AggQuery) GetLimit() uint32 {
 	if x != nil {
 		return x.Limit
@@ -564,6 +579,73 @@ func (x *AggQuery) GetOrder() Order {
 		return x.Order
 	}
 	return Order_ORDER_DESC
+}
+
+func (x *AggQuery) GetOrderBy() uint32 {
+	if x != nil {
+		return x.OrderBy
+	}
+	return 0
+}
+
+type AggField struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Field         string                 `protobuf:"bytes,1,opt,name=field,proto3" json:"field,omitempty"`
+	Func          AggFunc                `protobuf:"varint,2,opt,name=func,proto3,enum=api.AggFunc" json:"func,omitempty"`
+	Quantiles     []float64              `protobuf:"fixed64,3,rep,packed,name=quantiles,proto3" json:"quantiles,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AggField) Reset() {
+	*x = AggField{}
+	mi := &file_storeapi_store_api_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AggField) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AggField) ProtoMessage() {}
+
+func (x *AggField) ProtoReflect() protoreflect.Message {
+	mi := &file_storeapi_store_api_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AggField.ProtoReflect.Descriptor instead.
+func (*AggField) Descriptor() ([]byte, []int) {
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *AggField) GetField() string {
+	if x != nil {
+		return x.Field
+	}
+	return ""
+}
+
+func (x *AggField) GetFunc() AggFunc {
+	if x != nil {
+		return x.Func
+	}
+	return AggFunc_AGG_FUNC_COUNT
+}
+
+func (x *AggField) GetQuantiles() []float64 {
+	if x != nil {
+		return x.Quantiles
+	}
+	return nil
 }
 
 type SearchRequest struct {
@@ -590,7 +672,7 @@ type SearchRequest struct {
 
 func (x *SearchRequest) Reset() {
 	*x = SearchRequest{}
-	mi := &file_storeapi_store_api_proto_msgTypes[3]
+	mi := &file_storeapi_store_api_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -602,7 +684,7 @@ func (x *SearchRequest) String() string {
 func (*SearchRequest) ProtoMessage() {}
 
 func (x *SearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[3]
+	mi := &file_storeapi_store_api_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -615,7 +697,7 @@ func (x *SearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchRequest.ProtoReflect.Descriptor instead.
 func (*SearchRequest) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{3}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SearchRequest) GetQuery() string {
@@ -735,7 +817,7 @@ type SearchResponse struct {
 
 func (x *SearchResponse) Reset() {
 	*x = SearchResponse{}
-	mi := &file_storeapi_store_api_proto_msgTypes[4]
+	mi := &file_storeapi_store_api_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -747,7 +829,7 @@ func (x *SearchResponse) String() string {
 func (*SearchResponse) ProtoMessage() {}
 
 func (x *SearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[4]
+	mi := &file_storeapi_store_api_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -760,7 +842,7 @@ func (x *SearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchResponse.ProtoReflect.Descriptor instead.
 func (*SearchResponse) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{4}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{5}
 }
 
 // Deprecated: Marked as deprecated in storeapi/store_api.proto.
@@ -831,7 +913,7 @@ type ExplainEntry struct {
 
 func (x *ExplainEntry) Reset() {
 	*x = ExplainEntry{}
-	mi := &file_storeapi_store_api_proto_msgTypes[5]
+	mi := &file_storeapi_store_api_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -843,7 +925,7 @@ func (x *ExplainEntry) String() string {
 func (*ExplainEntry) ProtoMessage() {}
 
 func (x *ExplainEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[5]
+	mi := &file_storeapi_store_api_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -856,7 +938,7 @@ func (x *ExplainEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExplainEntry.ProtoReflect.Descriptor instead.
 func (*ExplainEntry) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{5}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ExplainEntry) GetMessage() string {
@@ -897,7 +979,7 @@ type StartAsyncSearchRequest struct {
 
 func (x *StartAsyncSearchRequest) Reset() {
 	*x = StartAsyncSearchRequest{}
-	mi := &file_storeapi_store_api_proto_msgTypes[6]
+	mi := &file_storeapi_store_api_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -909,7 +991,7 @@ func (x *StartAsyncSearchRequest) String() string {
 func (*StartAsyncSearchRequest) ProtoMessage() {}
 
 func (x *StartAsyncSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[6]
+	mi := &file_storeapi_store_api_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -922,7 +1004,7 @@ func (x *StartAsyncSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartAsyncSearchRequest.ProtoReflect.Descriptor instead.
 func (*StartAsyncSearchRequest) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{6}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *StartAsyncSearchRequest) GetSearchId() string {
@@ -996,7 +1078,7 @@ type StartAsyncSearchResponse struct {
 
 func (x *StartAsyncSearchResponse) Reset() {
 	*x = StartAsyncSearchResponse{}
-	mi := &file_storeapi_store_api_proto_msgTypes[7]
+	mi := &file_storeapi_store_api_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1008,7 +1090,7 @@ func (x *StartAsyncSearchResponse) String() string {
 func (*StartAsyncSearchResponse) ProtoMessage() {}
 
 func (x *StartAsyncSearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[7]
+	mi := &file_storeapi_store_api_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1021,7 +1103,7 @@ func (x *StartAsyncSearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartAsyncSearchResponse.ProtoReflect.Descriptor instead.
 func (*StartAsyncSearchResponse) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{7}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{8}
 }
 
 type FetchAsyncSearchResultRequest struct {
@@ -1036,7 +1118,7 @@ type FetchAsyncSearchResultRequest struct {
 
 func (x *FetchAsyncSearchResultRequest) Reset() {
 	*x = FetchAsyncSearchResultRequest{}
-	mi := &file_storeapi_store_api_proto_msgTypes[8]
+	mi := &file_storeapi_store_api_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1048,7 +1130,7 @@ func (x *FetchAsyncSearchResultRequest) String() string {
 func (*FetchAsyncSearchResultRequest) ProtoMessage() {}
 
 func (x *FetchAsyncSearchResultRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[8]
+	mi := &file_storeapi_store_api_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1061,7 +1143,7 @@ func (x *FetchAsyncSearchResultRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchAsyncSearchResultRequest.ProtoReflect.Descriptor instead.
 func (*FetchAsyncSearchResultRequest) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{8}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *FetchAsyncSearchResultRequest) GetSearchId() string {
@@ -1121,7 +1203,7 @@ type FetchAsyncSearchResultResponse struct {
 
 func (x *FetchAsyncSearchResultResponse) Reset() {
 	*x = FetchAsyncSearchResultResponse{}
-	mi := &file_storeapi_store_api_proto_msgTypes[9]
+	mi := &file_storeapi_store_api_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1133,7 +1215,7 @@ func (x *FetchAsyncSearchResultResponse) String() string {
 func (*FetchAsyncSearchResultResponse) ProtoMessage() {}
 
 func (x *FetchAsyncSearchResultResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[9]
+	mi := &file_storeapi_store_api_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1146,7 +1228,7 @@ func (x *FetchAsyncSearchResultResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchAsyncSearchResultResponse.ProtoReflect.Descriptor instead.
 func (*FetchAsyncSearchResultResponse) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{9}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *FetchAsyncSearchResultResponse) GetStatus() AsyncSearchStatus {
@@ -1293,7 +1375,7 @@ type CancelAsyncSearchRequest struct {
 
 func (x *CancelAsyncSearchRequest) Reset() {
 	*x = CancelAsyncSearchRequest{}
-	mi := &file_storeapi_store_api_proto_msgTypes[10]
+	mi := &file_storeapi_store_api_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1305,7 +1387,7 @@ func (x *CancelAsyncSearchRequest) String() string {
 func (*CancelAsyncSearchRequest) ProtoMessage() {}
 
 func (x *CancelAsyncSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[10]
+	mi := &file_storeapi_store_api_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1318,7 +1400,7 @@ func (x *CancelAsyncSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelAsyncSearchRequest.ProtoReflect.Descriptor instead.
 func (*CancelAsyncSearchRequest) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{10}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CancelAsyncSearchRequest) GetSearchId() string {
@@ -1336,7 +1418,7 @@ type CancelAsyncSearchResponse struct {
 
 func (x *CancelAsyncSearchResponse) Reset() {
 	*x = CancelAsyncSearchResponse{}
-	mi := &file_storeapi_store_api_proto_msgTypes[11]
+	mi := &file_storeapi_store_api_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1348,7 +1430,7 @@ func (x *CancelAsyncSearchResponse) String() string {
 func (*CancelAsyncSearchResponse) ProtoMessage() {}
 
 func (x *CancelAsyncSearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[11]
+	mi := &file_storeapi_store_api_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1361,7 +1443,7 @@ func (x *CancelAsyncSearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelAsyncSearchResponse.ProtoReflect.Descriptor instead.
 func (*CancelAsyncSearchResponse) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{11}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{12}
 }
 
 type DeleteAsyncSearchRequest struct {
@@ -1373,7 +1455,7 @@ type DeleteAsyncSearchRequest struct {
 
 func (x *DeleteAsyncSearchRequest) Reset() {
 	*x = DeleteAsyncSearchRequest{}
-	mi := &file_storeapi_store_api_proto_msgTypes[12]
+	mi := &file_storeapi_store_api_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1385,7 +1467,7 @@ func (x *DeleteAsyncSearchRequest) String() string {
 func (*DeleteAsyncSearchRequest) ProtoMessage() {}
 
 func (x *DeleteAsyncSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[12]
+	mi := &file_storeapi_store_api_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1398,7 +1480,7 @@ func (x *DeleteAsyncSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAsyncSearchRequest.ProtoReflect.Descriptor instead.
 func (*DeleteAsyncSearchRequest) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{12}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DeleteAsyncSearchRequest) GetSearchId() string {
@@ -1416,7 +1498,7 @@ type DeleteAsyncSearchResponse struct {
 
 func (x *DeleteAsyncSearchResponse) Reset() {
 	*x = DeleteAsyncSearchResponse{}
-	mi := &file_storeapi_store_api_proto_msgTypes[13]
+	mi := &file_storeapi_store_api_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1428,7 +1510,7 @@ func (x *DeleteAsyncSearchResponse) String() string {
 func (*DeleteAsyncSearchResponse) ProtoMessage() {}
 
 func (x *DeleteAsyncSearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[13]
+	mi := &file_storeapi_store_api_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1441,7 +1523,7 @@ func (x *DeleteAsyncSearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAsyncSearchResponse.ProtoReflect.Descriptor instead.
 func (*DeleteAsyncSearchResponse) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{13}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{14}
 }
 
 type GetAsyncSearchesListRequest struct {
@@ -1454,7 +1536,7 @@ type GetAsyncSearchesListRequest struct {
 
 func (x *GetAsyncSearchesListRequest) Reset() {
 	*x = GetAsyncSearchesListRequest{}
-	mi := &file_storeapi_store_api_proto_msgTypes[14]
+	mi := &file_storeapi_store_api_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1466,7 +1548,7 @@ func (x *GetAsyncSearchesListRequest) String() string {
 func (*GetAsyncSearchesListRequest) ProtoMessage() {}
 
 func (x *GetAsyncSearchesListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[14]
+	mi := &file_storeapi_store_api_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1479,7 +1561,7 @@ func (x *GetAsyncSearchesListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAsyncSearchesListRequest.ProtoReflect.Descriptor instead.
 func (*GetAsyncSearchesListRequest) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{14}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetAsyncSearchesListRequest) GetStatus() AsyncSearchStatus {
@@ -1505,7 +1587,7 @@ type GetAsyncSearchesListResponse struct {
 
 func (x *GetAsyncSearchesListResponse) Reset() {
 	*x = GetAsyncSearchesListResponse{}
-	mi := &file_storeapi_store_api_proto_msgTypes[15]
+	mi := &file_storeapi_store_api_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1517,7 +1599,7 @@ func (x *GetAsyncSearchesListResponse) String() string {
 func (*GetAsyncSearchesListResponse) ProtoMessage() {}
 
 func (x *GetAsyncSearchesListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[15]
+	mi := &file_storeapi_store_api_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1530,7 +1612,7 @@ func (x *GetAsyncSearchesListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAsyncSearchesListResponse.ProtoReflect.Descriptor instead.
 func (*GetAsyncSearchesListResponse) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{15}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GetAsyncSearchesListResponse) GetSearches() []*AsyncSearchesListItem {
@@ -1570,7 +1652,7 @@ type AsyncSearchesListItem struct {
 
 func (x *AsyncSearchesListItem) Reset() {
 	*x = AsyncSearchesListItem{}
-	mi := &file_storeapi_store_api_proto_msgTypes[16]
+	mi := &file_storeapi_store_api_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1582,7 +1664,7 @@ func (x *AsyncSearchesListItem) String() string {
 func (*AsyncSearchesListItem) ProtoMessage() {}
 
 func (x *AsyncSearchesListItem) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[16]
+	mi := &file_storeapi_store_api_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1595,7 +1677,7 @@ func (x *AsyncSearchesListItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AsyncSearchesListItem.ProtoReflect.Descriptor instead.
 func (*AsyncSearchesListItem) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{16}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *AsyncSearchesListItem) GetSearchId() string {
@@ -1750,7 +1832,7 @@ type IdWithHint struct {
 
 func (x *IdWithHint) Reset() {
 	*x = IdWithHint{}
-	mi := &file_storeapi_store_api_proto_msgTypes[17]
+	mi := &file_storeapi_store_api_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1762,7 +1844,7 @@ func (x *IdWithHint) String() string {
 func (*IdWithHint) ProtoMessage() {}
 
 func (x *IdWithHint) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[17]
+	mi := &file_storeapi_store_api_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1775,7 +1857,7 @@ func (x *IdWithHint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdWithHint.ProtoReflect.Descriptor instead.
 func (*IdWithHint) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{17}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *IdWithHint) GetId() string {
@@ -1807,7 +1889,7 @@ type FetchRequest struct {
 
 func (x *FetchRequest) Reset() {
 	*x = FetchRequest{}
-	mi := &file_storeapi_store_api_proto_msgTypes[18]
+	mi := &file_storeapi_store_api_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1819,7 +1901,7 @@ func (x *FetchRequest) String() string {
 func (*FetchRequest) ProtoMessage() {}
 
 func (x *FetchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[18]
+	mi := &file_storeapi_store_api_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1832,7 +1914,7 @@ func (x *FetchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchRequest.ProtoReflect.Descriptor instead.
 func (*FetchRequest) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{18}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *FetchRequest) GetIds() []string {
@@ -1878,7 +1960,7 @@ type StatusRequest struct {
 
 func (x *StatusRequest) Reset() {
 	*x = StatusRequest{}
-	mi := &file_storeapi_store_api_proto_msgTypes[19]
+	mi := &file_storeapi_store_api_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1890,7 +1972,7 @@ func (x *StatusRequest) String() string {
 func (*StatusRequest) ProtoMessage() {}
 
 func (x *StatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[19]
+	mi := &file_storeapi_store_api_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1903,7 +1985,7 @@ func (x *StatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusRequest.ProtoReflect.Descriptor instead.
 func (*StatusRequest) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{19}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{20}
 }
 
 type StatusResponse struct {
@@ -1915,7 +1997,7 @@ type StatusResponse struct {
 
 func (x *StatusResponse) Reset() {
 	*x = StatusResponse{}
-	mi := &file_storeapi_store_api_proto_msgTypes[20]
+	mi := &file_storeapi_store_api_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1927,7 +2009,7 @@ func (x *StatusResponse) String() string {
 func (*StatusResponse) ProtoMessage() {}
 
 func (x *StatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[20]
+	mi := &file_storeapi_store_api_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1940,7 +2022,7 @@ func (x *StatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusResponse.ProtoReflect.Descriptor instead.
 func (*StatusResponse) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{20}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *StatusResponse) GetOldestTime() *timestamppb.Timestamp {
@@ -1963,7 +2045,7 @@ type StreamSearchRequest struct {
 
 func (x *StreamSearchRequest) Reset() {
 	*x = StreamSearchRequest{}
-	mi := &file_storeapi_store_api_proto_msgTypes[21]
+	mi := &file_storeapi_store_api_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1975,7 +2057,7 @@ func (x *StreamSearchRequest) String() string {
 func (*StreamSearchRequest) ProtoMessage() {}
 
 func (x *StreamSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[21]
+	mi := &file_storeapi_store_api_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1988,7 +2070,7 @@ func (x *StreamSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamSearchRequest.ProtoReflect.Descriptor instead.
 func (*StreamSearchRequest) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{21}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *StreamSearchRequest) GetRequestType() isStreamSearchRequest_RequestType {
@@ -2046,7 +2128,7 @@ type StreamSearchQuery struct {
 
 func (x *StreamSearchQuery) Reset() {
 	*x = StreamSearchQuery{}
-	mi := &file_storeapi_store_api_proto_msgTypes[22]
+	mi := &file_storeapi_store_api_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2058,7 +2140,7 @@ func (x *StreamSearchQuery) String() string {
 func (*StreamSearchQuery) ProtoMessage() {}
 
 func (x *StreamSearchQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[22]
+	mi := &file_storeapi_store_api_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2071,7 +2153,7 @@ func (x *StreamSearchQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamSearchQuery.ProtoReflect.Descriptor instead.
 func (*StreamSearchQuery) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{22}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *StreamSearchQuery) GetQuery() string {
@@ -2125,7 +2207,7 @@ type StreamControl struct {
 
 func (x *StreamControl) Reset() {
 	*x = StreamControl{}
-	mi := &file_storeapi_store_api_proto_msgTypes[23]
+	mi := &file_storeapi_store_api_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2137,7 +2219,7 @@ func (x *StreamControl) String() string {
 func (*StreamControl) ProtoMessage() {}
 
 func (x *StreamControl) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[23]
+	mi := &file_storeapi_store_api_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2150,7 +2232,7 @@ func (x *StreamControl) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamControl.ProtoReflect.Descriptor instead.
 func (*StreamControl) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{23}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *StreamControl) GetAction() ControlAction {
@@ -2174,7 +2256,7 @@ type StreamSearchResponse struct {
 
 func (x *StreamSearchResponse) Reset() {
 	*x = StreamSearchResponse{}
-	mi := &file_storeapi_store_api_proto_msgTypes[24]
+	mi := &file_storeapi_store_api_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2186,7 +2268,7 @@ func (x *StreamSearchResponse) String() string {
 func (*StreamSearchResponse) ProtoMessage() {}
 
 func (x *StreamSearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[24]
+	mi := &file_storeapi_store_api_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2199,7 +2281,7 @@ func (x *StreamSearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamSearchResponse.ProtoReflect.Descriptor instead.
 func (*StreamSearchResponse) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{24}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *StreamSearchResponse) GetResponseType() isStreamSearchResponse_ResponseType {
@@ -2267,7 +2349,7 @@ type ResponseHeader struct {
 
 func (x *ResponseHeader) Reset() {
 	*x = ResponseHeader{}
-	mi := &file_storeapi_store_api_proto_msgTypes[25]
+	mi := &file_storeapi_store_api_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2279,7 +2361,7 @@ func (x *ResponseHeader) String() string {
 func (*ResponseHeader) ProtoMessage() {}
 
 func (x *ResponseHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[25]
+	mi := &file_storeapi_store_api_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2292,7 +2374,7 @@ func (x *ResponseHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResponseHeader.ProtoReflect.Descriptor instead.
 func (*ResponseHeader) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{25}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ResponseHeader) GetTyping() []*Typing {
@@ -2312,7 +2394,7 @@ type Typing struct {
 
 func (x *Typing) Reset() {
 	*x = Typing{}
-	mi := &file_storeapi_store_api_proto_msgTypes[26]
+	mi := &file_storeapi_store_api_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2324,7 +2406,7 @@ func (x *Typing) String() string {
 func (*Typing) ProtoMessage() {}
 
 func (x *Typing) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[26]
+	mi := &file_storeapi_store_api_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2337,7 +2419,7 @@ func (x *Typing) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Typing.ProtoReflect.Descriptor instead.
 func (*Typing) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{26}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *Typing) GetTitle() string {
@@ -2363,7 +2445,7 @@ type ResponseData struct {
 
 func (x *ResponseData) Reset() {
 	*x = ResponseData{}
-	mi := &file_storeapi_store_api_proto_msgTypes[27]
+	mi := &file_storeapi_store_api_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2375,7 +2457,7 @@ func (x *ResponseData) String() string {
 func (*ResponseData) ProtoMessage() {}
 
 func (x *ResponseData) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[27]
+	mi := &file_storeapi_store_api_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2388,7 +2470,7 @@ func (x *ResponseData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResponseData.ProtoReflect.Descriptor instead.
 func (*ResponseData) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{27}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ResponseData) GetBatch() *RecordsBatch {
@@ -2407,7 +2489,7 @@ type RecordsBatch struct {
 
 func (x *RecordsBatch) Reset() {
 	*x = RecordsBatch{}
-	mi := &file_storeapi_store_api_proto_msgTypes[28]
+	mi := &file_storeapi_store_api_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2419,7 +2501,7 @@ func (x *RecordsBatch) String() string {
 func (*RecordsBatch) ProtoMessage() {}
 
 func (x *RecordsBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[28]
+	mi := &file_storeapi_store_api_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2432,7 +2514,7 @@ func (x *RecordsBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordsBatch.ProtoReflect.Descriptor instead.
 func (*RecordsBatch) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{28}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *RecordsBatch) GetRecords() []*Record {
@@ -2451,7 +2533,7 @@ type Record struct {
 
 func (x *Record) Reset() {
 	*x = Record{}
-	mi := &file_storeapi_store_api_proto_msgTypes[29]
+	mi := &file_storeapi_store_api_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2463,7 +2545,7 @@ func (x *Record) String() string {
 func (*Record) ProtoMessage() {}
 
 func (x *Record) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[29]
+	mi := &file_storeapi_store_api_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2476,7 +2558,7 @@ func (x *Record) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Record.ProtoReflect.Descriptor instead.
 func (*Record) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{29}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Record) GetRawData() [][]byte {
@@ -2499,7 +2581,7 @@ type ResponseSummary struct {
 
 func (x *ResponseSummary) Reset() {
 	*x = ResponseSummary{}
-	mi := &file_storeapi_store_api_proto_msgTypes[30]
+	mi := &file_storeapi_store_api_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2511,7 +2593,7 @@ func (x *ResponseSummary) String() string {
 func (*ResponseSummary) ProtoMessage() {}
 
 func (x *ResponseSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[30]
+	mi := &file_storeapi_store_api_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2524,7 +2606,7 @@ func (x *ResponseSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResponseSummary.ProtoReflect.Descriptor instead.
 func (*ResponseSummary) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{30}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ResponseSummary) GetTotal() uint64 {
@@ -2565,7 +2647,7 @@ type Error struct {
 
 func (x *Error) Reset() {
 	*x = Error{}
-	mi := &file_storeapi_store_api_proto_msgTypes[31]
+	mi := &file_storeapi_store_api_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2577,7 +2659,7 @@ func (x *Error) String() string {
 func (*Error) ProtoMessage() {}
 
 func (x *Error) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[31]
+	mi := &file_storeapi_store_api_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2590,7 +2672,7 @@ func (x *Error) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Error.ProtoReflect.Descriptor instead.
 func (*Error) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{31}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *Error) GetCode() SearchErrorCode {
@@ -2617,7 +2699,7 @@ type SearchResponse_Id struct {
 
 func (x *SearchResponse_Id) Reset() {
 	*x = SearchResponse_Id{}
-	mi := &file_storeapi_store_api_proto_msgTypes[32]
+	mi := &file_storeapi_store_api_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2629,7 +2711,7 @@ func (x *SearchResponse_Id) String() string {
 func (*SearchResponse_Id) ProtoMessage() {}
 
 func (x *SearchResponse_Id) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[32]
+	mi := &file_storeapi_store_api_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2642,7 +2724,7 @@ func (x *SearchResponse_Id) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchResponse_Id.ProtoReflect.Descriptor instead.
 func (*SearchResponse_Id) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{4, 0}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{5, 0}
 }
 
 func (x *SearchResponse_Id) GetMid() uint64 {
@@ -2669,7 +2751,7 @@ type SearchResponse_IdWithHint struct {
 
 func (x *SearchResponse_IdWithHint) Reset() {
 	*x = SearchResponse_IdWithHint{}
-	mi := &file_storeapi_store_api_proto_msgTypes[33]
+	mi := &file_storeapi_store_api_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2681,7 +2763,7 @@ func (x *SearchResponse_IdWithHint) String() string {
 func (*SearchResponse_IdWithHint) ProtoMessage() {}
 
 func (x *SearchResponse_IdWithHint) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[33]
+	mi := &file_storeapi_store_api_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2694,7 +2776,7 @@ func (x *SearchResponse_IdWithHint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchResponse_IdWithHint.ProtoReflect.Descriptor instead.
 func (*SearchResponse_IdWithHint) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{4, 1}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{5, 1}
 }
 
 func (x *SearchResponse_IdWithHint) GetId() *SearchResponse_Id {
@@ -2726,7 +2808,7 @@ type SearchResponse_Histogram struct {
 
 func (x *SearchResponse_Histogram) Reset() {
 	*x = SearchResponse_Histogram{}
-	mi := &file_storeapi_store_api_proto_msgTypes[34]
+	mi := &file_storeapi_store_api_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2738,7 +2820,7 @@ func (x *SearchResponse_Histogram) String() string {
 func (*SearchResponse_Histogram) ProtoMessage() {}
 
 func (x *SearchResponse_Histogram) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[34]
+	mi := &file_storeapi_store_api_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2751,7 +2833,7 @@ func (x *SearchResponse_Histogram) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchResponse_Histogram.ProtoReflect.Descriptor instead.
 func (*SearchResponse_Histogram) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{4, 2}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{5, 2}
 }
 
 func (x *SearchResponse_Histogram) GetMin() float64 {
@@ -2814,7 +2896,7 @@ type SearchResponse_Bin struct {
 
 func (x *SearchResponse_Bin) Reset() {
 	*x = SearchResponse_Bin{}
-	mi := &file_storeapi_store_api_proto_msgTypes[35]
+	mi := &file_storeapi_store_api_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2826,7 +2908,7 @@ func (x *SearchResponse_Bin) String() string {
 func (*SearchResponse_Bin) ProtoMessage() {}
 
 func (x *SearchResponse_Bin) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[35]
+	mi := &file_storeapi_store_api_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2839,7 +2921,7 @@ func (x *SearchResponse_Bin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchResponse_Bin.ProtoReflect.Descriptor instead.
 func (*SearchResponse_Bin) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{4, 3}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{5, 3}
 }
 
 func (x *SearchResponse_Bin) GetLabel() string {
@@ -2863,25 +2945,118 @@ func (x *SearchResponse_Bin) GetHist() *SearchResponse_Histogram {
 	return nil
 }
 
-type SearchResponse_AggValues struct {
+type SearchResponse_AggFieldValues struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Func          AggFunc                `protobuf:"varint,1,opt,name=func,proto3,enum=api.AggFunc" json:"func,omitempty"`
-	Tokens        [][]byte               `protobuf:"bytes,2,rep,name=tokens,proto3" json:"tokens,omitempty"`
-	Mids          []byte                 `protobuf:"bytes,3,opt,name=mids,proto3" json:"mids,omitempty"`
-	NotExists     []byte                 `protobuf:"bytes,4,opt,name=not_exists,json=notExists,proto3" json:"not_exists,omitempty"`
-	Sums          []byte                 `protobuf:"bytes,5,opt,name=sums,proto3" json:"sums,omitempty"`
-	Mins          []byte                 `protobuf:"bytes,6,opt,name=mins,proto3" json:"mins,omitempty"`
-	Maxs          []byte                 `protobuf:"bytes,7,opt,name=maxs,proto3" json:"maxs,omitempty"`
-	Quantiles     []byte                 `protobuf:"bytes,8,opt,name=quantiles,proto3" json:"quantiles,omitempty"`
-	UniqueIds     []byte                 `protobuf:"bytes,9,opt,name=unique_ids,json=uniqueIds,proto3" json:"unique_ids,omitempty"`
-	Totals        []byte                 `protobuf:"bytes,10,opt,name=totals,proto3" json:"totals,omitempty"`
+	ColumnsMask   uint32                 `protobuf:"varint,1,opt,name=columns_mask,json=columnsMask,proto3" json:"columns_mask,omitempty"`
+	NotExists     []byte                 `protobuf:"bytes,2,opt,name=not_exists,json=notExists,proto3" json:"not_exists,omitempty"`
+	Sums          []byte                 `protobuf:"bytes,3,opt,name=sums,proto3" json:"sums,omitempty"`
+	Mins          []byte                 `protobuf:"bytes,4,opt,name=mins,proto3" json:"mins,omitempty"`
+	Maxs          []byte                 `protobuf:"bytes,5,opt,name=maxs,proto3" json:"maxs,omitempty"`
+	Quantiles     []byte                 `protobuf:"bytes,6,opt,name=quantiles,proto3" json:"quantiles,omitempty"`
+	UniqueIds     []byte                 `protobuf:"bytes,7,opt,name=unique_ids,json=uniqueIds,proto3" json:"unique_ids,omitempty"`
+	Totals        []byte                 `protobuf:"bytes,8,opt,name=totals,proto3" json:"totals,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SearchResponse_AggFieldValues) Reset() {
+	*x = SearchResponse_AggFieldValues{}
+	mi := &file_storeapi_store_api_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchResponse_AggFieldValues) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchResponse_AggFieldValues) ProtoMessage() {}
+
+func (x *SearchResponse_AggFieldValues) ProtoReflect() protoreflect.Message {
+	mi := &file_storeapi_store_api_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SearchResponse_AggFieldValues.ProtoReflect.Descriptor instead.
+func (*SearchResponse_AggFieldValues) Descriptor() ([]byte, []int) {
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{5, 4}
+}
+
+func (x *SearchResponse_AggFieldValues) GetColumnsMask() uint32 {
+	if x != nil {
+		return x.ColumnsMask
+	}
+	return 0
+}
+
+func (x *SearchResponse_AggFieldValues) GetNotExists() []byte {
+	if x != nil {
+		return x.NotExists
+	}
+	return nil
+}
+
+func (x *SearchResponse_AggFieldValues) GetSums() []byte {
+	if x != nil {
+		return x.Sums
+	}
+	return nil
+}
+
+func (x *SearchResponse_AggFieldValues) GetMins() []byte {
+	if x != nil {
+		return x.Mins
+	}
+	return nil
+}
+
+func (x *SearchResponse_AggFieldValues) GetMaxs() []byte {
+	if x != nil {
+		return x.Maxs
+	}
+	return nil
+}
+
+func (x *SearchResponse_AggFieldValues) GetQuantiles() []byte {
+	if x != nil {
+		return x.Quantiles
+	}
+	return nil
+}
+
+func (x *SearchResponse_AggFieldValues) GetUniqueIds() []byte {
+	if x != nil {
+		return x.UniqueIds
+	}
+	return nil
+}
+
+func (x *SearchResponse_AggFieldValues) GetTotals() []byte {
+	if x != nil {
+		return x.Totals
+	}
+	return nil
+}
+
+type SearchResponse_AggValues struct {
+	state         protoimpl.MessageState           `protogen:"open.v1"`
+	Tokens        [][]byte                         `protobuf:"bytes,1,rep,name=tokens,proto3" json:"tokens,omitempty"`
+	Mids          []byte                           `protobuf:"bytes,2,opt,name=mids,proto3" json:"mids,omitempty"`
+	Fields        []*SearchResponse_AggFieldValues `protobuf:"bytes,3,rep,name=fields,proto3" json:"fields,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SearchResponse_AggValues) Reset() {
 	*x = SearchResponse_AggValues{}
-	mi := &file_storeapi_store_api_proto_msgTypes[36]
+	mi := &file_storeapi_store_api_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2893,7 +3068,7 @@ func (x *SearchResponse_AggValues) String() string {
 func (*SearchResponse_AggValues) ProtoMessage() {}
 
 func (x *SearchResponse_AggValues) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[36]
+	mi := &file_storeapi_store_api_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2906,14 +3081,7 @@ func (x *SearchResponse_AggValues) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchResponse_AggValues.ProtoReflect.Descriptor instead.
 func (*SearchResponse_AggValues) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{4, 4}
-}
-
-func (x *SearchResponse_AggValues) GetFunc() AggFunc {
-	if x != nil {
-		return x.Func
-	}
-	return AggFunc_AGG_FUNC_COUNT
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{5, 5}
 }
 
 func (x *SearchResponse_AggValues) GetTokens() [][]byte {
@@ -2930,51 +3098,9 @@ func (x *SearchResponse_AggValues) GetMids() []byte {
 	return nil
 }
 
-func (x *SearchResponse_AggValues) GetNotExists() []byte {
+func (x *SearchResponse_AggValues) GetFields() []*SearchResponse_AggFieldValues {
 	if x != nil {
-		return x.NotExists
-	}
-	return nil
-}
-
-func (x *SearchResponse_AggValues) GetSums() []byte {
-	if x != nil {
-		return x.Sums
-	}
-	return nil
-}
-
-func (x *SearchResponse_AggValues) GetMins() []byte {
-	if x != nil {
-		return x.Mins
-	}
-	return nil
-}
-
-func (x *SearchResponse_AggValues) GetMaxs() []byte {
-	if x != nil {
-		return x.Maxs
-	}
-	return nil
-}
-
-func (x *SearchResponse_AggValues) GetQuantiles() []byte {
-	if x != nil {
-		return x.Quantiles
-	}
-	return nil
-}
-
-func (x *SearchResponse_AggValues) GetUniqueIds() []byte {
-	if x != nil {
-		return x.UniqueIds
-	}
-	return nil
-}
-
-func (x *SearchResponse_AggValues) GetTotals() []byte {
-	if x != nil {
-		return x.Totals
+		return x.Fields
 	}
 	return nil
 }
@@ -3000,7 +3126,7 @@ type SearchResponse_Agg struct {
 
 func (x *SearchResponse_Agg) Reset() {
 	*x = SearchResponse_Agg{}
-	mi := &file_storeapi_store_api_proto_msgTypes[37]
+	mi := &file_storeapi_store_api_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3012,7 +3138,7 @@ func (x *SearchResponse_Agg) String() string {
 func (*SearchResponse_Agg) ProtoMessage() {}
 
 func (x *SearchResponse_Agg) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[37]
+	mi := &file_storeapi_store_api_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3025,7 +3151,7 @@ func (x *SearchResponse_Agg) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchResponse_Agg.ProtoReflect.Descriptor instead.
 func (*SearchResponse_Agg) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{4, 5}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{5, 6}
 }
 
 // Deprecated: Marked as deprecated in storeapi/store_api.proto.
@@ -3082,7 +3208,7 @@ type FetchRequest_FieldsFilter struct {
 
 func (x *FetchRequest_FieldsFilter) Reset() {
 	*x = FetchRequest_FieldsFilter{}
-	mi := &file_storeapi_store_api_proto_msgTypes[41]
+	mi := &file_storeapi_store_api_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3094,7 +3220,7 @@ func (x *FetchRequest_FieldsFilter) String() string {
 func (*FetchRequest_FieldsFilter) ProtoMessage() {}
 
 func (x *FetchRequest_FieldsFilter) ProtoReflect() protoreflect.Message {
-	mi := &file_storeapi_store_api_proto_msgTypes[41]
+	mi := &file_storeapi_store_api_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3107,7 +3233,7 @@ func (x *FetchRequest_FieldsFilter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchRequest_FieldsFilter.ProtoReflect.Descriptor instead.
 func (*FetchRequest_FieldsFilter) Descriptor() ([]byte, []int) {
-	return file_storeapi_store_api_proto_rawDescGZIP(), []int{18, 0}
+	return file_storeapi_store_api_proto_rawDescGZIP(), []int{19, 0}
 }
 
 func (x *FetchRequest_FieldsFilter) GetFields() []string {
@@ -3135,16 +3261,23 @@ const file_storeapi_store_api_proto_rawDesc = "" +
 	"\x05metas\x18\x03 \x01(\fR\x05metas\" \n" +
 	"\n" +
 	"BinaryData\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data\"\xd5\x01\n" +
-	"\bAggQuery\x12\x14\n" +
-	"\x05field\x18\x01 \x01(\tR\x05field\x12\x19\n" +
-	"\bgroup_by\x18\x03 \x01(\tR\agroupBy\x12 \n" +
-	"\x04func\x18\x04 \x01(\x0e2\f.api.AggFuncR\x04func\x12\x1c\n" +
-	"\tquantiles\x18\x05 \x03(\x01R\tquantiles\x12\x1a\n" +
-	"\binterval\x18\x06 \x01(\x03R\binterval\x12\x14\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\"\xa3\x02\n" +
+	"\bAggQuery\x12\x18\n" +
+	"\x05field\x18\x01 \x01(\tB\x02\x18\x01R\x05field\x12\x19\n" +
+	"\bgroup_by\x18\x03 \x01(\tR\agroupBy\x12$\n" +
+	"\x04func\x18\x04 \x01(\x0e2\f.api.AggFuncB\x02\x18\x01R\x04func\x12 \n" +
+	"\tquantiles\x18\x05 \x03(\x01B\x02\x18\x01R\tquantiles\x12\x1a\n" +
+	"\binterval\x18\x06 \x01(\x03R\binterval\x12%\n" +
+	"\x06fields\x18\a \x03(\v2\r.api.AggFieldR\x06fields\x12\x14\n" +
 	"\x05limit\x18\b \x01(\rR\x05limit\x12 \n" +
 	"\x05order\x18\t \x01(\x0e2\n" +
-	".api.OrderR\x05orderJ\x04\b\x02\x10\x03\"\xa5\x03\n" +
+	".api.OrderR\x05order\x12\x19\n" +
+	"\border_by\x18\n" +
+	" \x01(\rR\aorderByJ\x04\b\x02\x10\x03\"`\n" +
+	"\bAggField\x12\x14\n" +
+	"\x05field\x18\x01 \x01(\tR\x05field\x12 \n" +
+	"\x04func\x18\x02 \x01(\x0e2\f.api.AggFuncR\x04func\x12\x1c\n" +
+	"\tquantiles\x18\x03 \x03(\x01R\tquantiles\"\xa5\x03\n" +
 	"\rSearchRequest\x12\x14\n" +
 	"\x05query\x18\x01 \x01(\tR\x05query\x12\x12\n" +
 	"\x04from\x18\x02 \x01(\x03R\x04from\x12\x0e\n" +
@@ -3164,7 +3297,7 @@ const file_storeapi_store_api_proto_rawDesc = "" +
 	"\toffset_id\x18\x0e \x01(\tR\boffsetId\x12\x1e\n" +
 	"\n" +
 	"downsample\x18\x0f \x01(\rR\n" +
-	"downsample\"\xb9\f\n" +
+	"downsample\"\x88\r\n" +
 	"\x0eSearchResponse\x12\x16\n" +
 	"\x04data\x18\x01 \x01(\fB\x02\x18\x01R\x04data\x12=\n" +
 	"\n" +
@@ -3194,21 +3327,22 @@ const file_storeapi_store_api_proto_rawDesc = "" +
 	"\x03Bin\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12*\n" +
 	"\x02ts\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x02ts\x121\n" +
-	"\x04hist\x18\x03 \x01(\v2\x1d.api.SearchResponse.HistogramR\x04hist\x1a\x89\x02\n" +
-	"\tAggValues\x12 \n" +
-	"\x04func\x18\x01 \x01(\x0e2\f.api.AggFuncR\x04func\x12\x16\n" +
-	"\x06tokens\x18\x02 \x03(\fR\x06tokens\x12\x12\n" +
-	"\x04mids\x18\x03 \x01(\fR\x04mids\x12\x1d\n" +
+	"\x04hist\x18\x03 \x01(\v2\x1d.api.SearchResponse.HistogramR\x04hist\x1a\xe3\x01\n" +
+	"\x0eAggFieldValues\x12!\n" +
+	"\fcolumns_mask\x18\x01 \x01(\rR\vcolumnsMask\x12\x1d\n" +
 	"\n" +
-	"not_exists\x18\x04 \x01(\fR\tnotExists\x12\x12\n" +
-	"\x04sums\x18\x05 \x01(\fR\x04sums\x12\x12\n" +
-	"\x04mins\x18\x06 \x01(\fR\x04mins\x12\x12\n" +
-	"\x04maxs\x18\a \x01(\fR\x04maxs\x12\x1c\n" +
-	"\tquantiles\x18\b \x01(\fR\tquantiles\x12\x1d\n" +
+	"not_exists\x18\x02 \x01(\fR\tnotExists\x12\x12\n" +
+	"\x04sums\x18\x03 \x01(\fR\x04sums\x12\x12\n" +
+	"\x04mins\x18\x04 \x01(\fR\x04mins\x12\x12\n" +
+	"\x04maxs\x18\x05 \x01(\fR\x04maxs\x12\x1c\n" +
+	"\tquantiles\x18\x06 \x01(\fR\tquantiles\x12\x1d\n" +
 	"\n" +
-	"unique_ids\x18\t \x01(\fR\tuniqueIds\x12\x16\n" +
-	"\x06totals\x18\n" +
-	" \x01(\fR\x06totals\x1a\xe5\x03\n" +
+	"unique_ids\x18\a \x01(\fR\tuniqueIds\x12\x16\n" +
+	"\x06totals\x18\b \x01(\fR\x06totals\x1as\n" +
+	"\tAggValues\x12\x16\n" +
+	"\x06tokens\x18\x01 \x03(\fR\x06tokens\x12\x12\n" +
+	"\x04mids\x18\x02 \x01(\fR\x04mids\x12:\n" +
+	"\x06fields\x18\x03 \x03(\v2\".api.SearchResponse.AggFieldValuesR\x06fields\x1a\xe5\x03\n" +
 	"\x03Agg\x126\n" +
 	"\x03agg\x18\x01 \x03(\v2 .api.SearchResponse.Agg.AggEntryB\x02\x18\x01R\x03agg\x12N\n" +
 	"\ragg_histogram\x18\x02 \x03(\v2).api.SearchResponse.Agg.AggHistogramEntryR\faggHistogram\x12\x1d\n" +
@@ -3454,7 +3588,7 @@ func file_storeapi_store_api_proto_rawDescGZIP() []byte {
 }
 
 var file_storeapi_store_api_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_storeapi_store_api_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
+var file_storeapi_store_api_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_storeapi_store_api_proto_goTypes = []any{
 	(AggFunc)(0),                           // 0: api.AggFunc
 	(Order)(0),                             // 1: api.Order
@@ -3465,137 +3599,141 @@ var file_storeapi_store_api_proto_goTypes = []any{
 	(*BulkRequest)(nil),                    // 6: api.BulkRequest
 	(*BinaryData)(nil),                     // 7: api.BinaryData
 	(*AggQuery)(nil),                       // 8: api.AggQuery
-	(*SearchRequest)(nil),                  // 9: api.SearchRequest
-	(*SearchResponse)(nil),                 // 10: api.SearchResponse
-	(*ExplainEntry)(nil),                   // 11: api.ExplainEntry
-	(*StartAsyncSearchRequest)(nil),        // 12: api.StartAsyncSearchRequest
-	(*StartAsyncSearchResponse)(nil),       // 13: api.StartAsyncSearchResponse
-	(*FetchAsyncSearchResultRequest)(nil),  // 14: api.FetchAsyncSearchResultRequest
-	(*FetchAsyncSearchResultResponse)(nil), // 15: api.FetchAsyncSearchResultResponse
-	(*CancelAsyncSearchRequest)(nil),       // 16: api.CancelAsyncSearchRequest
-	(*CancelAsyncSearchResponse)(nil),      // 17: api.CancelAsyncSearchResponse
-	(*DeleteAsyncSearchRequest)(nil),       // 18: api.DeleteAsyncSearchRequest
-	(*DeleteAsyncSearchResponse)(nil),      // 19: api.DeleteAsyncSearchResponse
-	(*GetAsyncSearchesListRequest)(nil),    // 20: api.GetAsyncSearchesListRequest
-	(*GetAsyncSearchesListResponse)(nil),   // 21: api.GetAsyncSearchesListResponse
-	(*AsyncSearchesListItem)(nil),          // 22: api.AsyncSearchesListItem
-	(*IdWithHint)(nil),                     // 23: api.IdWithHint
-	(*FetchRequest)(nil),                   // 24: api.FetchRequest
-	(*StatusRequest)(nil),                  // 25: api.StatusRequest
-	(*StatusResponse)(nil),                 // 26: api.StatusResponse
-	(*StreamSearchRequest)(nil),            // 27: api.StreamSearchRequest
-	(*StreamSearchQuery)(nil),              // 28: api.StreamSearchQuery
-	(*StreamControl)(nil),                  // 29: api.StreamControl
-	(*StreamSearchResponse)(nil),           // 30: api.StreamSearchResponse
-	(*ResponseHeader)(nil),                 // 31: api.ResponseHeader
-	(*Typing)(nil),                         // 32: api.Typing
-	(*ResponseData)(nil),                   // 33: api.ResponseData
-	(*RecordsBatch)(nil),                   // 34: api.RecordsBatch
-	(*Record)(nil),                         // 35: api.Record
-	(*ResponseSummary)(nil),                // 36: api.ResponseSummary
-	(*Error)(nil),                          // 37: api.Error
-	(*SearchResponse_Id)(nil),              // 38: api.SearchResponse.Id
-	(*SearchResponse_IdWithHint)(nil),      // 39: api.SearchResponse.IdWithHint
-	(*SearchResponse_Histogram)(nil),       // 40: api.SearchResponse.Histogram
-	(*SearchResponse_Bin)(nil),             // 41: api.SearchResponse.Bin
-	(*SearchResponse_AggValues)(nil),       // 42: api.SearchResponse.AggValues
-	(*SearchResponse_Agg)(nil),             // 43: api.SearchResponse.Agg
-	nil,                                    // 44: api.SearchResponse.HistogramEntry
-	nil,                                    // 45: api.SearchResponse.Agg.AggEntry
-	nil,                                    // 46: api.SearchResponse.Agg.AggHistogramEntry
-	(*FetchRequest_FieldsFilter)(nil),      // 47: api.FetchRequest.FieldsFilter
-	(*durationpb.Duration)(nil),            // 48: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil),          // 49: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                  // 50: google.protobuf.Empty
+	(*AggField)(nil),                       // 9: api.AggField
+	(*SearchRequest)(nil),                  // 10: api.SearchRequest
+	(*SearchResponse)(nil),                 // 11: api.SearchResponse
+	(*ExplainEntry)(nil),                   // 12: api.ExplainEntry
+	(*StartAsyncSearchRequest)(nil),        // 13: api.StartAsyncSearchRequest
+	(*StartAsyncSearchResponse)(nil),       // 14: api.StartAsyncSearchResponse
+	(*FetchAsyncSearchResultRequest)(nil),  // 15: api.FetchAsyncSearchResultRequest
+	(*FetchAsyncSearchResultResponse)(nil), // 16: api.FetchAsyncSearchResultResponse
+	(*CancelAsyncSearchRequest)(nil),       // 17: api.CancelAsyncSearchRequest
+	(*CancelAsyncSearchResponse)(nil),      // 18: api.CancelAsyncSearchResponse
+	(*DeleteAsyncSearchRequest)(nil),       // 19: api.DeleteAsyncSearchRequest
+	(*DeleteAsyncSearchResponse)(nil),      // 20: api.DeleteAsyncSearchResponse
+	(*GetAsyncSearchesListRequest)(nil),    // 21: api.GetAsyncSearchesListRequest
+	(*GetAsyncSearchesListResponse)(nil),   // 22: api.GetAsyncSearchesListResponse
+	(*AsyncSearchesListItem)(nil),          // 23: api.AsyncSearchesListItem
+	(*IdWithHint)(nil),                     // 24: api.IdWithHint
+	(*FetchRequest)(nil),                   // 25: api.FetchRequest
+	(*StatusRequest)(nil),                  // 26: api.StatusRequest
+	(*StatusResponse)(nil),                 // 27: api.StatusResponse
+	(*StreamSearchRequest)(nil),            // 28: api.StreamSearchRequest
+	(*StreamSearchQuery)(nil),              // 29: api.StreamSearchQuery
+	(*StreamControl)(nil),                  // 30: api.StreamControl
+	(*StreamSearchResponse)(nil),           // 31: api.StreamSearchResponse
+	(*ResponseHeader)(nil),                 // 32: api.ResponseHeader
+	(*Typing)(nil),                         // 33: api.Typing
+	(*ResponseData)(nil),                   // 34: api.ResponseData
+	(*RecordsBatch)(nil),                   // 35: api.RecordsBatch
+	(*Record)(nil),                         // 36: api.Record
+	(*ResponseSummary)(nil),                // 37: api.ResponseSummary
+	(*Error)(nil),                          // 38: api.Error
+	(*SearchResponse_Id)(nil),              // 39: api.SearchResponse.Id
+	(*SearchResponse_IdWithHint)(nil),      // 40: api.SearchResponse.IdWithHint
+	(*SearchResponse_Histogram)(nil),       // 41: api.SearchResponse.Histogram
+	(*SearchResponse_Bin)(nil),             // 42: api.SearchResponse.Bin
+	(*SearchResponse_AggFieldValues)(nil),  // 43: api.SearchResponse.AggFieldValues
+	(*SearchResponse_AggValues)(nil),       // 44: api.SearchResponse.AggValues
+	(*SearchResponse_Agg)(nil),             // 45: api.SearchResponse.Agg
+	nil,                                    // 46: api.SearchResponse.HistogramEntry
+	nil,                                    // 47: api.SearchResponse.Agg.AggEntry
+	nil,                                    // 48: api.SearchResponse.Agg.AggHistogramEntry
+	(*FetchRequest_FieldsFilter)(nil),      // 49: api.FetchRequest.FieldsFilter
+	(*durationpb.Duration)(nil),            // 50: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil),          // 51: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                  // 52: google.protobuf.Empty
 }
 var file_storeapi_store_api_proto_depIdxs = []int32{
 	0,  // 0: api.AggQuery.func:type_name -> api.AggFunc
-	1,  // 1: api.AggQuery.order:type_name -> api.Order
-	8,  // 2: api.SearchRequest.aggs:type_name -> api.AggQuery
-	1,  // 3: api.SearchRequest.order:type_name -> api.Order
-	39, // 4: api.SearchResponse.id_sources:type_name -> api.SearchResponse.IdWithHint
-	44, // 5: api.SearchResponse.histogram:type_name -> api.SearchResponse.HistogramEntry
-	43, // 6: api.SearchResponse.aggs:type_name -> api.SearchResponse.Agg
-	2,  // 7: api.SearchResponse.code:type_name -> api.SearchErrorCode
-	11, // 8: api.SearchResponse.explain:type_name -> api.ExplainEntry
-	48, // 9: api.ExplainEntry.duration:type_name -> google.protobuf.Duration
-	11, // 10: api.ExplainEntry.children:type_name -> api.ExplainEntry
-	48, // 11: api.StartAsyncSearchRequest.retention:type_name -> google.protobuf.Duration
-	8,  // 12: api.StartAsyncSearchRequest.aggs:type_name -> api.AggQuery
-	1,  // 13: api.FetchAsyncSearchResultRequest.order:type_name -> api.Order
-	3,  // 14: api.FetchAsyncSearchResultResponse.status:type_name -> api.AsyncSearchStatus
-	10, // 15: api.FetchAsyncSearchResultResponse.response:type_name -> api.SearchResponse
-	49, // 16: api.FetchAsyncSearchResultResponse.started_at:type_name -> google.protobuf.Timestamp
-	49, // 17: api.FetchAsyncSearchResultResponse.expires_at:type_name -> google.protobuf.Timestamp
-	49, // 18: api.FetchAsyncSearchResultResponse.canceled_at:type_name -> google.protobuf.Timestamp
-	8,  // 19: api.FetchAsyncSearchResultResponse.aggs:type_name -> api.AggQuery
-	49, // 20: api.FetchAsyncSearchResultResponse.from:type_name -> google.protobuf.Timestamp
-	49, // 21: api.FetchAsyncSearchResultResponse.to:type_name -> google.protobuf.Timestamp
-	48, // 22: api.FetchAsyncSearchResultResponse.retention:type_name -> google.protobuf.Duration
-	49, // 23: api.FetchAsyncSearchResultResponse.done_at:type_name -> google.protobuf.Timestamp
-	3,  // 24: api.GetAsyncSearchesListRequest.status:type_name -> api.AsyncSearchStatus
-	22, // 25: api.GetAsyncSearchesListResponse.searches:type_name -> api.AsyncSearchesListItem
-	3,  // 26: api.AsyncSearchesListItem.status:type_name -> api.AsyncSearchStatus
-	49, // 27: api.AsyncSearchesListItem.started_at:type_name -> google.protobuf.Timestamp
-	49, // 28: api.AsyncSearchesListItem.expires_at:type_name -> google.protobuf.Timestamp
-	49, // 29: api.AsyncSearchesListItem.canceled_at:type_name -> google.protobuf.Timestamp
-	8,  // 30: api.AsyncSearchesListItem.aggs:type_name -> api.AggQuery
-	49, // 31: api.AsyncSearchesListItem.from:type_name -> google.protobuf.Timestamp
-	49, // 32: api.AsyncSearchesListItem.to:type_name -> google.protobuf.Timestamp
-	48, // 33: api.AsyncSearchesListItem.retention:type_name -> google.protobuf.Duration
-	49, // 34: api.AsyncSearchesListItem.done_at:type_name -> google.protobuf.Timestamp
-	23, // 35: api.FetchRequest.ids_with_hints:type_name -> api.IdWithHint
-	47, // 36: api.FetchRequest.fields_filter:type_name -> api.FetchRequest.FieldsFilter
-	49, // 37: api.StatusResponse.oldest_time:type_name -> google.protobuf.Timestamp
-	28, // 38: api.StreamSearchRequest.query:type_name -> api.StreamSearchQuery
-	29, // 39: api.StreamSearchRequest.control:type_name -> api.StreamControl
-	49, // 40: api.StreamSearchQuery.from:type_name -> google.protobuf.Timestamp
-	49, // 41: api.StreamSearchQuery.to:type_name -> google.protobuf.Timestamp
-	4,  // 42: api.StreamControl.action:type_name -> api.ControlAction
-	31, // 43: api.StreamSearchResponse.header:type_name -> api.ResponseHeader
-	33, // 44: api.StreamSearchResponse.data:type_name -> api.ResponseData
-	36, // 45: api.StreamSearchResponse.summary:type_name -> api.ResponseSummary
-	32, // 46: api.ResponseHeader.typing:type_name -> api.Typing
-	5,  // 47: api.Typing.type:type_name -> api.DataType
-	34, // 48: api.ResponseData.batch:type_name -> api.RecordsBatch
-	35, // 49: api.RecordsBatch.records:type_name -> api.Record
-	37, // 50: api.ResponseSummary.error:type_name -> api.Error
-	11, // 51: api.ResponseSummary.explain:type_name -> api.ExplainEntry
-	2,  // 52: api.Error.code:type_name -> api.SearchErrorCode
-	38, // 53: api.SearchResponse.IdWithHint.id:type_name -> api.SearchResponse.Id
-	49, // 54: api.SearchResponse.Bin.ts:type_name -> google.protobuf.Timestamp
-	40, // 55: api.SearchResponse.Bin.hist:type_name -> api.SearchResponse.Histogram
-	0,  // 56: api.SearchResponse.AggValues.func:type_name -> api.AggFunc
-	45, // 57: api.SearchResponse.Agg.agg:type_name -> api.SearchResponse.Agg.AggEntry
-	46, // 58: api.SearchResponse.Agg.agg_histogram:type_name -> api.SearchResponse.Agg.AggHistogramEntry
-	41, // 59: api.SearchResponse.Agg.timeseries:type_name -> api.SearchResponse.Bin
-	42, // 60: api.SearchResponse.Agg.values:type_name -> api.SearchResponse.AggValues
-	40, // 61: api.SearchResponse.Agg.AggHistogramEntry.value:type_name -> api.SearchResponse.Histogram
-	6,  // 62: api.StoreApi.Bulk:input_type -> api.BulkRequest
-	9,  // 63: api.StoreApi.Search:input_type -> api.SearchRequest
-	12, // 64: api.StoreApi.StartAsyncSearch:input_type -> api.StartAsyncSearchRequest
-	14, // 65: api.StoreApi.FetchAsyncSearchResult:input_type -> api.FetchAsyncSearchResultRequest
-	16, // 66: api.StoreApi.CancelAsyncSearch:input_type -> api.CancelAsyncSearchRequest
-	18, // 67: api.StoreApi.DeleteAsyncSearch:input_type -> api.DeleteAsyncSearchRequest
-	20, // 68: api.StoreApi.GetAsyncSearchesList:input_type -> api.GetAsyncSearchesListRequest
-	24, // 69: api.StoreApi.Fetch:input_type -> api.FetchRequest
-	25, // 70: api.StoreApi.Status:input_type -> api.StatusRequest
-	27, // 71: api.StoreApi.StreamSearch:input_type -> api.StreamSearchRequest
-	50, // 72: api.StoreApi.Bulk:output_type -> google.protobuf.Empty
-	10, // 73: api.StoreApi.Search:output_type -> api.SearchResponse
-	13, // 74: api.StoreApi.StartAsyncSearch:output_type -> api.StartAsyncSearchResponse
-	15, // 75: api.StoreApi.FetchAsyncSearchResult:output_type -> api.FetchAsyncSearchResultResponse
-	17, // 76: api.StoreApi.CancelAsyncSearch:output_type -> api.CancelAsyncSearchResponse
-	19, // 77: api.StoreApi.DeleteAsyncSearch:output_type -> api.DeleteAsyncSearchResponse
-	21, // 78: api.StoreApi.GetAsyncSearchesList:output_type -> api.GetAsyncSearchesListResponse
-	7,  // 79: api.StoreApi.Fetch:output_type -> api.BinaryData
-	26, // 80: api.StoreApi.Status:output_type -> api.StatusResponse
-	30, // 81: api.StoreApi.StreamSearch:output_type -> api.StreamSearchResponse
-	72, // [72:82] is the sub-list for method output_type
-	62, // [62:72] is the sub-list for method input_type
-	62, // [62:62] is the sub-list for extension type_name
-	62, // [62:62] is the sub-list for extension extendee
-	0,  // [0:62] is the sub-list for field type_name
+	9,  // 1: api.AggQuery.fields:type_name -> api.AggField
+	1,  // 2: api.AggQuery.order:type_name -> api.Order
+	0,  // 3: api.AggField.func:type_name -> api.AggFunc
+	8,  // 4: api.SearchRequest.aggs:type_name -> api.AggQuery
+	1,  // 5: api.SearchRequest.order:type_name -> api.Order
+	40, // 6: api.SearchResponse.id_sources:type_name -> api.SearchResponse.IdWithHint
+	46, // 7: api.SearchResponse.histogram:type_name -> api.SearchResponse.HistogramEntry
+	45, // 8: api.SearchResponse.aggs:type_name -> api.SearchResponse.Agg
+	2,  // 9: api.SearchResponse.code:type_name -> api.SearchErrorCode
+	12, // 10: api.SearchResponse.explain:type_name -> api.ExplainEntry
+	50, // 11: api.ExplainEntry.duration:type_name -> google.protobuf.Duration
+	12, // 12: api.ExplainEntry.children:type_name -> api.ExplainEntry
+	50, // 13: api.StartAsyncSearchRequest.retention:type_name -> google.protobuf.Duration
+	8,  // 14: api.StartAsyncSearchRequest.aggs:type_name -> api.AggQuery
+	1,  // 15: api.FetchAsyncSearchResultRequest.order:type_name -> api.Order
+	3,  // 16: api.FetchAsyncSearchResultResponse.status:type_name -> api.AsyncSearchStatus
+	11, // 17: api.FetchAsyncSearchResultResponse.response:type_name -> api.SearchResponse
+	51, // 18: api.FetchAsyncSearchResultResponse.started_at:type_name -> google.protobuf.Timestamp
+	51, // 19: api.FetchAsyncSearchResultResponse.expires_at:type_name -> google.protobuf.Timestamp
+	51, // 20: api.FetchAsyncSearchResultResponse.canceled_at:type_name -> google.protobuf.Timestamp
+	8,  // 21: api.FetchAsyncSearchResultResponse.aggs:type_name -> api.AggQuery
+	51, // 22: api.FetchAsyncSearchResultResponse.from:type_name -> google.protobuf.Timestamp
+	51, // 23: api.FetchAsyncSearchResultResponse.to:type_name -> google.protobuf.Timestamp
+	50, // 24: api.FetchAsyncSearchResultResponse.retention:type_name -> google.protobuf.Duration
+	51, // 25: api.FetchAsyncSearchResultResponse.done_at:type_name -> google.protobuf.Timestamp
+	3,  // 26: api.GetAsyncSearchesListRequest.status:type_name -> api.AsyncSearchStatus
+	23, // 27: api.GetAsyncSearchesListResponse.searches:type_name -> api.AsyncSearchesListItem
+	3,  // 28: api.AsyncSearchesListItem.status:type_name -> api.AsyncSearchStatus
+	51, // 29: api.AsyncSearchesListItem.started_at:type_name -> google.protobuf.Timestamp
+	51, // 30: api.AsyncSearchesListItem.expires_at:type_name -> google.protobuf.Timestamp
+	51, // 31: api.AsyncSearchesListItem.canceled_at:type_name -> google.protobuf.Timestamp
+	8,  // 32: api.AsyncSearchesListItem.aggs:type_name -> api.AggQuery
+	51, // 33: api.AsyncSearchesListItem.from:type_name -> google.protobuf.Timestamp
+	51, // 34: api.AsyncSearchesListItem.to:type_name -> google.protobuf.Timestamp
+	50, // 35: api.AsyncSearchesListItem.retention:type_name -> google.protobuf.Duration
+	51, // 36: api.AsyncSearchesListItem.done_at:type_name -> google.protobuf.Timestamp
+	24, // 37: api.FetchRequest.ids_with_hints:type_name -> api.IdWithHint
+	49, // 38: api.FetchRequest.fields_filter:type_name -> api.FetchRequest.FieldsFilter
+	51, // 39: api.StatusResponse.oldest_time:type_name -> google.protobuf.Timestamp
+	29, // 40: api.StreamSearchRequest.query:type_name -> api.StreamSearchQuery
+	30, // 41: api.StreamSearchRequest.control:type_name -> api.StreamControl
+	51, // 42: api.StreamSearchQuery.from:type_name -> google.protobuf.Timestamp
+	51, // 43: api.StreamSearchQuery.to:type_name -> google.protobuf.Timestamp
+	4,  // 44: api.StreamControl.action:type_name -> api.ControlAction
+	32, // 45: api.StreamSearchResponse.header:type_name -> api.ResponseHeader
+	34, // 46: api.StreamSearchResponse.data:type_name -> api.ResponseData
+	37, // 47: api.StreamSearchResponse.summary:type_name -> api.ResponseSummary
+	33, // 48: api.ResponseHeader.typing:type_name -> api.Typing
+	5,  // 49: api.Typing.type:type_name -> api.DataType
+	35, // 50: api.ResponseData.batch:type_name -> api.RecordsBatch
+	36, // 51: api.RecordsBatch.records:type_name -> api.Record
+	38, // 52: api.ResponseSummary.error:type_name -> api.Error
+	12, // 53: api.ResponseSummary.explain:type_name -> api.ExplainEntry
+	2,  // 54: api.Error.code:type_name -> api.SearchErrorCode
+	39, // 55: api.SearchResponse.IdWithHint.id:type_name -> api.SearchResponse.Id
+	51, // 56: api.SearchResponse.Bin.ts:type_name -> google.protobuf.Timestamp
+	41, // 57: api.SearchResponse.Bin.hist:type_name -> api.SearchResponse.Histogram
+	43, // 58: api.SearchResponse.AggValues.fields:type_name -> api.SearchResponse.AggFieldValues
+	47, // 59: api.SearchResponse.Agg.agg:type_name -> api.SearchResponse.Agg.AggEntry
+	48, // 60: api.SearchResponse.Agg.agg_histogram:type_name -> api.SearchResponse.Agg.AggHistogramEntry
+	42, // 61: api.SearchResponse.Agg.timeseries:type_name -> api.SearchResponse.Bin
+	44, // 62: api.SearchResponse.Agg.values:type_name -> api.SearchResponse.AggValues
+	41, // 63: api.SearchResponse.Agg.AggHistogramEntry.value:type_name -> api.SearchResponse.Histogram
+	6,  // 64: api.StoreApi.Bulk:input_type -> api.BulkRequest
+	10, // 65: api.StoreApi.Search:input_type -> api.SearchRequest
+	13, // 66: api.StoreApi.StartAsyncSearch:input_type -> api.StartAsyncSearchRequest
+	15, // 67: api.StoreApi.FetchAsyncSearchResult:input_type -> api.FetchAsyncSearchResultRequest
+	17, // 68: api.StoreApi.CancelAsyncSearch:input_type -> api.CancelAsyncSearchRequest
+	19, // 69: api.StoreApi.DeleteAsyncSearch:input_type -> api.DeleteAsyncSearchRequest
+	21, // 70: api.StoreApi.GetAsyncSearchesList:input_type -> api.GetAsyncSearchesListRequest
+	25, // 71: api.StoreApi.Fetch:input_type -> api.FetchRequest
+	26, // 72: api.StoreApi.Status:input_type -> api.StatusRequest
+	28, // 73: api.StoreApi.StreamSearch:input_type -> api.StreamSearchRequest
+	52, // 74: api.StoreApi.Bulk:output_type -> google.protobuf.Empty
+	11, // 75: api.StoreApi.Search:output_type -> api.SearchResponse
+	14, // 76: api.StoreApi.StartAsyncSearch:output_type -> api.StartAsyncSearchResponse
+	16, // 77: api.StoreApi.FetchAsyncSearchResult:output_type -> api.FetchAsyncSearchResultResponse
+	18, // 78: api.StoreApi.CancelAsyncSearch:output_type -> api.CancelAsyncSearchResponse
+	20, // 79: api.StoreApi.DeleteAsyncSearch:output_type -> api.DeleteAsyncSearchResponse
+	22, // 80: api.StoreApi.GetAsyncSearchesList:output_type -> api.GetAsyncSearchesListResponse
+	7,  // 81: api.StoreApi.Fetch:output_type -> api.BinaryData
+	27, // 82: api.StoreApi.Status:output_type -> api.StatusResponse
+	31, // 83: api.StoreApi.StreamSearch:output_type -> api.StreamSearchResponse
+	74, // [74:84] is the sub-list for method output_type
+	64, // [64:74] is the sub-list for method input_type
+	64, // [64:64] is the sub-list for extension type_name
+	64, // [64:64] is the sub-list for extension extendee
+	0,  // [0:64] is the sub-list for field type_name
 }
 
 func init() { file_storeapi_store_api_proto_init() }
@@ -3603,28 +3741,28 @@ func file_storeapi_store_api_proto_init() {
 	if File_storeapi_store_api_proto != nil {
 		return
 	}
-	file_storeapi_store_api_proto_msgTypes[4].OneofWrappers = []any{}
-	file_storeapi_store_api_proto_msgTypes[9].OneofWrappers = []any{}
-	file_storeapi_store_api_proto_msgTypes[14].OneofWrappers = []any{}
-	file_storeapi_store_api_proto_msgTypes[16].OneofWrappers = []any{}
-	file_storeapi_store_api_proto_msgTypes[21].OneofWrappers = []any{
+	file_storeapi_store_api_proto_msgTypes[5].OneofWrappers = []any{}
+	file_storeapi_store_api_proto_msgTypes[10].OneofWrappers = []any{}
+	file_storeapi_store_api_proto_msgTypes[15].OneofWrappers = []any{}
+	file_storeapi_store_api_proto_msgTypes[17].OneofWrappers = []any{}
+	file_storeapi_store_api_proto_msgTypes[22].OneofWrappers = []any{
 		(*StreamSearchRequest_Query)(nil),
 		(*StreamSearchRequest_Control)(nil),
 	}
-	file_storeapi_store_api_proto_msgTypes[24].OneofWrappers = []any{
+	file_storeapi_store_api_proto_msgTypes[25].OneofWrappers = []any{
 		(*StreamSearchResponse_Header)(nil),
 		(*StreamSearchResponse_Data)(nil),
 		(*StreamSearchResponse_Summary)(nil),
 	}
-	file_storeapi_store_api_proto_msgTypes[30].OneofWrappers = []any{}
-	file_storeapi_store_api_proto_msgTypes[37].OneofWrappers = []any{}
+	file_storeapi_store_api_proto_msgTypes[31].OneofWrappers = []any{}
+	file_storeapi_store_api_proto_msgTypes[39].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_storeapi_store_api_proto_rawDesc), len(file_storeapi_store_api_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   42,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

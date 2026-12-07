@@ -96,17 +96,17 @@ func TestProxyProtocolFromContext(t *testing.T) {
 func TestBuildSearchResponseColumns(t *testing.T) {
 	agg := seq.NewAggregatableSamples(seq.AggFuncSum, 1, 2)
 	agg.Tokens[0].Append([]byte("a"))
-	agg.Values.Totals.Append(2)
-	agg.Values.NotExists.Append(7)
-	agg.Values.Sums.Append(4)
-	agg.Values.Mins.Append(0)
-	agg.Values.Maxs.Append(0)
+	agg.Values[0].Totals.Append(2)
+	agg.Values[0].NotExists.Append(7)
+	agg.Values[0].Sums.Append(4)
+	agg.Values[0].Mins.Append(0)
+	agg.Values[0].Maxs.Append(0)
 	agg.Tokens[0].Append([]byte("b"))
-	agg.Values.Totals.Append(1)
-	agg.Values.NotExists.Append(8)
-	agg.Values.Sums.Append(1)
-	agg.Values.Mins.Append(0)
-	agg.Values.Maxs.Append(0)
+	agg.Values[0].Totals.Append(1)
+	agg.Values[0].NotExists.Append(8)
+	agg.Values[0].Sums.Append(1)
+	agg.Values[0].Mins.Append(0)
+	agg.Values[0].Maxs.Append(0)
 
 	t.Run("proxy protocol v2 columnar response", func(t *testing.T) {
 		resp := buildSearchResponseVersion(&seq.QPR{Aggs: []seq.AggregatableSamples{*agg}}, config.CurrentProxyProtocolVersion)
@@ -117,7 +117,9 @@ func TestBuildSearchResponseColumns(t *testing.T) {
 		assert.NoError(t, err)
 		requireRowsEqual(t, tokenColumn, "a", "b")
 		assert.Empty(t, values.Mids)
-		totals, err := seq.UnpackInt64Column(values.Totals)
+		require.Len(t, values.Fields, 1)
+		slot := values.Fields[0]
+		totals, err := seq.UnpackInt64Column(slot.Totals)
 		assert.NoError(t, err)
 		var got []int64
 		it := totals.NewIter()
@@ -125,7 +127,7 @@ func TestBuildSearchResponseColumns(t *testing.T) {
 			got = append(got, it.Value())
 		}
 		assert.Equal(t, []int64{2, 1}, got)
-		notExists, err := seq.UnpackInt64Column(values.NotExists)
+		notExists, err := seq.UnpackInt64Column(slot.NotExists)
 		assert.NoError(t, err)
 		got = nil
 		it = notExists.NewIter()
@@ -133,7 +135,7 @@ func TestBuildSearchResponseColumns(t *testing.T) {
 			got = append(got, it.Value())
 		}
 		assert.Equal(t, []int64{7, 8}, got)
-		sums, err := seq.UnpackFloat64Column(values.Sums)
+		sums, err := seq.UnpackFloat64Column(slot.Sums)
 		assert.NoError(t, err)
 		floatIt := sums.NewIter()
 		gotFloat := make([]float64, 0)
@@ -149,11 +151,11 @@ func TestBuildSearchResponseColumns(t *testing.T) {
 		appendSumRow := func(token string, mid int64, total int64, sum float64) {
 			timeSeries.Tokens[0].Append([]byte(token))
 			timeSeries.MIDs.Append(mid)
-			timeSeries.Values.Totals.Append(total)
-			timeSeries.Values.NotExists.Append(0)
-			timeSeries.Values.Sums.Append(sum)
-			timeSeries.Values.Mins.Append(0)
-			timeSeries.Values.Maxs.Append(0)
+			timeSeries.Values[0].Totals.Append(total)
+			timeSeries.Values[0].NotExists.Append(0)
+			timeSeries.Values[0].Sums.Append(sum)
+			timeSeries.Values[0].Mins.Append(0)
+			timeSeries.Values[0].Maxs.Append(0)
 		}
 		appendSumRow("a", 2, 2, 4)
 		appendSumRow("b", 2, 1, 1)
@@ -188,8 +190,8 @@ func TestBuildSearchResponseColumns(t *testing.T) {
 
 func TestAggValuesToLegacyProtoQuantileSamples(t *testing.T) {
 	agg := seq.NewAggregatableSamples(seq.AggFuncQuantile, 1, 2)
-	agg.AppendSamples([]string{"a"}, consts.DummyMID, seq.SamplesContainer{Samples: []float64{1}})
-	agg.AppendSamples([]string{"b"}, consts.DummyMID, seq.SamplesContainer{Samples: []float64{2, 3}})
+	agg.AppendSamples([]string{"a"}, consts.DummyMID, []seq.SamplesContainer{{Samples: []float64{1}}})
+	agg.AppendSamples([]string{"b"}, consts.DummyMID, []seq.SamplesContainer{{Samples: []float64{2, 3}}})
 
 	dst := aggValuesToLegacyProto(&storeapi.SearchResponse_Agg{}, agg)
 
@@ -213,7 +215,7 @@ func TestAggValuesToProtoRequiredColumns(t *testing.T) {
 	for _, fn := range funcs {
 		t.Run(fn.String(), func(t *testing.T) {
 			agg := seq.NewAggregatableSamples(fn, 1, 1)
-			agg.AppendSamples([]string{"a"}, consts.DummyMID, seq.SamplesContainer{
+			agg.AppendSamples([]string{"a"}, consts.DummyMID, []seq.SamplesContainer{{
 				Total:     1,
 				NotExists: 2,
 				Sum:       3,
@@ -221,17 +223,20 @@ func TestAggValuesToProtoRequiredColumns(t *testing.T) {
 				Max:       5,
 				Samples:   []float64{6},
 				Values:    map[uint32]struct{}{7: {}},
-			})
+			}})
 
 			encoded := aggValuesToProto(agg)
+			require.Len(t, encoded.Fields, 1)
+			slot := encoded.Fields[0]
 			columns := fn.RequiredValueColumns()
-			assert.Equal(t, columns.Totals, len(encoded.Totals) > 0)
-			assert.Equal(t, columns.NotExists, len(encoded.NotExists) > 0)
-			assert.Equal(t, columns.Sums, len(encoded.Sums) > 0)
-			assert.Equal(t, columns.Mins, len(encoded.Mins) > 0)
-			assert.Equal(t, columns.Maxs, len(encoded.Maxs) > 0)
-			assert.Equal(t, columns.Quantiles, len(encoded.Quantiles) > 0)
-			assert.Equal(t, columns.UniqueIDs, len(encoded.UniqueIds) > 0)
+			assert.Equal(t, columns.Mask(), slot.ColumnsMask)
+			assert.Equal(t, columns.Totals, len(slot.Totals) > 0)
+			assert.Equal(t, columns.NotExists, len(slot.NotExists) > 0)
+			assert.Equal(t, columns.Sums, len(slot.Sums) > 0)
+			assert.Equal(t, columns.Mins, len(slot.Mins) > 0)
+			assert.Equal(t, columns.Maxs, len(slot.Maxs) > 0)
+			assert.Equal(t, columns.Quantiles, len(slot.Quantiles) > 0)
+			assert.Equal(t, columns.UniqueIDs, len(slot.UniqueIds) > 0)
 		})
 	}
 }

@@ -9,6 +9,12 @@ import (
 	"github.com/ozontech/seq-db/seq"
 )
 
+type AggField struct {
+	Field     *parser.Literal
+	Func      seq.AggFunc
+	Quantiles []float64
+}
+
 type AggQuery struct {
 	Field     *parser.Literal
 	GroupBy   *parser.Literal
@@ -17,6 +23,28 @@ type AggQuery struct {
 	Interval  int64
 	Limit     uint32
 	Order     seq.AggOrder
+	OrderBy   uint32
+	Fields    []AggField
+}
+
+func (q AggQuery) ValueColumns() []seq.AggValueColumns {
+	if len(q.Fields) == 0 {
+		return []seq.AggValueColumns{q.Func.RequiredValueColumns()}
+	}
+	columns, _ := seq.PlanAggValueSlots(q.FieldArgs())
+	return columns
+}
+
+func (q AggQuery) FieldArgs() []seq.AggFieldArg {
+	args := make([]seq.AggFieldArg, len(q.Fields))
+	for i, f := range q.Fields {
+		field := ""
+		if f.Field != nil {
+			field = f.Field.Field
+		}
+		args[i] = seq.AggFieldArg{Field: field, Func: f.Func, Quantiles: f.Quantiles}
+	}
+	return args
 }
 
 func (q AggQuery) MarshalLogObject(enc zapcore.ObjectEncoder) error {
@@ -32,6 +60,18 @@ func (q AggQuery) MarshalLogObject(enc zapcore.ObjectEncoder) error {
 	}
 	if q.Interval != 0 {
 		enc.AddInt64("interval", q.Interval)
+	}
+	for i, f := range q.Fields {
+		field := ""
+		if f.Field != nil {
+			field = f.Field.Field
+		}
+		enc.AddString(fmt.Sprintf("field_%d", i), field)
+		enc.AddString(fmt.Sprintf("field_%d_func", i), f.Func.String())
+	}
+	if q.Limit != 0 {
+		enc.AddUint32("limit", q.Limit)
+		enc.AddUint32("order_by", q.OrderBy)
 	}
 	return nil
 }

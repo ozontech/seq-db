@@ -28,6 +28,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/ozontech/seq-db/asyncsearcher"
@@ -893,10 +895,227 @@ func (s *IntegrationTestSuite) TestAgg() {
 	}
 }
 
+func (s *IntegrationTestSuite) TestMultiFieldAggregation() {
+	t := s.T()
+	r := require.New(t)
+
+	cfg := *s.Config
+	cfg.Mapping = map[string]seq.MappingTypes{
+		"source":       seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
+		"service":      seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
+		"v":            seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
+		"rps":          seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
+		"request_took": seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
+	}
+	env := setup.NewTestingEnv(&cfg)
+	defer env.StopAll()
+
+	bin0 := time.Now().UTC().Truncate(30 * time.Second).Add(-time.Minute)
+	bin1 := bin0.Add(30 * time.Second)
+	docs := []string{
+		fmt.Sprintf(`{"ts":%q,"source":"multi","service":"mf-a","v":1,"rps":10,"request_took":100}`, bin0.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"source":"multi","service":"mf-a","v":5,"rps":30,"request_took":300}`, bin0.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"source":"multi","service":"mf-a"}`, bin0.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"source":"multi","service":"mf-b","v":7,"rps":20,"request_took":200}`, bin0.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"source":"multi","service":"mf-b","v":3,"rps":40,"request_took":400}`, bin1.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"source":"multi","service":"mf-c","v":9}`, bin1.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"source":"multi","v":2,"rps":20,"request_took":500}`, bin0.Format(time.RFC3339Nano)),
+	}
+
+	bulksNum := getBulkIterationsNum(env)
+	chunks := make([][]string, bulksNum)
+	for i, doc := range docs {
+		chunks[i%bulksNum] = append(chunks[i%bulksNum], doc)
+	}
+	for _, chunk := range chunks {
+		setup.Bulk(t, env.IngestorBulkAddr(), chunk)
+	}
+	env.WaitIdle()
+
+	query := &seqproxyapi.SearchQuery{
+		Query: "source:multi",
+		From:  timestamppb.New(bin0.Add(-time.Minute)),
+		To:    timestamppb.New(bin1.Add(time.Minute)),
+	}
+	interval := "30s"
+	aggs := []*seqproxyapi.AggQuery{
+		{
+			GroupBy: "service",
+			Fields: []*seqproxyapi.AggField{
+				{Field: "v", Func: seqproxyapi.AggFunc_AGG_FUNC_MIN},
+				{Field: "v", Func: seqproxyapi.AggFunc_AGG_FUNC_MAX},
+				{Field: "request_took", Func: seqproxyapi.AggFunc_AGG_FUNC_AVG},
+				{Field: "rps", Func: seqproxyapi.AggFunc_AGG_FUNC_UNIQUE_COUNT},
+				{Func: seqproxyapi.AggFunc_AGG_FUNC_COUNT},
+			},
+		},
+		{
+			GroupBy:  "service",
+			Interval: &interval,
+			Fields: []*seqproxyapi.AggField{
+				{Field: "v", Func: seqproxyapi.AggFunc_AGG_FUNC_MAX},
+				{Func: seqproxyapi.AggFunc_AGG_FUNC_COUNT},
+			},
+		},
+	}
+
+	type expectedValue struct {
+		value     float64
+		notExists int64
+	}
+	value := func(value float64, notExists int64) expectedValue {
+		return expectedValue{value: value, notExists: notExists}
+	}
+	type expectedBucket struct {
+		name   string
+		ts     time.Time
+		values []expectedValue
+	}
+	bucket := func(name string, ts time.Time, values ...expectedValue) expectedBucket {
+		return expectedBucket{name: name, ts: ts, values: values}
+	}
+	type expectedAggregation struct {
+		notExists int64
+		buckets   []expectedBucket
+	}
+	newExpectedAggregation := func(notExists int64, buckets ...expectedBucket) expectedAggregation {
+		return expectedAggregation{notExists: notExists, buckets: buckets}
+	}
+	initialBasic := newExpectedAggregation(
+		1,
+		bucket("mf-a", time.Time{}, value(1, 1), value(5, 1), value(200, 1), value(2, 1), value(3, 0)),
+		bucket("mf-b", time.Time{}, value(3, 0), value(7, 0), value(300, 0), value(2, 0), value(2, 0)),
+		bucket("mf-c", time.Time{}, value(9, 0), value(9, 0), value(math.NaN(), 1), value(math.NaN(), 1), value(1, 0)),
+	)
+	initialInterval := newExpectedAggregation(
+		1,
+		bucket("mf-b", bin1, value(3, 0), value(1, 0)),
+		bucket("mf-c", bin1, value(9, 0), value(1, 0)),
+		bucket("mf-a", bin0, value(5, 0), value(3, 0)),
+		bucket("mf-b", bin0, value(7, 0), value(1, 0)),
+	)
+	finalBasic := newExpectedAggregation(
+		1,
+		bucket("mf-a", time.Time{}, value(1, 1), value(5, 1), value(200, 1), value(2, 1), value(3, 0)),
+		bucket("mf-b", time.Time{}, value(3, 0), value(11, 0), value(400, 0), value(3, 0), value(3, 0)),
+		bucket("mf-c", time.Time{}, value(9, 0), value(9, 0), value(math.NaN(), 1), value(math.NaN(), 1), value(1, 0)),
+	)
+	finalInterval := newExpectedAggregation(
+		1,
+		bucket("mf-b", bin1, value(11, 0), value(2, 0)),
+		bucket("mf-c", bin1, value(9, 0), value(1, 0)),
+		bucket("mf-a", bin0, value(5, 0), value(3, 0)),
+		bucket("mf-b", bin0, value(7, 0), value(1, 0)),
+	)
+
+	requireValues := func(actual []*seqproxyapi.Aggregation_Value, bucketName string, expected []expectedValue) {
+		r.Len(actual, len(expected))
+		for i, want := range expected {
+			if math.IsNaN(want.value) {
+				r.True(math.IsNaN(actual[i].Value))
+			} else {
+				r.Equal(want.value, actual[i].Value)
+			}
+			r.Equalf(want.notExists, actual[i].NotExists, "bucket %s value %d", bucketName, i)
+		}
+	}
+	requireAggregation := func(actual *seqproxyapi.Aggregation, expected expectedAggregation) {
+		r.Equal(expected.notExists, actual.NotExists)
+		r.Len(actual.Buckets, len(expected.buckets))
+		for i, want := range expected.buckets {
+			r.Equal(want.name, actual.Buckets[i].Key)
+			if want.ts.IsZero() {
+				r.Nil(actual.Buckets[i].Ts)
+			} else {
+				r.True(want.ts.Equal(actual.Buckets[i].Ts.AsTime()))
+			}
+			requireValues(actual.Buckets[i].Values, want.name, want.values)
+		}
+	}
+
+	conn, err := grpc.NewClient(
+		env.Ingestor().Config.API.GatewayAddr,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	r.NoError(err)
+	t.Cleanup(func() { _ = conn.Close() })
+	client := seqproxyapi.NewSeqProxyApiClient(conn)
+	ctx := t.Context()
+
+	checkSearch := func(expected []expectedAggregation, total int64) {
+		aggResp, err := client.GetAggregation(ctx, &seqproxyapi.GetAggregationRequest{
+			Query: query,
+			Aggs:  aggs,
+		})
+		r.NoError(err)
+		r.Equal(seqproxyapi.ErrorCode_ERROR_CODE_NO, aggResp.Error.Code)
+		r.Len(aggResp.Aggs, len(expected))
+		for i, want := range expected {
+			requireAggregation(aggResp.Aggs[i], want)
+		}
+
+		searchResp, err := client.ComplexSearch(ctx, &seqproxyapi.ComplexSearchRequest{
+			Query:     query,
+			Aggs:      aggs,
+			WithTotal: true,
+		})
+		r.NoError(err)
+		r.Equal(seqproxyapi.ErrorCode_ERROR_CODE_NO, searchResp.Error.Code)
+		r.Equal(total, searchResp.Total)
+		r.Empty(searchResp.Docs)
+		r.Len(searchResp.Aggs, len(expected))
+		for i, want := range expected {
+			requireAggregation(searchResp.Aggs[i], want)
+		}
+	}
+
+	checkSearch([]expectedAggregation{initialBasic, initialInterval}, 7)
+	env.SealAll()
+	checkSearch([]expectedAggregation{initialBasic, initialInterval}, 7)
+
+	extraDoc := fmt.Sprintf(
+		`{"ts":%q,"source":"multi","service":"mf-b","v":11,"rps":60,"request_took":600}`,
+		bin1.Format(time.RFC3339Nano),
+	)
+	setup.Bulk(t, env.IngestorBulkAddr(), []string{extraDoc})
+	env.WaitIdle()
+	checkSearch([]expectedAggregation{finalBasic, finalInterval}, 8)
+
+	asyncReq := &seqproxyapi.StartAsyncSearchRequest{
+		Retention: durationpb.New(5 * time.Minute),
+		Query:     query,
+		Aggs:      aggs,
+	}
+	asyncResp, err := client.StartAsyncSearch(ctx, asyncReq)
+	r.NoError(err)
+	r.NotEmpty(asyncResp.SearchId)
+
+	fetchReq := &seqproxyapi.FetchAsyncSearchResultRequest{SearchId: asyncResp.SearchId}
+	r.Eventually(func() bool {
+		fetchResp, err := client.FetchAsyncSearchResult(ctx, fetchReq)
+		r.NoError(err)
+		return fetchResp.Status == seqproxyapi.AsyncSearchStatus_AsyncSearchStatusDone
+	}, 10*time.Second, 50*time.Millisecond)
+
+	fetchResp, err := client.FetchAsyncSearchResult(ctx, fetchReq)
+	r.NoError(err)
+	r.Equal(seqproxyapi.AsyncSearchStatus_AsyncSearchStatusDone, fetchResp.Status)
+	r.True(proto.Equal(asyncReq, fetchResp.Request))
+	r.Equal(float64(1), fetchResp.Progress)
+	requireAggregation(fetchResp.Response.Aggs[0], finalBasic)
+	requireAggregation(fetchResp.Response.Aggs[1], finalInterval)
+}
+
 func (s *IntegrationTestSuite) TestAggLimit() {
 	t := s.T()
 
-	env := setup.NewTestingEnv(s.Config)
+	cfg := *s.Config
+	cfg.Mapping = map[string]seq.MappingTypes{
+		"service":      seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
+		"request_size": seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
+		"request_took": seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
+	}
+	env := setup.NewTestingEnv(&cfg)
 	defer env.StopAll()
 
 	const (
@@ -923,6 +1142,7 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 	type testDoc struct {
 		service     string
 		requestSize int
+		requestTook int
 		timeBin     time.Time
 	}
 	docs := make([]testDoc, 0, docsNum)
@@ -936,6 +1156,7 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 		docs = append(docs, testDoc{
 			service:     serviceName(serviceIdx),
 			requestSize: requestSize,
+			requestTook: serviceIdx,
 			timeBin:     timeBins[i%timeBinsNum],
 		})
 	}
@@ -946,6 +1167,7 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 			"ts":           doc.timeBin,
 			"service":      doc.service,
 			"request_size": doc.requestSize,
+			"request_took": doc.requestTook,
 		})
 		require.NoError(t, err)
 		jsonDocs[i] = string(jsonDoc)
@@ -1076,7 +1298,7 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 				aggregateArgs := seq.AggregateArgs{
 					Func:      fn,
 					Quantiles: []float64{0.5},
-					AggLimit: seq.AggLimit{
+					Limit: seq.AggLimit{
 						Limit: limit,
 						Order: order,
 					},
@@ -1113,7 +1335,7 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 			aggregateArgs := seq.AggregateArgs{
 				Func:                 seq.AggFuncMax,
 				SkipWithoutTimestamp: true,
-				AggLimit: seq.AggLimit{
+				Limit: seq.AggLimit{
 					Limit: limit,
 					Order: order,
 				},
@@ -1121,6 +1343,47 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 			requireLimit(aggQuery, aggregateArgs, expected, limit*timeBinsNum)
 		})
 	}
+
+	requireMultiFieldLimit := func(t *testing.T) {
+		expected := make([]seq.AggregationBucket, 0, limit)
+		for service := serviceNum - 1; service >= serviceNum-limit; service-- {
+			stats := statsByService[serviceName(service)]
+			expected = append(expected, seq.AggregationBucket{
+				Name: serviceName(service),
+				Values: []seq.AggregationBucketValue{
+					{Value: expectedValue(stats, seq.AggFuncMax)},
+					{Value: float64(service)},
+				},
+			})
+		}
+
+		aggQuery := search.AggQuery{
+			GroupBy: "service",
+			Limit:   limit,
+			Order:   seq.AggOrderDesc,
+			OrderBy: 1,
+			Fields: []search.AggField{
+				{Field: "request_size", Func: seq.AggFuncMax},
+				{Field: "request_took", Func: seq.AggFuncMax},
+			},
+		}
+		aggregateArgs := seq.AggregateArgs{
+			Fields: seq.FieldsArgs([]seq.AggFieldArg{
+				{Field: "request_size", Func: seq.AggFuncMax},
+				{Field: "request_took", Func: seq.AggFuncMax},
+			}),
+			Limit: seq.AggLimit{
+				Limit:   limit,
+				Order:   seq.AggOrderDesc,
+				OrderBy: 1,
+			},
+		}
+		requireLimit(aggQuery, aggregateArgs, expected, limit)
+	}
+
+	t.Run("multi_field_max_order_by_second_desc", func(t *testing.T) {
+		requireMultiFieldLimit(t)
+	})
 
 	env.SealAll()
 
@@ -1135,7 +1398,7 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 			}
 			aggregateArgs := seq.AggregateArgs{
 				Func: seq.AggFuncMax,
-				AggLimit: seq.AggLimit{
+				Limit: seq.AggLimit{
 					Limit: limit,
 					Order: order,
 				},
@@ -1143,6 +1406,10 @@ func (s *IntegrationTestSuite) TestAggLimit() {
 			requireLimit(aggQuery, aggregateArgs, expectedBuckets(statsByService, seq.AggFuncMax, order), limit)
 		})
 	}
+
+	t.Run("sealed_multi_field_max_order_by_second_desc", func(t *testing.T) {
+		requireMultiFieldLimit(t)
+	})
 }
 
 func (s *IntegrationTestSuite) TestAggZeroRows() {
@@ -1222,7 +1489,7 @@ func sortedAggBins(agg seq.AggregatableSamples) []aggBinRow {
 	if agg.MIDs != nil {
 		mids = agg.MIDs.NewIter()
 	}
-	samples := agg.Values.NewSamplesIter()
+	samples := agg.Values[0].NewSamplesIter()
 	for tokens.Next() {
 		mid := seq.MID(consts.DummyMID)
 		if mids != nil {
@@ -2350,6 +2617,16 @@ func (s *IntegrationTestSuite) TestAsyncSearchAggLimit() {
 				Limit:    2,
 				Order:    seq.AggOrderDesc,
 			},
+			{
+				GroupBy: "service",
+				Limit:   2,
+				Order:   seq.AggOrderDesc,
+				OrderBy: 1,
+				Fields: []search.AggField{
+					{Field: "size", Func: seq.AggFuncSum},
+					{Field: "size", Func: seq.AggFuncMax},
+				},
+			},
 		},
 	}
 
@@ -2369,10 +2646,11 @@ func (s *IntegrationTestSuite) TestAsyncSearchAggLimit() {
 	r.Equal(asyncsearcher.AsyncSearchStatusDone, fresp.Status)
 	r.Equal(startReq, fresp.Request)
 
-	r.Len(fresp.QPR.Aggs, 3)
+	r.Len(fresp.QPR.Aggs, 4)
 	r.Equal(2, fresp.QPR.Aggs[0].Count())
 	r.Equal(2, fresp.QPR.Aggs[1].Count())
 	r.Equal(4, fresp.QPR.Aggs[2].Count())
+	r.Equal(2, fresp.QPR.Aggs[3].Count())
 
 	r.Equal([]seq.AggregationResult{
 		{
@@ -2393,6 +2671,12 @@ func (s *IntegrationTestSuite) TestAsyncSearchAggLimit() {
 				{Name: "svc-c", MID: seq.TimeToMID(bin0), Value: 70},
 				{Name: "svc-b", MID: seq.TimeToMID(bin1), Value: 185},
 				{Name: "svc-d", MID: seq.TimeToMID(bin1), Value: 145},
+			},
+		},
+		{
+			Buckets: []seq.AggregationBucket{
+				{Name: "svc-b", Values: []seq.AggregationBucketValue{{Value: 215}, {Value: 95}}},
+				{Name: "svc-d", Values: []seq.AggregationBucketValue{{Value: 165}, {Value: 75}}},
 			},
 		},
 	}, fresp.AggResult)
@@ -3014,7 +3298,7 @@ func findAggBin(agg seq.AggregatableSamples, bin seq.AggBin) *seq.SamplesContain
 	if agg.MIDs != nil {
 		mids = agg.MIDs.NewIter()
 	}
-	samples := agg.Values.NewSamplesIter()
+	samples := agg.Values[0].NewSamplesIter()
 	for tokens.Next() {
 		mid := seq.MID(consts.DummyMID)
 		if mids != nil {
