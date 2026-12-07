@@ -124,21 +124,10 @@ func buildFilter(sources []tokenSource, field Field) (*blockedbloom.Filter, erro
 }
 
 func scanHashes(sources []tokenSource, field Field, consume func(uint64)) {
-	gramSize := uint64(field.GramSize)
 	for _, source := range sources {
 		for value := range source.FieldTokens(field.Name) {
-			if gramSize == 0 {
-				consume(blockedbloom.HashKey(value))
-				continue
-			}
-
-			if gramSize > uint64(len(value)) {
-				continue
-			}
-
-			n := int(gramSize)
-			for start := 0; start <= len(value)-n; start++ {
-				consume(blockedbloom.HashKey(value[start : start+n]))
+			for key := range field.keys(value) {
+				consume(key)
 			}
 		}
 	}
