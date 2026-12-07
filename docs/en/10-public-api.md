@@ -203,6 +203,7 @@ Aggregation queries support top-k results:
 
 - `limit` — maximum number of returned buckets; `0` or omitted means unlimited.
 - `order` — aggregation-value order for top-k: `ORDER_DESC` by default or `ORDER_ASC`.
+- `order_by` — zero-based index into `fields`; used with multi-field aggregations when `limit` is positive. The default value is `0`.
 - `order` is used when `limit` is positive; unlimited aggregations retain their function-specific ordering.
 - Equal values are ordered by group key in ascending order.
 - For timeseries, the limit applies independently to each time interval.
@@ -216,11 +217,11 @@ Aggregation queries support top-k results:
 Sample documents:
 
 ```json lines
-{"service": "svc1", "latency": 100}
-{"service": "svc1", "latency": 300}
-{"service": "svc2", "latency": 400}
-{"service": "svc2", "latency": 200}
-{"service": "svc3", "latency": 500}
+{"service": "svc1", "latency": 100, "request_size": 10}
+{"service": "svc1", "latency": 300, "request_size": 20}
+{"service": "svc2", "latency": 400, "request_size": 15}
+{"service": "svc2", "latency": 200, "request_size": 20}
+{"service": "svc3", "latency": 500, "request_size": 5}
 ```
 
 ##### Computing SUM, AVG, MIN, MAX
@@ -284,6 +285,91 @@ grpcurl -plaintext -d '
   ]
 }
 ```
+
+##### Multiple aggregation fields
+
+One aggregation query can calculate multiple functions in the same group. Use the `fields` list for this form:
+
+- All fields share the aggregation's `group_by` and `interval`.
+- `group_by` is required.
+- The same field can be used more than once with different functions.
+- `AGG_FUNC_COUNT` is specified without a `field`.
+- `AGG_FUNC_UNIQUE` is not supported in `fields`.
+- The deprecated top-level `field`, `func`, and `quantiles` fields must not be mixed with `fields`.
+- Each `AGG_FUNC_QUANTILE` field has its own `quantiles` list.
+- In the response, `bucket.values` is aligned with the request `fields` order.
+- For non-timeseries buckets, each value in `bucket.values` has its own `not_exists` counter for documents in the group without that field. The aggregation-level `not_exists` counter counts matching documents without the `group_by` field.
+
+**Request:**
+
+```sh
+grpcurl -plaintext -d '
+{
+  "query": {
+    "from": "2000-01-01T00:00:00Z",
+    "to": "2077-01-01T00:00:00Z",
+    "query": "*"
+  },
+  "aggs": [
+    {
+      "group_by": "service",
+      "fields": [
+        {
+          "field": "latency",
+          "func": "AGG_FUNC_MIN"
+        },
+        {
+          "field": "latency",
+          "func": "AGG_FUNC_MAX"
+        },
+        {
+          "field": "request_size",
+          "func": "AGG_FUNC_SUM"
+        },
+        {
+          "func": "AGG_FUNC_COUNT"
+        }
+      ],
+      "limit": 2,
+      "order": "ORDER_DESC",
+      "order_by": 2
+    }
+  ]
+}' localhost:9004 seqproxyapi.v1.SeqProxyApi/GetAggregation
+```
+
+**Response:**
+
+```json
+{
+  "aggs": [
+    {
+      "buckets": [
+        {
+          "key": "svc2",
+          "values": [
+            {"value": 200},
+            {"value": 400},
+            {"value": 35},
+            {"value": 2}
+          ]
+        },
+        {
+          "key": "svc1",
+          "values": [
+            {"value": 100},
+            {"value": 300},
+            {"value": 30},
+            {"value": 2}
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+The request ranks buckets by `request_size` sum because `order_by: 2` points to the third element of `fields`.
 
 ##### Limiting aggregation results
 

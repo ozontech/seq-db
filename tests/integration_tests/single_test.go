@@ -130,7 +130,7 @@ func (s *SingleTestSuite) TestSearchAgg() {
 		r.Equal(len(expected), len(qpr.Aggs))
 		for i := range expected {
 			tokens := qpr.Aggs[i].Tokens[0].NewIter()
-			samples := qpr.Aggs[i].Values.NewSamplesIter()
+			samples := qpr.Aggs[i].Values[0].NewSamplesIter()
 			for tokens.Next() {
 				samples.Next()
 				token := string(tokens.Value())
