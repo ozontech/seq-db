@@ -353,6 +353,12 @@ func convertAggsQuery(aggs []*seqproxyapi.AggQuery) ([]search.AggQuery, error) {
 			Func:      aggFunc,
 			Quantiles: agg.Quantiles,
 		}
+		aggOrder, err := agg.Order.ToAggOrder()
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+		aggQuery.Limit = agg.Limit
+		aggQuery.Order = aggOrder
 
 		if agg.Interval == nil {
 			result = append(result, aggQuery)
@@ -372,6 +378,15 @@ func convertAggsQuery(aggs []*seqproxyapi.AggQuery) ([]search.AggQuery, error) {
 		result = append(result, aggQuery)
 	}
 	return result, nil
+}
+
+func hasAggLimit(aggs []*seqproxyapi.AggQuery) bool {
+	for _, agg := range aggs {
+		if agg.Limit != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (g *grpcV1) tryMirrorRequest(req *seqproxyapi.ComplexSearchRequest) {
@@ -397,6 +412,9 @@ func (g *grpcV1) tryMirrorRequest(req *seqproxyapi.ComplexSearchRequest) {
 }
 
 func validateAgg(agg *seqproxyapi.AggQuery) error {
+	if _, err := agg.Order.ToAggOrder(); err != nil {
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
 	switch agg.Func {
 	case seqproxyapi.AggFunc_AGG_FUNC_COUNT:
 		// Expect COUNT to support legacy format in which 'field' means 'groupBy'

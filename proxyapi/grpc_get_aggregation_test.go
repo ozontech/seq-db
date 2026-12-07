@@ -80,7 +80,7 @@ func prepareGetAggregationTestData(t *testing.T, cData getAggregationTestCaseDat
 			resp.Aggs = make([]*seqproxyapi.Aggregation, len(cData.aggQ))
 			for i, query := range cData.aggQ {
 				aRespData := makeGetAggRespData(cData.totalSize, query.bucketsCnt)
-				qpr.Aggs[i].Merge([]seq.AggregatableSamples{aRespData.qprAgg})
+				qpr.Aggs[i].Merge([]seq.AggregatableSamples{aRespData.qprAgg}, seq.AggregateArgs{})
 				resp.Aggs[i] = aRespData.apiAgg
 			}
 		}

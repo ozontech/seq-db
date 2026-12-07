@@ -1,6 +1,7 @@
 package frac_test
 
 import (
+	"cmp"
 	"context"
 	cryptorand "crypto/rand"
 	"encoding/hex"
@@ -1061,6 +1062,111 @@ func (s *FractionTestSuite) TestAggMax() {
 	s.AssertAggregation(searchParams, seq.AggregateArgs{Func: seq.AggFuncMax}, expectedBuckets)
 }
 
+func (s *FractionTestSuite) TestAggLimit() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"srv1","v":10}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"srv2","v":-10}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"srv3","v":5}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"srv1","v":1}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"srv4","v":6}`,
+		`{"timestamp":"2000-01-01T13:00:00.004Z","service":"srv5","v":7}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:srv*",
+		withAggQuery(processor.AggQuery{
+			Field:   aggField("v"),
+			GroupBy: aggField("service"),
+			Func:    seq.AggFuncMin,
+		}))
+
+	s.AssertAggregation(searchParams, seq.AggregateArgs{
+		Func:     seq.AggFuncMin,
+		AggLimit: seq.AggLimit{Limit: 2, Order: seq.AggOrderAsc},
+	}, []seq.AggregationBucket{
+		{Name: "srv2", Value: -10, NotExists: 0},
+		{Name: "srv1", Value: 1, NotExists: 0},
+	})
+}
+
+// TestAggLimitWithNaN tests that empty (NaN values) lose in top-k competition
+func (s *FractionTestSuite) TestAggLimitWithNaN() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"srv1","v":5}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"srv2","v":-10}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"srv3","v":1}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"srv4"}`,
+		`{"timestamp":"2000-01-01T13:00:00.004Z","service":"srv5"}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:srv*",
+		withAggQuery(processor.AggQuery{
+			Field:   aggField("v"),
+			GroupBy: aggField("service"),
+			Func:    seq.AggFuncMin,
+		}))
+
+	s.AssertAggregation(searchParams, seq.AggregateArgs{
+		Func:     seq.AggFuncMin,
+		AggLimit: seq.AggLimit{Limit: 2, Order: seq.AggOrderAsc},
+	}, []seq.AggregationBucket{
+		{Name: "srv2", Value: -10, NotExists: 0},
+		{Name: "srv3", Value: 1, NotExists: 0},
+	})
+
+	s.AssertAggregation(searchParams, seq.AggregateArgs{
+		Func:     seq.AggFuncMin,
+		AggLimit: seq.AggLimit{Limit: 2, Order: seq.AggOrderDesc},
+	}, []seq.AggregationBucket{
+		{Name: "srv1", Value: 5, NotExists: 0},
+		{Name: "srv3", Value: 1, NotExists: 0},
+	})
+
+	s.AssertAggregation(searchParams, seq.AggregateArgs{
+		Func:     seq.AggFuncMin,
+		AggLimit: seq.AggLimit{Limit: 4, Order: seq.AggOrderAsc},
+	}, []seq.AggregationBucket{
+		{Name: "srv2", Value: -10, NotExists: 0},
+		{Name: "srv3", Value: 1, NotExists: 0},
+		{Name: "srv1", Value: 5, NotExists: 0},
+		{Name: "srv4", Value: math.NaN(), NotExists: 1},
+	})
+}
+
+func (s *FractionTestSuite) TestAggLimitAllNan() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"srv1"}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"srv2"}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"srv3"}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"srv4"}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"srv1"}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:srv*",
+		withAggQuery(processor.AggQuery{
+			Field:   aggField("v"),
+			GroupBy: aggField("service"),
+			Func:    seq.AggFuncMin,
+		}))
+
+	s.AssertAggregation(searchParams, seq.AggregateArgs{
+		Func:     seq.AggFuncMin,
+		AggLimit: seq.AggLimit{Limit: 3, Order: seq.AggOrderAsc},
+	}, []seq.AggregationBucket{
+		{Name: "srv1", Value: math.NaN(), NotExists: 2},
+		{Name: "srv2", Value: math.NaN(), NotExists: 1},
+		{Name: "srv3", Value: math.NaN(), NotExists: 1},
+	})
+}
+
 func (s *FractionTestSuite) TestAggQuantile() {
 	docs := []string{
 		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"quantile1","v":1}`,
@@ -1845,6 +1951,62 @@ func (s *FractionTestSuite) runLargeFracTestCases(nestedIndexes bool) {
 
 			s.AssertAggregation(searchParams, seq.AggregateArgs{Func: seq.AggFuncUniqueCount}, expectedBuckets)
 		}
+	})
+
+	s.Run("service:kafka | group by pod unique_count(client_ip) | limit 10", func() {
+		if nestedIndexes {
+			return
+		}
+
+		ipsByPod := make(map[string]map[string]struct{})
+		for _, doc := range testDocs {
+			if doc.service != kafka {
+				continue
+			}
+			if ipsByPod[doc.pod] == nil {
+				ipsByPod[doc.pod] = make(map[string]struct{})
+			}
+			ipsByPod[doc.pod][doc.clientIp] = struct{}{}
+		}
+
+		pods := make([]string, 0, len(ipsByPod))
+		for pod := range ipsByPod {
+			pods = append(pods, pod)
+		}
+		slices.SortFunc(pods, func(left, right string) int {
+			return cmp.Or(
+				cmp.Compare(len(ipsByPod[right]), len(ipsByPod[left])),
+				cmp.Compare(left, right),
+			)
+		})
+
+		topCount := min(10, len(pods))
+		expectedBuckets := make([]seq.AggregationBucket, 0, topCount)
+		for _, pod := range pods[:topCount] {
+			expectedBuckets = append(expectedBuckets, seq.AggregationBucket{
+				Name:  pod,
+				Value: float64(len(ipsByPod[pod])),
+			})
+		}
+
+		searchParams := s.query(
+			"service:kafka",
+			withTo(toTime.Format(time.RFC3339Nano)),
+			withAggQuery(processor.AggQuery{
+				Field:   aggField("client_ip"),
+				GroupBy: aggField("pod"),
+				Func:    seq.AggFuncUniqueCount,
+			}))
+
+		aggregateArgs := seq.AggregateArgs{
+			Func: seq.AggFuncUniqueCount,
+			AggLimit: seq.AggLimit{
+				Limit: 10,
+				Order: seq.AggOrderDesc,
+			},
+		}
+
+		s.AssertAggregation(searchParams, aggregateArgs, expectedBuckets)
 	})
 
 	s.Run("service:scheduler | group by pod avg(level)", func() {
@@ -2728,6 +2890,12 @@ func (s *FractionTestSuite) AssertAggregation(
 ) {
 	qpr, err := s.fraction.Search(context.Background(), *searchParams)
 	s.Require().NoError(err, "search failed")
+
+	if aggregate.AggLimit.Limit > 0 {
+		dst := &seq.QPR{}
+		seq.MergeQPRs(dst, []*seq.QPR{qpr}, 0, 0, seq.DocsOrderDesc, []seq.AggregateArgs{aggregate})
+		qpr = dst
+	}
 
 	aggResults := qpr.Aggregate([]seq.AggregateArgs{aggregate})
 	s.Require().Equal(1, len(aggResults))
