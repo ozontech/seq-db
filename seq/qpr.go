@@ -1004,9 +1004,6 @@ func MergeQPRs(dst *QPR, qprs []*QPR, limit int, histInterval MID, order DocsOrd
 	for i := range dst.Aggs {
 		inputs := make([]AggregatableSamples, 0, len(qprs))
 		for _, qpr := range qprs {
-			if i >= len(qpr.Aggs) {
-				continue
-			}
 			inputs = append(inputs, qpr.Aggs[i])
 		}
 
