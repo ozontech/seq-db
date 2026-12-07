@@ -40,8 +40,9 @@ type Builder struct {
 
 	wg sync.WaitGroup
 
-	fm     fractionSource
-	epochs map[uint64]epochIndex
+	fm       fractionSource
+	epochs   map[uint64]epochIndex
+	registry *registry
 }
 
 func NewBuilder(
@@ -61,19 +62,25 @@ func newBuilder(ctx context.Context, fm fractionSource, cfg Config) (*Builder, e
 		ctx:    ctx,
 		cancel: cancel,
 
-		fm:     fm,
-		epochs: make(map[uint64]epochIndex),
+		fm:       fm,
+		epochs:   make(map[uint64]epochIndex),
+		registry: newRegistry(),
 	}
 
 	if cfg.Enabled {
 		if err := b.load(); err != nil {
 			cancel()
+			b.registry.removeAll()
 			return nil, err
 		}
 		b.init()
 	}
 
 	return &b, nil
+}
+
+func (b *Builder) Skipper() fracmanager.Skipper {
+	return b.registry
 }
 
 func (b *Builder) init() {
@@ -96,6 +103,7 @@ func (b *Builder) init() {
 func (b *Builder) Stop() {
 	b.cancel()
 	b.wg.Wait()
+	b.registry.removeAll()
 }
 
 func (b *Builder) tick(now time.Time) {
@@ -161,6 +169,7 @@ func (b *Builder) evict(closed map[uint64]uint64, now time.Time) {
 // forget removes the skip-index of an epoch that has no fractions left.
 func (b *Builder) forget(epoch uint64, info epochIndex) {
 	if info.state == epochBuilt {
+		b.registry.remove(epoch)
 		removeFile(b.epochPath(epoch))
 		evictedTotal.WithLabelValues("empty").Inc()
 	}
@@ -170,6 +179,7 @@ func (b *Builder) forget(epoch uint64, info epochIndex) {
 // skip removes the skip-index of an epoch and prevents
 // builder from trying to build it again.
 func (b *Builder) skip(epoch uint64, reason string) {
+	b.registry.remove(epoch)
 	removeFile(b.epochPath(epoch))
 	b.epochs[epoch] = epochIndex{state: epochSkipped}
 	evictedTotal.WithLabelValues(reason).Inc()
@@ -226,6 +236,10 @@ func (b *Builder) buildEpoch(epoch uint64) {
 	size, err = b.build(epoch, sources)
 	duration := time.Since(start)
 	buildDurationSeconds.Observe(duration.Seconds())
+
+	if err == nil {
+		err = b.publish(epoch)
+	}
 
 	if err != nil {
 		buildResultTotal.WithLabelValues("error").Inc()
@@ -314,14 +328,27 @@ func (b *Builder) load() error {
 	return nil
 }
 
+func (b *Builder) publish(epoch uint64) error {
+	path := b.epochPath(epoch)
+
+	index, err := Open(path)
+	if err != nil {
+		removeFile(path)
+		return err
+	}
+
+	b.registry.publish(index)
+	return nil
+}
+
 func (b *Builder) loadEpoch(epoch uint64, path string) error {
 	index, err := Open(path)
 	if err != nil {
 		return err
 	}
-	defer index.Close()
 
 	if index.Epoch() != epoch {
+		index.Close()
 		return fmt.Errorf(
 			"%w: header epoch %d differs from filename %q",
 			errInvalidFile, index.Epoch(), path,
@@ -329,6 +356,8 @@ func (b *Builder) loadEpoch(epoch uint64, path string) error {
 	}
 
 	b.epochs[epoch] = epochIndex{state: epochBuilt, size: index.Size()}
+	b.registry.publish(index)
+
 	return nil
 }
 
