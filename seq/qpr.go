@@ -41,8 +41,9 @@ const (
 )
 
 type AggLimit struct {
-	Limit uint32
-	Order AggOrder
+	Limit   uint32
+	Order   AggOrder
+	OrderBy uint32 // index into AggregateArgs.Fields the top-k is ranked by
 }
 
 const (
@@ -250,40 +251,52 @@ func SortAggBinSamples(bins []AggBinSamples) {
 // AggregatableSamples is an aggregation partial state.
 // All columns Values must be sorted via the following comparator: (MID desc, Tokens asc)
 type AggregatableSamples struct {
-	Tokens     []Column[[]byte]
-	MIDs       Column[int64] // nil for ordinary aggs
-	Values     AggValues
-	NotExists  int64
-	ValuesPool []string
+	Tokens    []Column[[]byte]
+	MIDs      Column[int64] // nil for ordinary aggs
+	Values    []AggValues
+	NotExists int64
 }
 
 func NewAggregatableSamples(fn AggFunc, tokens, capacity int) *AggregatableSamples {
+	return NewAggregatableSamplesSlots([]AggValueColumns{fn.RequiredValueColumns()}, tokens, capacity)
+}
+
+func NewAggregatableSamplesSlots(columns []AggValueColumns, tokens, capacity int) *AggregatableSamples {
 	agg := &AggregatableSamples{
 		Tokens: make([]Column[[]byte], tokens),
-		Values: newAggValues(fn, capacity),
+		Values: make([]AggValues, len(columns)),
 	}
 	for i := range agg.Tokens {
 		agg.Tokens[i] = NewStringColumn(capacity)
 	}
+	for i := range agg.Values {
+		agg.Values[i] = NewAggValues(columns[i], capacity)
+	}
 	return agg
 }
 
-func NewAggregatableSamplesFromColumns(fn AggFunc, tokens []Column[[]byte]) *AggregatableSamples {
-	return &AggregatableSamples{
+func NewAggregatableSamplesFromColumns(columns []AggValueColumns, tokens []Column[[]byte]) *AggregatableSamples {
+	agg := &AggregatableSamples{
 		Tokens: tokens,
-		Values: newAggValues(fn, 0),
+		Values: make([]AggValues, len(columns)),
 	}
+	for i := range agg.Values {
+		agg.Values[i] = NewAggValues(columns[i], 0)
+	}
+	return agg
 }
 
-func (q *AggregatableSamples) AppendSamples(tokens []string, mid MID, samples SamplesContainer) {
-	if len(tokens) != len(q.Tokens) {
+func (q *AggregatableSamples) AppendSamples(tokens []string, mid MID, samples []SamplesContainer) {
+	if len(tokens) != len(q.Tokens) || len(samples) != len(q.Values) {
 		return
 	}
 	for i, token := range tokens {
 		q.Tokens[i].Append([]byte(token))
 	}
 	q.appendMID(mid)
-	q.Values.appendRow(&samples)
+	for i := range q.Values {
+		q.Values[i].appendRow(&samples[i])
+	}
 }
 
 func (q *AggregatableSamples) appendMID(mid MID) {
@@ -319,6 +332,13 @@ type AggregationBucket struct {
 	Quantiles []float64
 	NotExists int64
 	MID       MID
+	Values    []AggregationBucketValue // multi-field agg support
+}
+
+type AggregationBucketValue struct {
+	Value     float64
+	Quantiles []float64
+	NotExists int64
 }
 
 type AggregationResult struct {
@@ -330,10 +350,60 @@ type AggregateArgs struct {
 	Func                 AggFunc
 	SkipWithoutTimestamp bool
 	Quantiles            []float64
-	AggLimit
+	Fields               []AggregateFieldArgs
+	Limit                AggLimit
+}
+
+type AggregateFieldArgs struct {
+	Slot      int
+	Func      AggFunc
+	Quantiles []float64
+}
+
+type AggFieldArg struct {
+	Field     string
+	Func      AggFunc
+	Quantiles []float64
+}
+
+// PlanAggValueSlots derives aggregation "slots" which will be returned by aggregators.
+// The simple reason for these slots to exists is ability to compute several aggregates for same field.
+// Say, the query max(request_body), min(request_time), avg(request_body) by service. There are three AggFieldArg objects
+// but aggregators will yield two slots:
+// 1. request_body slot with AggValueColumns with marked with max and sums columns
+// 2. request_time slot with AggValueColumns with marked with min column
+func PlanAggValueSlots(fields []AggFieldArg) ([]AggValueColumns, []int) {
+	var slots []AggValueColumns
+	slotOf := make([]int, len(fields))
+	slotByIdx := make(map[string]int, len(fields))
+	for i, f := range fields {
+		columns := f.Func.RequiredValueColumns()
+		if idx, ok := slotByIdx[f.Field]; ok {
+			slots[idx] = slots[idx].Union(columns)
+			slotOf[i] = idx
+			continue
+		}
+		slotByIdx[f.Field] = len(slots)
+		slotOf[i] = len(slots)
+		slots = append(slots, columns)
+	}
+	return slots, slotOf
+}
+
+func FieldsArgs(fields []AggFieldArg) []AggregateFieldArgs {
+	_, slotOf := PlanAggValueSlots(fields)
+	args := make([]AggregateFieldArgs, len(fields))
+	for i, f := range fields {
+		args[i] = AggregateFieldArgs{Slot: slotOf[i], Func: f.Func, Quantiles: f.Quantiles}
+	}
+	return args
 }
 
 func (q *AggregatableSamples) Aggregate(args AggregateArgs) AggregationResult {
+	if len(args.Fields) > 0 {
+		return q.aggregateMulti(args)
+	}
+
 	buckets := make([]AggregationBucket, 0, q.Count())
 
 	tokens := q.Tokens[0].NewIter()
@@ -342,7 +412,7 @@ func (q *AggregatableSamples) Aggregate(args AggregateArgs) AggregationResult {
 		mids = q.MIDs.NewIter()
 		mids.Next()
 	}
-	samples := q.Values.NewSamplesIter()
+	samples := q.Values[0].NewSamplesIter()
 	samples.Next()
 	for tokens.Next() {
 		mid := MID(consts.DummyMID)
@@ -360,6 +430,63 @@ func (q *AggregatableSamples) Aggregate(args AggregateArgs) AggregationResult {
 	}
 
 	sortBuckets(args, buckets)
+
+	return AggregationResult{
+		Buckets:   buckets,
+		NotExists: q.NotExists,
+	}
+}
+
+func (q *AggregatableSamples) aggregateMulti(args AggregateArgs) AggregationResult {
+	buckets := make([]AggregationBucket, 0, q.Count())
+
+	tokens := q.Tokens[0].NewIter()
+	var mids Iter[int64]
+	if q.MIDs != nil {
+		mids = q.MIDs.NewIter()
+		mids.Next()
+	}
+	samples := make([]*samplesIter, len(q.Values))
+	for i := range q.Values {
+		samples[i] = q.Values[i].NewSamplesIter()
+		samples[i].Next()
+	}
+	for tokens.Next() {
+		mid := MID(consts.DummyMID)
+		if mids != nil {
+			mid = MID(mids.Value())
+			mids.Next()
+		}
+		if args.SkipWithoutTimestamp && mid == consts.DummyMID {
+			for i := range samples {
+				samples[i].Next()
+			}
+			continue
+		}
+		bucket := AggregationBucket{
+			Name:   string(tokens.Value()),
+			MID:    mid,
+			Values: make([]AggregationBucketValue, len(args.Fields)),
+		}
+		for i, f := range args.Fields {
+			bucket.Values[i] = aggBucketValue(samples[f.Slot].Samples(), f.Func, f.Quantiles)
+		}
+		buckets = append(buckets, bucket)
+		for i := range samples {
+			samples[i].Next()
+		}
+	}
+
+	if args.Limit.Limit > 0 {
+		orderBy := args.Limit.OrderBy
+		slices.SortFunc(buckets, func(left, right AggregationBucket) int {
+			return cmp.Or(
+				cmp.Compare(left.MID, right.MID),
+				cmpLimitValues(left.Values[orderBy].Value, right.Values[orderBy].Value, args.Limit.Order),
+				cmp.Compare(left.Name, right.Name),
+			)
+		})
+	}
 
 	return AggregationResult{
 		Buckets:   buckets,
@@ -395,12 +522,12 @@ func sortBuckets(args AggregateArgs, buckets []AggregationBucket) {
 	sortByLimitValue := func(left, right AggregationBucket) int {
 		return cmp.Or(
 			cmp.Compare(left.MID, right.MID),
-			cmpLimitValues(left.Value, right.Value, args.AggLimit.Order),
+			cmpLimitValues(left.Value, right.Value, args.Limit.Order),
 			cmp.Compare(left.Name, right.Name),
 		)
 	}
 
-	if args.AggLimit.Limit > 0 {
+	if args.Limit.Limit > 0 {
 		slices.SortFunc(buckets, sortByLimitValue)
 		return
 	}
@@ -420,29 +547,38 @@ func sortBuckets(args AggregateArgs, buckets []AggregationBucket) {
 }
 
 func aggBucket(bin AggBin, samples *SamplesContainer, args AggregateArgs) AggregationBucket {
-	var (
-		value     float64
-		quantiles []float64
-	)
-
-	if args.Func == AggFuncQuantile {
-		if len(args.Quantiles) == 0 {
-			panic(fmt.Errorf("BUG: empty quantiles"))
-		}
-		quantiles = make([]float64, 0, len(args.Quantiles))
-		for _, q := range args.Quantiles {
-			quantiles = append(quantiles, quantile(samples, q))
-		}
-		value = quantiles[0]
-	} else {
-		value = samples.getValue(args.Func, 0)
-	}
-
+	value := aggBucketValue(samples, args.Func, args.Quantiles)
 	return AggregationBucket{
 		Name:      bin.Token,
 		MID:       bin.MID,
+		Value:     value.Value,
+		Quantiles: value.Quantiles,
+		NotExists: value.NotExists,
+	}
+}
+
+func aggBucketValue(samples *SamplesContainer, fn AggFunc, quantiles []float64) AggregationBucketValue {
+	var (
+		value     float64
+		quantileV []float64
+	)
+
+	if fn == AggFuncQuantile {
+		if len(quantiles) == 0 {
+			panic(fmt.Errorf("BUG: empty quantiles"))
+		}
+		quantileV = make([]float64, 0, len(quantiles))
+		for _, q := range quantiles {
+			quantileV = append(quantileV, quantile(samples, q))
+		}
+		value = quantileV[0]
+	} else {
+		value = samples.getValue(fn, 0)
+	}
+
+	return AggregationBucketValue{
 		Value:     value,
-		Quantiles: quantiles,
+		Quantiles: quantileV,
 		NotExists: samples.NotExists,
 	}
 }
@@ -451,19 +587,29 @@ func (q *AggregatableSamples) Merge(aggs []AggregatableSamples, args AggregateAr
 	if len(aggs) == 0 {
 		return
 	}
-	if q.Values.Func == 0 && q.Count() == 0 {
-		q.Values.Func = aggs[0].Values.Func
-		q.Values = newAggValues(q.Values.Func, 0)
+	if len(q.Values) == 0 {
+		for i := range aggs {
+			if len(aggs[i].Values) > 0 {
+				q.Values = make([]AggValues, len(aggs[i].Values))
+				for k := range aggs[i].Values {
+					q.Values[k] = NewAggValues(aggs[i].Values[k].Columns, 0)
+				}
+				break
+			}
+		}
 	}
 	for i := range aggs {
-		if aggs[i].Values.Func != q.Values.Func {
-			panic(fmt.Errorf("cannot merge %s aggregation into %s aggregation", aggs[i].Values.Func, q.Values.Func))
+		if err := checkSlotsCompatible(q.Values, aggs[i].Values); err != nil {
+			panic(err)
 		}
 	}
 
-	poolIndex := make(map[string]uint32, len(q.ValuesPool))
-	for i, v := range q.ValuesPool {
-		poolIndex[v] = uint32(i)
+	poolIndexes := make([]map[string]uint32, len(q.Values))
+	for i := range q.Values {
+		poolIndexes[i] = make(map[string]uint32, len(q.Values[i].ValuesPool))
+		for idx, value := range q.Values[i].ValuesPool {
+			poolIndexes[i][value] = uint32(idx)
+		}
 	}
 
 	tokenCnt := len(q.Tokens)
@@ -472,29 +618,35 @@ func (q *AggregatableSamples) Merge(aggs []AggregatableSamples, args AggregateAr
 	}
 
 	out := &AggregatableSamples{
-		Tokens:     make([]Column[[]byte], tokenCnt),
-		Values:     newAggValues(q.Values.Func, 0),
-		NotExists:  q.NotExists,
-		ValuesPool: q.ValuesPool,
+		Tokens:    make([]Column[[]byte], tokenCnt),
+		Values:    make([]AggValues, len(q.Values)),
+		NotExists: q.NotExists,
 	}
 	for i := range out.Tokens {
 		out.Tokens[i] = NewStringColumn(0)
 	}
+	for i := range out.Values {
+		out.Values[i] = NewAggValues(q.Values[i].Columns, 0)
+		out.Values[i].ValuesPool = q.Values[i].ValuesPool
+	}
 
 	cursors := make([]mergeCursor, 0, len(aggs)+1)
 	if q.Count() > 0 {
-		cursors = append(cursors, mergeCursor{aggs: q})
+		cursors = append(cursors, mergeCursor{aggs: q, remaps: make([][]uint32, len(q.Values))})
 	}
 	haveRows := q.Count() > 0
 	for i := range aggs {
 		out.NotExists += aggs[i].NotExists
 
-		remap := appendValuesPool(&out.ValuesPool, poolIndex, aggs[i].ValuesPool)
+		remaps := make([][]uint32, len(aggs[i].Values))
+		for slot := range aggs[i].Values {
+			remaps[slot] = appendValuesPool(&out.Values[slot].ValuesPool, poolIndexes[slot], aggs[i].Values[slot].ValuesPool)
+		}
 		if aggs[i].Count() == 0 {
 			continue
 		}
 		haveRows = true
-		cursors = append(cursors, mergeCursor{aggs: &aggs[i], remap: remap})
+		cursors = append(cursors, mergeCursor{aggs: &aggs[i], remaps: remaps})
 	}
 	if !haveRows {
 		*q = *out
@@ -503,13 +655,25 @@ func (q *AggregatableSamples) Merge(aggs []AggregatableSamples, args AggregateAr
 	for i := range cursors {
 		cursors[i].init()
 	}
-	limiter := newLimitProcessor(q.Values.Func, args)
+	limiter := newLimitProcessor(args)
 	if len(cursors) == 2 {
 		twoWayMergeColumns(out, &cursors[0], &cursors[1], limiter)
 	} else {
 		kWayMergeColumns(out, cursors, limiter)
 	}
 	*q = *out
+}
+
+func checkSlotsCompatible(dst, src []AggValues) error {
+	if len(dst) != len(src) {
+		return fmt.Errorf("cannot merge aggregation with %d field slots into %d field slots", len(src), len(dst))
+	}
+	for i := range dst {
+		if dst[i].Columns != src[i].Columns {
+			return fmt.Errorf("cannot merge aggregation field slot %d with different columns", i)
+		}
+	}
+	return nil
 }
 
 func appendValuesPool(pool *[]string, index map[string]uint32, src []string) []uint32 {
@@ -533,9 +697,9 @@ type mergeCursor struct {
 	aggs        *AggregatableSamples
 	tokensIters []Iter[[]byte]
 	midsIter    Iter[int64]
-	samples     *samplesIter
+	samples     []*samplesIter
 	idx         int
-	remap       []uint32
+	remaps      [][]uint32
 }
 
 func (c *mergeCursor) init() {
@@ -549,8 +713,11 @@ func (c *mergeCursor) init() {
 		c.midsIter = c.aggs.MIDs.NewIter()
 		c.midsIter.Next()
 	}
-	c.samples = c.aggs.Values.NewSamplesIter()
-	c.samples.Next()
+	c.samples = make([]*samplesIter, len(c.aggs.Values))
+	for i := range c.aggs.Values {
+		c.samples[i] = c.aggs.Values[i].NewSamplesIter()
+		c.samples[i].Next()
+	}
 }
 
 func (c *mergeCursor) next() bool {
@@ -564,7 +731,9 @@ func (c *mergeCursor) next() bool {
 	if c.midsIter != nil {
 		c.midsIter.Next()
 	}
-	c.samples.Next()
+	for i := range c.samples {
+		c.samples[i].Next()
+	}
 	return true
 }
 
@@ -644,10 +813,10 @@ func kWayMergeColumns(dst *AggregatableSamples, cursors []mergeCursor, limiter *
 }
 
 type mergeBinAccumulator struct {
-	currBin     mergeAggBin      // current agg bin being merged
-	currSamples SamplesContainer // current currSamples for currBin (reused for every unique agg bin)
-	tmp         SamplesContainer // temporary samples (reused on every merge)
-	merging     bool             // true if there is an active initialized currBin
+	currBin     mergeAggBin        // current agg bin being merged
+	currSamples []SamplesContainer // current samples for currBin (one per field slot)
+	tmp         []SamplesContainer // temporary samples (reused on every merge)
+	merging     bool               // true if there is an active initialized currBin
 	limiter     *aggLimitProcessor
 }
 
@@ -657,16 +826,22 @@ func (a *mergeBinAccumulator) add(dst *AggregatableSamples, cursor *mergeCursor)
 		return
 	}
 	if a.currBin.binEquals(cursor) {
-		setCursorSamples(&a.tmp, cursor)
-		a.currSamples.Merge(&a.tmp)
+		setCursorSamples(a.tmp, cursor)
+		for i := range a.currSamples {
+			a.currSamples[i].Merge(&a.tmp[i])
+		}
 		return
 	}
-	appendMergedBin(dst, &a.currBin, &a.currSamples, a.limiter)
+	appendMergedBin(dst, &a.currBin, a.currSamples, a.limiter)
 	a.setFrom(cursor)
 }
 
 func (a *mergeBinAccumulator) setFrom(cursor *mergeCursor) {
-	setCursorSamples(&a.currSamples, cursor)
+	if a.currSamples == nil {
+		a.currSamples = make([]SamplesContainer, len(cursor.samples))
+		a.tmp = make([]SamplesContainer, len(cursor.samples))
+	}
+	setCursorSamples(a.currSamples, cursor)
 	a.currBin.set(cursor)
 	a.merging = true
 }
@@ -675,7 +850,7 @@ func (a *mergeBinAccumulator) flush(dst *AggregatableSamples) {
 	if !a.merging {
 		return
 	}
-	appendMergedBin(dst, &a.currBin, &a.currSamples, a.limiter)
+	appendMergedBin(dst, &a.currBin, a.currSamples, a.limiter)
 	a.merging = false
 	if a.limiter != nil {
 		a.limiter.finish(dst)
@@ -710,32 +885,35 @@ func (b *mergeAggBin) binEquals(c *mergeCursor) bool {
 	return true
 }
 
-func setCursorSamples(samples *SamplesContainer, cursor *mergeCursor) {
-	src := cursor.samples.Samples()
-	samples.Total = src.Total
-	samples.NotExists = src.NotExists
-	samples.Sum = src.Sum
-	samples.Min = src.Min
-	samples.Max = src.Max
-	samples.Samples = append(samples.Samples[:0], src.Samples...)
-	if samples.Values != nil {
-		clear(samples.Values)
-	}
-	if src.Values != nil {
-		for id := range src.Values {
-			if len(cursor.remap) > 0 {
-				id = cursor.remap[id]
-			}
-			if samples.Values == nil {
-				samples.Values = make(map[uint32]struct{})
-			}
-			samples.Values[id] = struct{}{}
+func setCursorSamples(samples []SamplesContainer, cursor *mergeCursor) {
+	for i := range samples {
+		dst := &samples[i]
+		src := cursor.samples[i].Samples()
+		dst.Total = src.Total
+		dst.NotExists = src.NotExists
+		dst.Sum = src.Sum
+		dst.Min = src.Min
+		dst.Max = src.Max
+		dst.Samples = append(dst.Samples[:0], src.Samples...)
+		if dst.Values != nil {
+			clear(dst.Values)
 		}
+		if src.Values != nil {
+			for id := range src.Values {
+				if len(cursor.remaps[i]) > 0 {
+					id = cursor.remaps[i][id]
+				}
+				if dst.Values == nil {
+					dst.Values = make(map[uint32]struct{})
+				}
+				dst.Values[id] = struct{}{}
+			}
+		}
+		dst.rng.Seed(73)
 	}
-	samples.rng.Seed(73)
 }
 
-func appendMergedBin(dst *AggregatableSamples, bin *mergeAggBin, samples *SamplesContainer, limiter *aggLimitProcessor) {
+func appendMergedBin(dst *AggregatableSamples, bin *mergeAggBin, samples []SamplesContainer, limiter *aggLimitProcessor) {
 	if limiter != nil {
 		limiter.add(dst, bin, samples)
 		return
@@ -744,7 +922,9 @@ func appendMergedBin(dst *AggregatableSamples, bin *mergeAggBin, samples *Sample
 		dst.Tokens[i].Append(bin.tokens[i])
 	}
 	dst.appendMID(bin.mid)
-	dst.Values.appendRow(samples)
+	for i := range dst.Values {
+		dst.Values[i].appendRow(&samples[i])
+	}
 }
 
 // aggLimitProcessor top-k processor for aggregations. Maintains a single heap for every agg (even ts agg).
@@ -752,12 +932,13 @@ func appendMergedBin(dst *AggregatableSamples, bin *mergeAggBin, samples *Sample
 // to the final QPR) and is reset when new MID (not seen so far) arrives.
 type aggLimitProcessor struct {
 	fn          AggFunc
+	slot        int // field slot the top-k is ranked by
 	limit       uint32
 	active      bool
-	mid         MID                 // current MID under process
-	heap        aggLimitHeap        // top-k heap for current MID
-	selectedIDs map[uint32]struct{} // only used for unique count aggs
-	quantile    float64             // only used for quantile agg
+	mid         MID                   // current MID under process
+	heap        aggLimitHeap          // top-k heap for current MID
+	selectedIDs []map[uint32]struct{} // only used for unique count aggs
+	quantile    float64               // only used for quantile agg
 }
 
 type aggLimitHeap struct {
@@ -767,7 +948,7 @@ type aggLimitHeap struct {
 
 type aggLimitHeapItem struct {
 	bin     mergeAggBin
-	samples SamplesContainer
+	samples []SamplesContainer
 	value   aggLimitValue
 }
 
@@ -779,36 +960,41 @@ type aggLimitValue struct {
 	exact      bool
 }
 
-func newLimitProcessor(fn AggFunc, args AggregateArgs) *aggLimitProcessor {
-	if args.AggLimit.Limit == 0 {
+func newLimitProcessor(args AggregateArgs) *aggLimitProcessor {
+	if args.Limit.Limit == 0 {
 		return nil
 	}
-	if fn == AggFuncQuantile && len(args.Quantiles) == 0 {
+	target := AggregateFieldArgs{Func: args.Func, Quantiles: args.Quantiles}
+	if len(args.Fields) > 0 {
+		orderBy := min(int(args.Limit.OrderBy), len(args.Fields)-1)
+		target = args.Fields[orderBy]
+	}
+	if target.Func == AggFuncQuantile && len(target.Quantiles) == 0 {
 		panic(fmt.Errorf("empty quantiles for limit aggregation"))
 	}
 	var quantileValue float64
-	if fn == AggFuncQuantile {
-		quantileValue = args.Quantiles[0]
+	if target.Func == AggFuncQuantile {
+		quantileValue = target.Quantiles[0]
 	}
 	return &aggLimitProcessor{
-		fn:    fn,
-		limit: args.AggLimit.Limit,
+		fn:    target.Func,
+		slot:  target.Slot,
+		limit: args.Limit.Limit,
 		heap: aggLimitHeap{
-			order: args.AggLimit.Order,
+			order: args.Limit.Order,
 		},
-		selectedIDs: make(map[uint32]struct{}),
-		quantile:    quantileValue,
+		quantile: quantileValue,
 	}
 }
 
-func (p *aggLimitProcessor) add(dst *AggregatableSamples, bin *mergeAggBin, samples *SamplesContainer) {
+func (p *aggLimitProcessor) add(dst *AggregatableSamples, bin *mergeAggBin, samples []SamplesContainer) {
 	if p.active && bin.mid != p.mid {
 		p.flush(dst)
 	}
 	p.active = true
 	p.mid = bin.mid
 
-	value := newAggLimitValue(p.fn, samples, p.quantile)
+	value := newAggLimitValue(p.fn, &samples[p.slot], p.quantile)
 	full := uint32(len(p.heap.items)) >= p.limit
 	if full && !p.heap.less(p.heap.items[0], aggLimitHeapItem{bin: *bin, value: value}) {
 		return
@@ -816,7 +1002,7 @@ func (p *aggLimitProcessor) add(dst *AggregatableSamples, bin *mergeAggBin, samp
 
 	item := aggLimitHeapItem{
 		bin:     copyMergeAggBin(bin),
-		samples: copySamplesContainer(samples),
+		samples: copySamplesContainers(samples),
 		value:   value,
 	}
 	if !full {
@@ -838,9 +1024,15 @@ func (p *aggLimitProcessor) flush(dst *AggregatableSamples) {
 
 func (p *aggLimitProcessor) finish(dst *AggregatableSamples) {
 	p.flush(dst)
-	usedPool, remap := compactValuesPool(dst.ValuesPool, p.selectedIDs)
-	dst.ValuesPool = usedPool
-	dst.Values.UniqueIDs = remapUniqueIDs(dst.Values.UniqueIDs, remap)
+	for i := range dst.Values {
+		var selectedIDs map[uint32]struct{}
+		if i < len(p.selectedIDs) {
+			selectedIDs = p.selectedIDs[i]
+		}
+		usedPool, remap := compactValuesPool(dst.Values[i].ValuesPool, selectedIDs)
+		dst.Values[i].ValuesPool = usedPool
+		dst.Values[i].UniqueIDs = remapUniqueIDs(dst.Values[i].UniqueIDs, remap)
+	}
 }
 
 func (p *aggLimitProcessor) appendItems(dst *AggregatableSamples) {
@@ -849,9 +1041,17 @@ func (p *aggLimitProcessor) appendItems(dst *AggregatableSamples) {
 	})
 	for i := range p.heap.items {
 		item := &p.heap.items[i]
-		appendMergedBin(dst, &item.bin, &item.samples, nil)
+		appendMergedBin(dst, &item.bin, item.samples, nil)
 		// track ValuesPool IDs referenced by resulting top-k winners bins
-		maps.Copy(p.selectedIDs, item.samples.Values)
+		if p.selectedIDs == nil {
+			p.selectedIDs = make([]map[uint32]struct{}, len(item.samples))
+		}
+		for k := range item.samples {
+			if p.selectedIDs[k] == nil {
+				p.selectedIDs[k] = make(map[uint32]struct{})
+			}
+			maps.Copy(p.selectedIDs[k], item.samples[k].Values)
+		}
 	}
 }
 
@@ -987,15 +1187,18 @@ func copyMergeAggBin(src *mergeAggBin) mergeAggBin {
 	return dst
 }
 
-func copySamplesContainer(src *SamplesContainer) SamplesContainer {
-	dst := *NewSamplesContainers()
-	dst.NotExists = src.NotExists
-	dst.Sum = src.Sum
-	dst.Min = src.Min
-	dst.Max = src.Max
-	dst.Total = src.Total
-	dst.Samples = slices.Clone(src.Samples)
-	dst.Values = maps.Clone(src.Values)
+func copySamplesContainers(src []SamplesContainer) []SamplesContainer {
+	dst := make([]SamplesContainer, len(src))
+	for i := range src {
+		dst[i] = *NewSamplesContainers()
+		dst[i].NotExists = src[i].NotExists
+		dst[i].Sum = src[i].Sum
+		dst[i].Min = src[i].Min
+		dst[i].Max = src[i].Max
+		dst[i].Total = src[i].Total
+		dst[i].Samples = slices.Clone(src[i].Samples)
+		dst[i].Values = maps.Clone(src[i].Values)
+	}
 	return dst
 }
 
@@ -1032,18 +1235,15 @@ func (q *AggregatableSamples) MemUsage() int {
 
 	total := SizeOfAggregatableSamples
 
-	total += util.SizeOfString * cap(q.ValuesPool)
-	for _, s := range q.ValuesPool {
-		total += len(s)
-	}
-
 	for i := range q.Tokens {
 		total += q.Tokens[i].MemUsage()
 	}
 	if q.MIDs != nil {
 		total += q.MIDs.MemUsage()
 	}
-	total += q.Values.memUsage()
+	for i := range q.Values {
+		total += q.Values[i].memUsage()
+	}
 	return total
 }
 
@@ -1060,7 +1260,7 @@ type SamplesContainer struct {
 	// NotExists is the number of values without a token.
 	NotExists int64
 	Samples   []float64
-	// Values are indexes into AggregatableSamples.ValuesPool values pool
+	// Values are indexes into AggValues.ValuesPool values pool
 	Values map[uint32]struct{}
 }
 
@@ -1215,6 +1415,13 @@ func (h *SamplesContainer) InsertValueIndex(poolIdx uint32, cnt int64) {
 	h.Total += cnt
 }
 
+func (h *SamplesContainer) AddValueIndex(poolIdx uint32) {
+	if h.Values == nil {
+		h.Values = make(map[uint32]struct{})
+	}
+	h.Values[poolIdx] = struct{}{}
+}
+
 // ToCompressed compresses nested columns so that proxy can merge several QPRs with minimum memory footprint
 func (q *QPR) ToCompressed() {
 	for i := range q.Aggs {
@@ -1231,14 +1438,16 @@ func (q *QPR) ToCompressed() {
 			q.Aggs[i].MIDs = compressSegmented(q.Aggs[i].MIDs, deltaBitpack{})
 		}
 
-		values := &q.Aggs[i].Values
-		values.Totals = compressSegmented(values.Totals, deltaBitpack{})
-		values.NotExists = compressSegmented(values.NotExists, deltaBitpack{})
-		values.Sums = compressSegmented(values.Sums, zstdCodec[float64]{})
-		values.Mins = compressSegmented(values.Mins, zstdCodec[float64]{})
-		values.Maxs = compressSegmented(values.Maxs, zstdCodec[float64]{})
-		values.Quantiles = compressSegmented(values.Quantiles, zstdCodec[[]float64]{})
-		values.UniqueIDs = compressSegmented(values.UniqueIDs, zstdCodec[[]uint32]{})
+		for k := range q.Aggs[i].Values {
+			values := &q.Aggs[i].Values[k]
+			values.Totals = compressSegmented(values.Totals, deltaBitpack{})
+			values.NotExists = compressSegmented(values.NotExists, deltaBitpack{})
+			values.Sums = compressSegmented(values.Sums, zstdCodec[float64]{})
+			values.Mins = compressSegmented(values.Mins, zstdCodec[float64]{})
+			values.Maxs = compressSegmented(values.Maxs, zstdCodec[float64]{})
+			values.Quantiles = compressSegmented(values.Quantiles, zstdCodec[[]float64]{})
+			values.UniqueIDs = compressSegmented(values.UniqueIDs, zstdCodec[[]uint32]{})
+		}
 	}
 }
 

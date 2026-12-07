@@ -657,14 +657,19 @@ func (x *SearchQuery) GetDownsample() uint32 {
 
 // Aggregation query. Generally uses `field` and `group_by`, for details, refer to AggFunc definition.
 type AggQuery struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Field         string                 `protobuf:"bytes,1,opt,name=field,proto3" json:"field,omitempty"`                            // Field over which aggregation function is used on.
-	GroupBy       string                 `protobuf:"bytes,3,opt,name=group_by,json=groupBy,proto3" json:"group_by,omitempty"`         // Field over which to create group for further aggregation.
-	Func          AggFunc                `protobuf:"varint,4,opt,name=func,proto3,enum=seqproxyapi.v1.AggFunc" json:"func,omitempty"` // Function to apply on aggregated field.
-	Quantiles     []float64              `protobuf:"fixed64,5,rep,packed,name=quantiles,proto3" json:"quantiles,omitempty"`           // Field used only for `AGG_FUNC_QUANTILE`. Represents list of quantiles to calculate.
-	Interval      *string                `protobuf:"bytes,6,opt,name=interval,proto3,oneof" json:"interval,omitempty"`                // Field used only for time series.
-	Limit         uint32                 `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`
-	Order         Order                  `protobuf:"varint,9,opt,name=order,proto3,enum=seqproxyapi.v1.Order" json:"order,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Deprecated: Marked as deprecated in seqproxyapi/v1/seq_proxy_api.proto.
+	Field   string `protobuf:"bytes,1,opt,name=field,proto3" json:"field,omitempty"`                    // Field over which aggregation function is used on. Deprecated in favor of `fields`.
+	GroupBy string `protobuf:"bytes,3,opt,name=group_by,json=groupBy,proto3" json:"group_by,omitempty"` // Field over which to create group for further aggregation.
+	// Deprecated: Marked as deprecated in seqproxyapi/v1/seq_proxy_api.proto.
+	Func AggFunc `protobuf:"varint,4,opt,name=func,proto3,enum=seqproxyapi.v1.AggFunc" json:"func,omitempty"` // Function to apply on aggregated field. Deprecated in favor of `fields`.
+	// Deprecated: Marked as deprecated in seqproxyapi/v1/seq_proxy_api.proto.
+	Quantiles     []float64   `protobuf:"fixed64,5,rep,packed,name=quantiles,proto3" json:"quantiles,omitempty"`           // Field used only for `AGG_FUNC_QUANTILE`. Represents list of quantiles to calculate. Deprecated in favor of `fields`.
+	Interval      *string     `protobuf:"bytes,6,opt,name=interval,proto3,oneof" json:"interval,omitempty"`                // Field used only for time series.
+	Fields        []*AggField `protobuf:"bytes,7,rep,name=fields,proto3" json:"fields,omitempty"`                          // List of fields to aggregate. All fields share `group_by` and `interval`.
+	Limit         uint32      `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`                           // Top-k limit for the aggregation. 0 means no limit.
+	Order         Order       `protobuf:"varint,9,opt,name=order,proto3,enum=seqproxyapi.v1.Order" json:"order,omitempty"` // Top-k order. Applied only when `limit` is set.
+	OrderBy       uint32      `protobuf:"varint,10,opt,name=order_by,json=orderBy,proto3" json:"order_by,omitempty"`       // Index into `fields` the top-k is ranked by. Applied only when `limit` is set.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -699,6 +704,7 @@ func (*AggQuery) Descriptor() ([]byte, []int) {
 	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{5}
 }
 
+// Deprecated: Marked as deprecated in seqproxyapi/v1/seq_proxy_api.proto.
 func (x *AggQuery) GetField() string {
 	if x != nil {
 		return x.Field
@@ -713,6 +719,7 @@ func (x *AggQuery) GetGroupBy() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in seqproxyapi/v1/seq_proxy_api.proto.
 func (x *AggQuery) GetFunc() AggFunc {
 	if x != nil {
 		return x.Func
@@ -720,6 +727,7 @@ func (x *AggQuery) GetFunc() AggFunc {
 	return AggFunc_AGG_FUNC_COUNT
 }
 
+// Deprecated: Marked as deprecated in seqproxyapi/v1/seq_proxy_api.proto.
 func (x *AggQuery) GetQuantiles() []float64 {
 	if x != nil {
 		return x.Quantiles
@@ -732,6 +740,13 @@ func (x *AggQuery) GetInterval() string {
 		return *x.Interval
 	}
 	return ""
+}
+
+func (x *AggQuery) GetFields() []*AggField {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
 }
 
 func (x *AggQuery) GetLimit() uint32 {
@@ -748,6 +763,73 @@ func (x *AggQuery) GetOrder() Order {
 	return Order_ORDER_DESC
 }
 
+func (x *AggQuery) GetOrderBy() uint32 {
+	if x != nil {
+		return x.OrderBy
+	}
+	return 0
+}
+
+type AggField struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Field         string                 `protobuf:"bytes,1,opt,name=field,proto3" json:"field,omitempty"`                            // Field over which aggregation function is used on.
+	Func          AggFunc                `protobuf:"varint,2,opt,name=func,proto3,enum=seqproxyapi.v1.AggFunc" json:"func,omitempty"` // Function to apply on aggregated field.
+	Quantiles     []float64              `protobuf:"fixed64,3,rep,packed,name=quantiles,proto3" json:"quantiles,omitempty"`           // Field used only for `AGG_FUNC_QUANTILE`. Represents list of quantiles to calculate.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AggField) Reset() {
+	*x = AggField{}
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AggField) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AggField) ProtoMessage() {}
+
+func (x *AggField) ProtoReflect() protoreflect.Message {
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AggField.ProtoReflect.Descriptor instead.
+func (*AggField) Descriptor() ([]byte, []int) {
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *AggField) GetField() string {
+	if x != nil {
+		return x.Field
+	}
+	return ""
+}
+
+func (x *AggField) GetFunc() AggFunc {
+	if x != nil {
+		return x.Func
+	}
+	return AggFunc_AGG_FUNC_COUNT
+}
+
+func (x *AggField) GetQuantiles() []float64 {
+	if x != nil {
+		return x.Quantiles
+	}
+	return nil
+}
+
 // Histogram query
 type HistQuery struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -758,7 +840,7 @@ type HistQuery struct {
 
 func (x *HistQuery) Reset() {
 	*x = HistQuery{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[6]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -770,7 +852,7 @@ func (x *HistQuery) String() string {
 func (*HistQuery) ProtoMessage() {}
 
 func (x *HistQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[6]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -783,7 +865,7 @@ func (x *HistQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistQuery.ProtoReflect.Descriptor instead.
 func (*HistQuery) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{6}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *HistQuery) GetInterval() string {
@@ -805,7 +887,7 @@ type ExplainEntry struct {
 
 func (x *ExplainEntry) Reset() {
 	*x = ExplainEntry{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[7]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -817,7 +899,7 @@ func (x *ExplainEntry) String() string {
 func (*ExplainEntry) ProtoMessage() {}
 
 func (x *ExplainEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[7]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -830,7 +912,7 @@ func (x *ExplainEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExplainEntry.ProtoReflect.Descriptor instead.
 func (*ExplainEntry) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{7}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ExplainEntry) GetMessage() string {
@@ -868,7 +950,7 @@ type SearchRequest struct {
 
 func (x *SearchRequest) Reset() {
 	*x = SearchRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[8]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -880,7 +962,7 @@ func (x *SearchRequest) String() string {
 func (*SearchRequest) ProtoMessage() {}
 
 func (x *SearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[8]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -893,7 +975,7 @@ func (x *SearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchRequest.ProtoReflect.Descriptor instead.
 func (*SearchRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{8}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SearchRequest) GetQuery() *SearchQuery {
@@ -954,7 +1036,7 @@ type ComplexSearchRequest struct {
 
 func (x *ComplexSearchRequest) Reset() {
 	*x = ComplexSearchRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[9]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -966,7 +1048,7 @@ func (x *ComplexSearchRequest) String() string {
 func (*ComplexSearchRequest) ProtoMessage() {}
 
 func (x *ComplexSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[9]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -979,7 +1061,7 @@ func (x *ComplexSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComplexSearchRequest.ProtoReflect.Descriptor instead.
 func (*ComplexSearchRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{9}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ComplexSearchRequest) GetQuery() *SearchQuery {
@@ -1051,7 +1133,7 @@ type SearchResponse struct {
 
 func (x *SearchResponse) Reset() {
 	*x = SearchResponse{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[10]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1063,7 +1145,7 @@ func (x *SearchResponse) String() string {
 func (*SearchResponse) ProtoMessage() {}
 
 func (x *SearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[10]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1076,7 +1158,7 @@ func (x *SearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchResponse.ProtoReflect.Descriptor instead.
 func (*SearchResponse) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{10}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{11}
 }
 
 // Deprecated: Marked as deprecated in seqproxyapi/v1/seq_proxy_api.proto.
@@ -1124,7 +1206,7 @@ type ComplexSearchResponse struct {
 
 func (x *ComplexSearchResponse) Reset() {
 	*x = ComplexSearchResponse{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[11]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1136,7 +1218,7 @@ func (x *ComplexSearchResponse) String() string {
 func (*ComplexSearchResponse) ProtoMessage() {}
 
 func (x *ComplexSearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[11]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1149,7 +1231,7 @@ func (x *ComplexSearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComplexSearchResponse.ProtoReflect.Descriptor instead.
 func (*ComplexSearchResponse) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{11}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{12}
 }
 
 // Deprecated: Marked as deprecated in seqproxyapi/v1/seq_proxy_api.proto.
@@ -1225,7 +1307,7 @@ type StartAsyncSearchRequest struct {
 
 func (x *StartAsyncSearchRequest) Reset() {
 	*x = StartAsyncSearchRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[12]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1237,7 +1319,7 @@ func (x *StartAsyncSearchRequest) String() string {
 func (*StartAsyncSearchRequest) ProtoMessage() {}
 
 func (x *StartAsyncSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[12]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1250,7 +1332,7 @@ func (x *StartAsyncSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartAsyncSearchRequest.ProtoReflect.Descriptor instead.
 func (*StartAsyncSearchRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{12}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *StartAsyncSearchRequest) GetRetention() *durationpb.Duration {
@@ -1305,7 +1387,7 @@ type StartAsyncSearchResponse struct {
 
 func (x *StartAsyncSearchResponse) Reset() {
 	*x = StartAsyncSearchResponse{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[13]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1317,7 +1399,7 @@ func (x *StartAsyncSearchResponse) String() string {
 func (*StartAsyncSearchResponse) ProtoMessage() {}
 
 func (x *StartAsyncSearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[13]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1330,7 +1412,7 @@ func (x *StartAsyncSearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartAsyncSearchResponse.ProtoReflect.Descriptor instead.
 func (*StartAsyncSearchResponse) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{13}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *StartAsyncSearchResponse) GetSearchId() string {
@@ -1357,7 +1439,7 @@ type FetchAsyncSearchResultRequest struct {
 
 func (x *FetchAsyncSearchResultRequest) Reset() {
 	*x = FetchAsyncSearchResultRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[14]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1369,7 +1451,7 @@ func (x *FetchAsyncSearchResultRequest) String() string {
 func (*FetchAsyncSearchResultRequest) ProtoMessage() {}
 
 func (x *FetchAsyncSearchResultRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[14]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1382,7 +1464,7 @@ func (x *FetchAsyncSearchResultRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchAsyncSearchResultRequest.ProtoReflect.Descriptor instead.
 func (*FetchAsyncSearchResultRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{14}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *FetchAsyncSearchResultRequest) GetSearchId() string {
@@ -1433,7 +1515,7 @@ type FetchAsyncSearchResultResponse struct {
 
 func (x *FetchAsyncSearchResultResponse) Reset() {
 	*x = FetchAsyncSearchResultResponse{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[15]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1445,7 +1527,7 @@ func (x *FetchAsyncSearchResultResponse) String() string {
 func (*FetchAsyncSearchResultResponse) ProtoMessage() {}
 
 func (x *FetchAsyncSearchResultResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[15]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1458,7 +1540,7 @@ func (x *FetchAsyncSearchResultResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchAsyncSearchResultResponse.ProtoReflect.Descriptor instead.
 func (*FetchAsyncSearchResultResponse) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{15}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *FetchAsyncSearchResultResponse) GetStatus() AsyncSearchStatus {
@@ -1540,7 +1622,7 @@ type CancelAsyncSearchRequest struct {
 
 func (x *CancelAsyncSearchRequest) Reset() {
 	*x = CancelAsyncSearchRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[16]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1552,7 +1634,7 @@ func (x *CancelAsyncSearchRequest) String() string {
 func (*CancelAsyncSearchRequest) ProtoMessage() {}
 
 func (x *CancelAsyncSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[16]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1565,7 +1647,7 @@ func (x *CancelAsyncSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelAsyncSearchRequest.ProtoReflect.Descriptor instead.
 func (*CancelAsyncSearchRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{16}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CancelAsyncSearchRequest) GetSearchId() string {
@@ -1583,7 +1665,7 @@ type CancelAsyncSearchResponse struct {
 
 func (x *CancelAsyncSearchResponse) Reset() {
 	*x = CancelAsyncSearchResponse{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[17]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1595,7 +1677,7 @@ func (x *CancelAsyncSearchResponse) String() string {
 func (*CancelAsyncSearchResponse) ProtoMessage() {}
 
 func (x *CancelAsyncSearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[17]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1608,7 +1690,7 @@ func (x *CancelAsyncSearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelAsyncSearchResponse.ProtoReflect.Descriptor instead.
 func (*CancelAsyncSearchResponse) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{17}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{18}
 }
 
 type DeleteAsyncSearchRequest struct {
@@ -1620,7 +1702,7 @@ type DeleteAsyncSearchRequest struct {
 
 func (x *DeleteAsyncSearchRequest) Reset() {
 	*x = DeleteAsyncSearchRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[18]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1632,7 +1714,7 @@ func (x *DeleteAsyncSearchRequest) String() string {
 func (*DeleteAsyncSearchRequest) ProtoMessage() {}
 
 func (x *DeleteAsyncSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[18]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1645,7 +1727,7 @@ func (x *DeleteAsyncSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAsyncSearchRequest.ProtoReflect.Descriptor instead.
 func (*DeleteAsyncSearchRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{18}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DeleteAsyncSearchRequest) GetSearchId() string {
@@ -1663,7 +1745,7 @@ type DeleteAsyncSearchResponse struct {
 
 func (x *DeleteAsyncSearchResponse) Reset() {
 	*x = DeleteAsyncSearchResponse{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[19]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1675,7 +1757,7 @@ func (x *DeleteAsyncSearchResponse) String() string {
 func (*DeleteAsyncSearchResponse) ProtoMessage() {}
 
 func (x *DeleteAsyncSearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[19]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1688,7 +1770,7 @@ func (x *DeleteAsyncSearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAsyncSearchResponse.ProtoReflect.Descriptor instead.
 func (*DeleteAsyncSearchResponse) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{19}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{20}
 }
 
 type GetAsyncSearchesListRequest struct {
@@ -1706,7 +1788,7 @@ type GetAsyncSearchesListRequest struct {
 
 func (x *GetAsyncSearchesListRequest) Reset() {
 	*x = GetAsyncSearchesListRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[20]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1718,7 +1800,7 @@ func (x *GetAsyncSearchesListRequest) String() string {
 func (*GetAsyncSearchesListRequest) ProtoMessage() {}
 
 func (x *GetAsyncSearchesListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[20]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1731,7 +1813,7 @@ func (x *GetAsyncSearchesListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAsyncSearchesListRequest.ProtoReflect.Descriptor instead.
 func (*GetAsyncSearchesListRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{20}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GetAsyncSearchesListRequest) GetStatus() AsyncSearchStatus {
@@ -1772,7 +1854,7 @@ type GetAsyncSearchesListResponse struct {
 
 func (x *GetAsyncSearchesListResponse) Reset() {
 	*x = GetAsyncSearchesListResponse{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[21]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1784,7 +1866,7 @@ func (x *GetAsyncSearchesListResponse) String() string {
 func (*GetAsyncSearchesListResponse) ProtoMessage() {}
 
 func (x *GetAsyncSearchesListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[21]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1797,7 +1879,7 @@ func (x *GetAsyncSearchesListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAsyncSearchesListResponse.ProtoReflect.Descriptor instead.
 func (*GetAsyncSearchesListResponse) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{21}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *GetAsyncSearchesListResponse) GetSearches() []*AsyncSearchesListItem {
@@ -1834,7 +1916,7 @@ type AsyncSearchesListItem struct {
 
 func (x *AsyncSearchesListItem) Reset() {
 	*x = AsyncSearchesListItem{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[22]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1846,7 +1928,7 @@ func (x *AsyncSearchesListItem) String() string {
 func (*AsyncSearchesListItem) ProtoMessage() {}
 
 func (x *AsyncSearchesListItem) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[22]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1859,7 +1941,7 @@ func (x *AsyncSearchesListItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AsyncSearchesListItem.ProtoReflect.Descriptor instead.
 func (*AsyncSearchesListItem) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{22}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *AsyncSearchesListItem) GetSearchId() string {
@@ -1942,7 +2024,7 @@ type GetAggregationRequest struct {
 
 func (x *GetAggregationRequest) Reset() {
 	*x = GetAggregationRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[23]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1954,7 +2036,7 @@ func (x *GetAggregationRequest) String() string {
 func (*GetAggregationRequest) ProtoMessage() {}
 
 func (x *GetAggregationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[23]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1967,7 +2049,7 @@ func (x *GetAggregationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAggregationRequest.ProtoReflect.Descriptor instead.
 func (*GetAggregationRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{23}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *GetAggregationRequest) GetQuery() *SearchQuery {
@@ -1997,7 +2079,7 @@ type GetAggregationResponse struct {
 
 func (x *GetAggregationResponse) Reset() {
 	*x = GetAggregationResponse{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[24]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2009,7 +2091,7 @@ func (x *GetAggregationResponse) String() string {
 func (*GetAggregationResponse) ProtoMessage() {}
 
 func (x *GetAggregationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[24]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2022,7 +2104,7 @@ func (x *GetAggregationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAggregationResponse.ProtoReflect.Descriptor instead.
 func (*GetAggregationResponse) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{24}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{25}
 }
 
 // Deprecated: Marked as deprecated in seqproxyapi/v1/seq_proxy_api.proto.
@@ -2064,7 +2146,7 @@ type GetHistogramRequest struct {
 
 func (x *GetHistogramRequest) Reset() {
 	*x = GetHistogramRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[25]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2076,7 +2158,7 @@ func (x *GetHistogramRequest) String() string {
 func (*GetHistogramRequest) ProtoMessage() {}
 
 func (x *GetHistogramRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[25]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2089,7 +2171,7 @@ func (x *GetHistogramRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHistogramRequest.ProtoReflect.Descriptor instead.
 func (*GetHistogramRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{25}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *GetHistogramRequest) GetQuery() *SearchQuery {
@@ -2119,7 +2201,7 @@ type GetHistogramResponse struct {
 
 func (x *GetHistogramResponse) Reset() {
 	*x = GetHistogramResponse{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[26]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2131,7 +2213,7 @@ func (x *GetHistogramResponse) String() string {
 func (*GetHistogramResponse) ProtoMessage() {}
 
 func (x *GetHistogramResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[26]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2144,7 +2226,7 @@ func (x *GetHistogramResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHistogramResponse.ProtoReflect.Descriptor instead.
 func (*GetHistogramResponse) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{26}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{27}
 }
 
 // Deprecated: Marked as deprecated in seqproxyapi/v1/seq_proxy_api.proto.
@@ -2186,7 +2268,7 @@ type FetchRequest struct {
 
 func (x *FetchRequest) Reset() {
 	*x = FetchRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[27]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2198,7 +2280,7 @@ func (x *FetchRequest) String() string {
 func (*FetchRequest) ProtoMessage() {}
 
 func (x *FetchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[27]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2211,7 +2293,7 @@ func (x *FetchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchRequest.ProtoReflect.Descriptor instead.
 func (*FetchRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{27}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *FetchRequest) GetIds() []string {
@@ -2236,7 +2318,7 @@ type MappingRequest struct {
 
 func (x *MappingRequest) Reset() {
 	*x = MappingRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[28]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2248,7 +2330,7 @@ func (x *MappingRequest) String() string {
 func (*MappingRequest) ProtoMessage() {}
 
 func (x *MappingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[28]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2261,7 +2343,7 @@ func (x *MappingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MappingRequest.ProtoReflect.Descriptor instead.
 func (*MappingRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{28}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{29}
 }
 
 type MappingResponse struct {
@@ -2273,7 +2355,7 @@ type MappingResponse struct {
 
 func (x *MappingResponse) Reset() {
 	*x = MappingResponse{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[29]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2285,7 +2367,7 @@ func (x *MappingResponse) String() string {
 func (*MappingResponse) ProtoMessage() {}
 
 func (x *MappingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[29]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2298,7 +2380,7 @@ func (x *MappingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MappingResponse.ProtoReflect.Descriptor instead.
 func (*MappingResponse) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{29}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *MappingResponse) GetData() []byte {
@@ -2316,7 +2398,7 @@ type StatusRequest struct {
 
 func (x *StatusRequest) Reset() {
 	*x = StatusRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[30]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2328,7 +2410,7 @@ func (x *StatusRequest) String() string {
 func (*StatusRequest) ProtoMessage() {}
 
 func (x *StatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[30]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2341,7 +2423,7 @@ func (x *StatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusRequest.ProtoReflect.Descriptor instead.
 func (*StatusRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{30}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{31}
 }
 
 type StatusResponse struct {
@@ -2355,7 +2437,7 @@ type StatusResponse struct {
 
 func (x *StatusResponse) Reset() {
 	*x = StatusResponse{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[31]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2367,7 +2449,7 @@ func (x *StatusResponse) String() string {
 func (*StatusResponse) ProtoMessage() {}
 
 func (x *StatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[31]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2380,7 +2462,7 @@ func (x *StatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusResponse.ProtoReflect.Descriptor instead.
 func (*StatusResponse) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{31}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *StatusResponse) GetNumberOfStores() int32 {
@@ -2415,7 +2497,7 @@ type StoreStatus struct {
 
 func (x *StoreStatus) Reset() {
 	*x = StoreStatus{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[32]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2427,7 +2509,7 @@ func (x *StoreStatus) String() string {
 func (*StoreStatus) ProtoMessage() {}
 
 func (x *StoreStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[32]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2440,7 +2522,7 @@ func (x *StoreStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoreStatus.ProtoReflect.Descriptor instead.
 func (*StoreStatus) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{32}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *StoreStatus) GetHost() string {
@@ -2473,7 +2555,7 @@ type StoreStatusValues struct {
 
 func (x *StoreStatusValues) Reset() {
 	*x = StoreStatusValues{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[33]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2485,7 +2567,7 @@ func (x *StoreStatusValues) String() string {
 func (*StoreStatusValues) ProtoMessage() {}
 
 func (x *StoreStatusValues) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[33]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2498,7 +2580,7 @@ func (x *StoreStatusValues) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoreStatusValues.ProtoReflect.Descriptor instead.
 func (*StoreStatusValues) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{33}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *StoreStatusValues) GetOldestTime() *timestamppb.Timestamp {
@@ -2519,7 +2601,7 @@ type ExportRequest struct {
 
 func (x *ExportRequest) Reset() {
 	*x = ExportRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[34]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2531,7 +2613,7 @@ func (x *ExportRequest) String() string {
 func (*ExportRequest) ProtoMessage() {}
 
 func (x *ExportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[34]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2544,7 +2626,7 @@ func (x *ExportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportRequest.ProtoReflect.Descriptor instead.
 func (*ExportRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{34}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ExportRequest) GetQuery() *SearchQuery {
@@ -2579,7 +2661,7 @@ type ExportAsyncSearchRequest struct {
 
 func (x *ExportAsyncSearchRequest) Reset() {
 	*x = ExportAsyncSearchRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[35]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2591,7 +2673,7 @@ func (x *ExportAsyncSearchRequest) String() string {
 func (*ExportAsyncSearchRequest) ProtoMessage() {}
 
 func (x *ExportAsyncSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[35]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2604,7 +2686,7 @@ func (x *ExportAsyncSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportAsyncSearchRequest.ProtoReflect.Descriptor instead.
 func (*ExportAsyncSearchRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{35}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ExportAsyncSearchRequest) GetSearchId() string {
@@ -2637,7 +2719,7 @@ type ExportResponse struct {
 
 func (x *ExportResponse) Reset() {
 	*x = ExportResponse{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[36]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2649,7 +2731,7 @@ func (x *ExportResponse) String() string {
 func (*ExportResponse) ProtoMessage() {}
 
 func (x *ExportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[36]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2662,7 +2744,7 @@ func (x *ExportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportResponse.ProtoReflect.Descriptor instead.
 func (*ExportResponse) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{36}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ExportResponse) GetDoc() *Document {
@@ -2685,7 +2767,7 @@ type StreamSearchRequest struct {
 
 func (x *StreamSearchRequest) Reset() {
 	*x = StreamSearchRequest{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[37]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2697,7 +2779,7 @@ func (x *StreamSearchRequest) String() string {
 func (*StreamSearchRequest) ProtoMessage() {}
 
 func (x *StreamSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[37]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2710,7 +2792,7 @@ func (x *StreamSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamSearchRequest.ProtoReflect.Descriptor instead.
 func (*StreamSearchRequest) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{37}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *StreamSearchRequest) GetRequestType() isStreamSearchRequest_RequestType {
@@ -2768,7 +2850,7 @@ type StreamSearchQuery struct {
 
 func (x *StreamSearchQuery) Reset() {
 	*x = StreamSearchQuery{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[38]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2780,7 +2862,7 @@ func (x *StreamSearchQuery) String() string {
 func (*StreamSearchQuery) ProtoMessage() {}
 
 func (x *StreamSearchQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[38]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2793,7 +2875,7 @@ func (x *StreamSearchQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamSearchQuery.ProtoReflect.Descriptor instead.
 func (*StreamSearchQuery) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{38}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *StreamSearchQuery) GetQuery() string {
@@ -2847,7 +2929,7 @@ type StreamControl struct {
 
 func (x *StreamControl) Reset() {
 	*x = StreamControl{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[39]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2859,7 +2941,7 @@ func (x *StreamControl) String() string {
 func (*StreamControl) ProtoMessage() {}
 
 func (x *StreamControl) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[39]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2872,7 +2954,7 @@ func (x *StreamControl) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamControl.ProtoReflect.Descriptor instead.
 func (*StreamControl) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{39}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *StreamControl) GetAction() ControlAction {
@@ -2896,7 +2978,7 @@ type StreamSearchResponse struct {
 
 func (x *StreamSearchResponse) Reset() {
 	*x = StreamSearchResponse{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[40]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2908,7 +2990,7 @@ func (x *StreamSearchResponse) String() string {
 func (*StreamSearchResponse) ProtoMessage() {}
 
 func (x *StreamSearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[40]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2921,7 +3003,7 @@ func (x *StreamSearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamSearchResponse.ProtoReflect.Descriptor instead.
 func (*StreamSearchResponse) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{40}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *StreamSearchResponse) GetResponseType() isStreamSearchResponse_ResponseType {
@@ -2989,7 +3071,7 @@ type ResponseHeader struct {
 
 func (x *ResponseHeader) Reset() {
 	*x = ResponseHeader{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[41]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3001,7 +3083,7 @@ func (x *ResponseHeader) String() string {
 func (*ResponseHeader) ProtoMessage() {}
 
 func (x *ResponseHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[41]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3014,7 +3096,7 @@ func (x *ResponseHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResponseHeader.ProtoReflect.Descriptor instead.
 func (*ResponseHeader) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{41}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ResponseHeader) GetTyping() []*Typing {
@@ -3034,7 +3116,7 @@ type Typing struct {
 
 func (x *Typing) Reset() {
 	*x = Typing{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[42]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3046,7 +3128,7 @@ func (x *Typing) String() string {
 func (*Typing) ProtoMessage() {}
 
 func (x *Typing) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[42]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3059,7 +3141,7 @@ func (x *Typing) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Typing.ProtoReflect.Descriptor instead.
 func (*Typing) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{42}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *Typing) GetTitle() string {
@@ -3085,7 +3167,7 @@ type ResponseData struct {
 
 func (x *ResponseData) Reset() {
 	*x = ResponseData{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[43]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3097,7 +3179,7 @@ func (x *ResponseData) String() string {
 func (*ResponseData) ProtoMessage() {}
 
 func (x *ResponseData) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[43]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3110,7 +3192,7 @@ func (x *ResponseData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResponseData.ProtoReflect.Descriptor instead.
 func (*ResponseData) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{43}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ResponseData) GetBatch() *RecordsBatch {
@@ -3129,7 +3211,7 @@ type RecordsBatch struct {
 
 func (x *RecordsBatch) Reset() {
 	*x = RecordsBatch{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[44]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3141,7 +3223,7 @@ func (x *RecordsBatch) String() string {
 func (*RecordsBatch) ProtoMessage() {}
 
 func (x *RecordsBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[44]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3154,7 +3236,7 @@ func (x *RecordsBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordsBatch.ProtoReflect.Descriptor instead.
 func (*RecordsBatch) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{44}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *RecordsBatch) GetRecords() []*Record {
@@ -3173,7 +3255,7 @@ type Record struct {
 
 func (x *Record) Reset() {
 	*x = Record{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[45]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3185,7 +3267,7 @@ func (x *Record) String() string {
 func (*Record) ProtoMessage() {}
 
 func (x *Record) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[45]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3198,7 +3280,7 @@ func (x *Record) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Record.ProtoReflect.Descriptor instead.
 func (*Record) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{45}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *Record) GetRawData() [][]byte {
@@ -3219,7 +3301,7 @@ type ResponseSummary struct {
 
 func (x *ResponseSummary) Reset() {
 	*x = ResponseSummary{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[46]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3231,7 +3313,7 @@ func (x *ResponseSummary) String() string {
 func (*ResponseSummary) ProtoMessage() {}
 
 func (x *ResponseSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[46]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3244,7 +3326,7 @@ func (x *ResponseSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResponseSummary.ProtoReflect.Descriptor instead.
 func (*ResponseSummary) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{46}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ResponseSummary) GetTotal() uint64 {
@@ -3276,13 +3358,14 @@ type Aggregation_Bucket struct {
 	NotExists     int64                  `protobuf:"varint,4,opt,name=not_exists,json=notExists,proto3" json:"not_exists,omitempty"` // Number of documents without presence of that field.
 	Quantiles     []float64              `protobuf:"fixed64,5,rep,packed,name=quantiles,proto3" json:"quantiles,omitempty"`          // Value of quantiles for given request. Returned when quantiles aggregation func used.
 	Ts            *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=ts,proto3,oneof" json:"ts,omitempty"`                           // Will be used to determine bin of time series.
+	Values        []*Aggregation_Value   `protobuf:"bytes,7,rep,name=values,proto3" json:"values,omitempty"`                         // Per-field aggregation values, aligned with the request `fields` order.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Aggregation_Bucket) Reset() {
 	*x = Aggregation_Bucket{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[47]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3294,7 +3377,7 @@ func (x *Aggregation_Bucket) String() string {
 func (*Aggregation_Bucket) ProtoMessage() {}
 
 func (x *Aggregation_Bucket) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[47]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3345,6 +3428,74 @@ func (x *Aggregation_Bucket) GetTs() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Aggregation_Bucket) GetValues() []*Aggregation_Value {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+// Result of a single field aggregation inside a multi-field bucket.
+type Aggregation_Value struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Value         float64                `protobuf:"fixed64,1,opt,name=value,proto3" json:"value,omitempty"`                         // Calculated aggregation value.
+	NotExists     int64                  `protobuf:"varint,2,opt,name=not_exists,json=notExists,proto3" json:"not_exists,omitempty"` // Number of documents in the bucket without presence of that field.
+	Quantiles     []float64              `protobuf:"fixed64,3,rep,packed,name=quantiles,proto3" json:"quantiles,omitempty"`          // Value of quantiles for given request. Returned when quantiles aggregation func used.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Aggregation_Value) Reset() {
+	*x = Aggregation_Value{}
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Aggregation_Value) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Aggregation_Value) ProtoMessage() {}
+
+func (x *Aggregation_Value) ProtoReflect() protoreflect.Message {
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Aggregation_Value.ProtoReflect.Descriptor instead.
+func (*Aggregation_Value) Descriptor() ([]byte, []int) {
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{2, 1}
+}
+
+func (x *Aggregation_Value) GetValue() float64 {
+	if x != nil {
+		return x.Value
+	}
+	return 0
+}
+
+func (x *Aggregation_Value) GetNotExists() int64 {
+	if x != nil {
+		return x.NotExists
+	}
+	return 0
+}
+
+func (x *Aggregation_Value) GetQuantiles() []float64 {
+	if x != nil {
+		return x.Quantiles
+	}
+	return nil
+}
+
 // Key-value pair with time as a key and number of documents in this bucket as a value.
 type Histogram_Bucket struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -3356,7 +3507,7 @@ type Histogram_Bucket struct {
 
 func (x *Histogram_Bucket) Reset() {
 	*x = Histogram_Bucket{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[48]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3368,7 +3519,7 @@ func (x *Histogram_Bucket) String() string {
 func (*Histogram_Bucket) ProtoMessage() {}
 
 func (x *Histogram_Bucket) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[48]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3413,7 +3564,7 @@ type FetchRequest_FieldsFilter struct {
 
 func (x *FetchRequest_FieldsFilter) Reset() {
 	*x = FetchRequest_FieldsFilter{}
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[49]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3425,7 +3576,7 @@ func (x *FetchRequest_FieldsFilter) String() string {
 func (*FetchRequest_FieldsFilter) ProtoMessage() {}
 
 func (x *FetchRequest_FieldsFilter) ProtoReflect() protoreflect.Message {
-	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[49]
+	mi := &file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3438,7 +3589,7 @@ func (x *FetchRequest_FieldsFilter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchRequest_FieldsFilter.ProtoReflect.Descriptor instead.
 func (*FetchRequest_FieldsFilter) Descriptor() ([]byte, []int) {
-	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{27, 0}
+	return file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP(), []int{28, 0}
 }
 
 func (x *FetchRequest_FieldsFilter) GetFields() []string {
@@ -3466,19 +3617,25 @@ const file_seqproxyapi_v1_seq_proxy_api_proto_rawDesc = "" +
 	"\bDocument\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\x12.\n" +
-	"\x04time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\"\x98\x02\n" +
+	"\x04time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\"\xaf\x03\n" +
 	"\vAggregation\x12<\n" +
 	"\abuckets\x18\x01 \x03(\v2\".seqproxyapi.v1.Aggregation.BucketR\abuckets\x12\x1d\n" +
 	"\n" +
-	"not_exists\x18\x02 \x01(\x03R\tnotExists\x1a\xab\x01\n" +
+	"not_exists\x18\x02 \x01(\x03R\tnotExists\x1a\xe6\x01\n" +
 	"\x06Bucket\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x03 \x01(\x01R\x05value\x12\x1d\n" +
 	"\n" +
 	"not_exists\x18\x04 \x01(\x03R\tnotExists\x12\x1c\n" +
 	"\tquantiles\x18\x05 \x03(\x01R\tquantiles\x12/\n" +
-	"\x02ts\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\x02ts\x88\x01\x01B\x05\n" +
-	"\x03_tsJ\x04\b\x01\x10\x02\"\x9a\x01\n" +
+	"\x02ts\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\x02ts\x88\x01\x01\x129\n" +
+	"\x06values\x18\a \x03(\v2!.seqproxyapi.v1.Aggregation.ValueR\x06valuesB\x05\n" +
+	"\x03_tsJ\x04\b\x01\x10\x02\x1aZ\n" +
+	"\x05Value\x12\x14\n" +
+	"\x05value\x18\x01 \x01(\x01R\x05value\x12\x1d\n" +
+	"\n" +
+	"not_exists\x18\x02 \x01(\x03R\tnotExists\x12\x1c\n" +
+	"\tquantiles\x18\x03 \x03(\x01R\tquantiles\"\x9a\x01\n" +
 	"\tHistogram\x12:\n" +
 	"\abuckets\x18\x01 \x03(\v2 .seqproxyapi.v1.Histogram.BucketR\abuckets\x1aQ\n" +
 	"\x06Bucket\x12\x1b\n" +
@@ -3491,16 +3648,23 @@ const file_seqproxyapi_v1_seq_proxy_api_proto_rawDesc = "" +
 	"\aexplain\x18\x04 \x01(\bR\aexplain\x12\x1e\n" +
 	"\n" +
 	"downsample\x18\x05 \x01(\rR\n" +
-	"downsample\"\xfd\x01\n" +
-	"\bAggQuery\x12\x14\n" +
-	"\x05field\x18\x01 \x01(\tR\x05field\x12\x19\n" +
-	"\bgroup_by\x18\x03 \x01(\tR\agroupBy\x12+\n" +
-	"\x04func\x18\x04 \x01(\x0e2\x17.seqproxyapi.v1.AggFuncR\x04func\x12\x1c\n" +
-	"\tquantiles\x18\x05 \x03(\x01R\tquantiles\x12\x1f\n" +
-	"\binterval\x18\x06 \x01(\tH\x00R\binterval\x88\x01\x01\x12\x14\n" +
+	"downsample\"\xd6\x02\n" +
+	"\bAggQuery\x12\x18\n" +
+	"\x05field\x18\x01 \x01(\tB\x02\x18\x01R\x05field\x12\x19\n" +
+	"\bgroup_by\x18\x03 \x01(\tR\agroupBy\x12/\n" +
+	"\x04func\x18\x04 \x01(\x0e2\x17.seqproxyapi.v1.AggFuncB\x02\x18\x01R\x04func\x12 \n" +
+	"\tquantiles\x18\x05 \x03(\x01B\x02\x18\x01R\tquantiles\x12\x1f\n" +
+	"\binterval\x18\x06 \x01(\tH\x00R\binterval\x88\x01\x01\x120\n" +
+	"\x06fields\x18\a \x03(\v2\x18.seqproxyapi.v1.AggFieldR\x06fields\x12\x14\n" +
 	"\x05limit\x18\b \x01(\rR\x05limit\x12+\n" +
-	"\x05order\x18\t \x01(\x0e2\x15.seqproxyapi.v1.OrderR\x05orderB\v\n" +
-	"\t_intervalJ\x04\b\x02\x10\x03\"'\n" +
+	"\x05order\x18\t \x01(\x0e2\x15.seqproxyapi.v1.OrderR\x05order\x12\x19\n" +
+	"\border_by\x18\n" +
+	" \x01(\rR\aorderByB\v\n" +
+	"\t_intervalJ\x04\b\x02\x10\x03\"k\n" +
+	"\bAggField\x12\x14\n" +
+	"\x05field\x18\x01 \x01(\tR\x05field\x12+\n" +
+	"\x04func\x18\x02 \x01(\x0e2\x17.seqproxyapi.v1.AggFuncR\x04func\x12\x1c\n" +
+	"\tquantiles\x18\x03 \x03(\x01R\tquantiles\"'\n" +
 	"\tHistQuery\x12\x1a\n" +
 	"\binterval\x18\x01 \x01(\tR\binterval\"\x99\x01\n" +
 	"\fExplainEntry\x12\x18\n" +
@@ -3769,7 +3933,7 @@ func file_seqproxyapi_v1_seq_proxy_api_proto_rawDescGZIP() []byte {
 }
 
 var file_seqproxyapi_v1_seq_proxy_api_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
+var file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes = make([]protoimpl.MessageInfo, 52)
 var file_seqproxyapi_v1_seq_proxy_api_proto_goTypes = []any{
 	(ErrorCode)(0),                         // 0: seqproxyapi.v1.ErrorCode
 	(AggFunc)(0),                           // 1: seqproxyapi.v1.AggFunc
@@ -3783,165 +3947,170 @@ var file_seqproxyapi_v1_seq_proxy_api_proto_goTypes = []any{
 	(*Histogram)(nil),                      // 9: seqproxyapi.v1.Histogram
 	(*SearchQuery)(nil),                    // 10: seqproxyapi.v1.SearchQuery
 	(*AggQuery)(nil),                       // 11: seqproxyapi.v1.AggQuery
-	(*HistQuery)(nil),                      // 12: seqproxyapi.v1.HistQuery
-	(*ExplainEntry)(nil),                   // 13: seqproxyapi.v1.ExplainEntry
-	(*SearchRequest)(nil),                  // 14: seqproxyapi.v1.SearchRequest
-	(*ComplexSearchRequest)(nil),           // 15: seqproxyapi.v1.ComplexSearchRequest
-	(*SearchResponse)(nil),                 // 16: seqproxyapi.v1.SearchResponse
-	(*ComplexSearchResponse)(nil),          // 17: seqproxyapi.v1.ComplexSearchResponse
-	(*StartAsyncSearchRequest)(nil),        // 18: seqproxyapi.v1.StartAsyncSearchRequest
-	(*StartAsyncSearchResponse)(nil),       // 19: seqproxyapi.v1.StartAsyncSearchResponse
-	(*FetchAsyncSearchResultRequest)(nil),  // 20: seqproxyapi.v1.FetchAsyncSearchResultRequest
-	(*FetchAsyncSearchResultResponse)(nil), // 21: seqproxyapi.v1.FetchAsyncSearchResultResponse
-	(*CancelAsyncSearchRequest)(nil),       // 22: seqproxyapi.v1.CancelAsyncSearchRequest
-	(*CancelAsyncSearchResponse)(nil),      // 23: seqproxyapi.v1.CancelAsyncSearchResponse
-	(*DeleteAsyncSearchRequest)(nil),       // 24: seqproxyapi.v1.DeleteAsyncSearchRequest
-	(*DeleteAsyncSearchResponse)(nil),      // 25: seqproxyapi.v1.DeleteAsyncSearchResponse
-	(*GetAsyncSearchesListRequest)(nil),    // 26: seqproxyapi.v1.GetAsyncSearchesListRequest
-	(*GetAsyncSearchesListResponse)(nil),   // 27: seqproxyapi.v1.GetAsyncSearchesListResponse
-	(*AsyncSearchesListItem)(nil),          // 28: seqproxyapi.v1.AsyncSearchesListItem
-	(*GetAggregationRequest)(nil),          // 29: seqproxyapi.v1.GetAggregationRequest
-	(*GetAggregationResponse)(nil),         // 30: seqproxyapi.v1.GetAggregationResponse
-	(*GetHistogramRequest)(nil),            // 31: seqproxyapi.v1.GetHistogramRequest
-	(*GetHistogramResponse)(nil),           // 32: seqproxyapi.v1.GetHistogramResponse
-	(*FetchRequest)(nil),                   // 33: seqproxyapi.v1.FetchRequest
-	(*MappingRequest)(nil),                 // 34: seqproxyapi.v1.MappingRequest
-	(*MappingResponse)(nil),                // 35: seqproxyapi.v1.MappingResponse
-	(*StatusRequest)(nil),                  // 36: seqproxyapi.v1.StatusRequest
-	(*StatusResponse)(nil),                 // 37: seqproxyapi.v1.StatusResponse
-	(*StoreStatus)(nil),                    // 38: seqproxyapi.v1.StoreStatus
-	(*StoreStatusValues)(nil),              // 39: seqproxyapi.v1.StoreStatusValues
-	(*ExportRequest)(nil),                  // 40: seqproxyapi.v1.ExportRequest
-	(*ExportAsyncSearchRequest)(nil),       // 41: seqproxyapi.v1.ExportAsyncSearchRequest
-	(*ExportResponse)(nil),                 // 42: seqproxyapi.v1.ExportResponse
-	(*StreamSearchRequest)(nil),            // 43: seqproxyapi.v1.StreamSearchRequest
-	(*StreamSearchQuery)(nil),              // 44: seqproxyapi.v1.StreamSearchQuery
-	(*StreamControl)(nil),                  // 45: seqproxyapi.v1.StreamControl
-	(*StreamSearchResponse)(nil),           // 46: seqproxyapi.v1.StreamSearchResponse
-	(*ResponseHeader)(nil),                 // 47: seqproxyapi.v1.ResponseHeader
-	(*Typing)(nil),                         // 48: seqproxyapi.v1.Typing
-	(*ResponseData)(nil),                   // 49: seqproxyapi.v1.ResponseData
-	(*RecordsBatch)(nil),                   // 50: seqproxyapi.v1.RecordsBatch
-	(*Record)(nil),                         // 51: seqproxyapi.v1.Record
-	(*ResponseSummary)(nil),                // 52: seqproxyapi.v1.ResponseSummary
-	(*Aggregation_Bucket)(nil),             // 53: seqproxyapi.v1.Aggregation.Bucket
-	(*Histogram_Bucket)(nil),               // 54: seqproxyapi.v1.Histogram.Bucket
-	(*FetchRequest_FieldsFilter)(nil),      // 55: seqproxyapi.v1.FetchRequest.FieldsFilter
-	(*timestamppb.Timestamp)(nil),          // 56: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),            // 57: google.protobuf.Duration
+	(*AggField)(nil),                       // 12: seqproxyapi.v1.AggField
+	(*HistQuery)(nil),                      // 13: seqproxyapi.v1.HistQuery
+	(*ExplainEntry)(nil),                   // 14: seqproxyapi.v1.ExplainEntry
+	(*SearchRequest)(nil),                  // 15: seqproxyapi.v1.SearchRequest
+	(*ComplexSearchRequest)(nil),           // 16: seqproxyapi.v1.ComplexSearchRequest
+	(*SearchResponse)(nil),                 // 17: seqproxyapi.v1.SearchResponse
+	(*ComplexSearchResponse)(nil),          // 18: seqproxyapi.v1.ComplexSearchResponse
+	(*StartAsyncSearchRequest)(nil),        // 19: seqproxyapi.v1.StartAsyncSearchRequest
+	(*StartAsyncSearchResponse)(nil),       // 20: seqproxyapi.v1.StartAsyncSearchResponse
+	(*FetchAsyncSearchResultRequest)(nil),  // 21: seqproxyapi.v1.FetchAsyncSearchResultRequest
+	(*FetchAsyncSearchResultResponse)(nil), // 22: seqproxyapi.v1.FetchAsyncSearchResultResponse
+	(*CancelAsyncSearchRequest)(nil),       // 23: seqproxyapi.v1.CancelAsyncSearchRequest
+	(*CancelAsyncSearchResponse)(nil),      // 24: seqproxyapi.v1.CancelAsyncSearchResponse
+	(*DeleteAsyncSearchRequest)(nil),       // 25: seqproxyapi.v1.DeleteAsyncSearchRequest
+	(*DeleteAsyncSearchResponse)(nil),      // 26: seqproxyapi.v1.DeleteAsyncSearchResponse
+	(*GetAsyncSearchesListRequest)(nil),    // 27: seqproxyapi.v1.GetAsyncSearchesListRequest
+	(*GetAsyncSearchesListResponse)(nil),   // 28: seqproxyapi.v1.GetAsyncSearchesListResponse
+	(*AsyncSearchesListItem)(nil),          // 29: seqproxyapi.v1.AsyncSearchesListItem
+	(*GetAggregationRequest)(nil),          // 30: seqproxyapi.v1.GetAggregationRequest
+	(*GetAggregationResponse)(nil),         // 31: seqproxyapi.v1.GetAggregationResponse
+	(*GetHistogramRequest)(nil),            // 32: seqproxyapi.v1.GetHistogramRequest
+	(*GetHistogramResponse)(nil),           // 33: seqproxyapi.v1.GetHistogramResponse
+	(*FetchRequest)(nil),                   // 34: seqproxyapi.v1.FetchRequest
+	(*MappingRequest)(nil),                 // 35: seqproxyapi.v1.MappingRequest
+	(*MappingResponse)(nil),                // 36: seqproxyapi.v1.MappingResponse
+	(*StatusRequest)(nil),                  // 37: seqproxyapi.v1.StatusRequest
+	(*StatusResponse)(nil),                 // 38: seqproxyapi.v1.StatusResponse
+	(*StoreStatus)(nil),                    // 39: seqproxyapi.v1.StoreStatus
+	(*StoreStatusValues)(nil),              // 40: seqproxyapi.v1.StoreStatusValues
+	(*ExportRequest)(nil),                  // 41: seqproxyapi.v1.ExportRequest
+	(*ExportAsyncSearchRequest)(nil),       // 42: seqproxyapi.v1.ExportAsyncSearchRequest
+	(*ExportResponse)(nil),                 // 43: seqproxyapi.v1.ExportResponse
+	(*StreamSearchRequest)(nil),            // 44: seqproxyapi.v1.StreamSearchRequest
+	(*StreamSearchQuery)(nil),              // 45: seqproxyapi.v1.StreamSearchQuery
+	(*StreamControl)(nil),                  // 46: seqproxyapi.v1.StreamControl
+	(*StreamSearchResponse)(nil),           // 47: seqproxyapi.v1.StreamSearchResponse
+	(*ResponseHeader)(nil),                 // 48: seqproxyapi.v1.ResponseHeader
+	(*Typing)(nil),                         // 49: seqproxyapi.v1.Typing
+	(*ResponseData)(nil),                   // 50: seqproxyapi.v1.ResponseData
+	(*RecordsBatch)(nil),                   // 51: seqproxyapi.v1.RecordsBatch
+	(*Record)(nil),                         // 52: seqproxyapi.v1.Record
+	(*ResponseSummary)(nil),                // 53: seqproxyapi.v1.ResponseSummary
+	(*Aggregation_Bucket)(nil),             // 54: seqproxyapi.v1.Aggregation.Bucket
+	(*Aggregation_Value)(nil),              // 55: seqproxyapi.v1.Aggregation.Value
+	(*Histogram_Bucket)(nil),               // 56: seqproxyapi.v1.Histogram.Bucket
+	(*FetchRequest_FieldsFilter)(nil),      // 57: seqproxyapi.v1.FetchRequest.FieldsFilter
+	(*timestamppb.Timestamp)(nil),          // 58: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),            // 59: google.protobuf.Duration
 }
 var file_seqproxyapi_v1_seq_proxy_api_proto_depIdxs = []int32{
 	0,  // 0: seqproxyapi.v1.Error.code:type_name -> seqproxyapi.v1.ErrorCode
-	56, // 1: seqproxyapi.v1.Document.time:type_name -> google.protobuf.Timestamp
-	53, // 2: seqproxyapi.v1.Aggregation.buckets:type_name -> seqproxyapi.v1.Aggregation.Bucket
-	54, // 3: seqproxyapi.v1.Histogram.buckets:type_name -> seqproxyapi.v1.Histogram.Bucket
-	56, // 4: seqproxyapi.v1.SearchQuery.from:type_name -> google.protobuf.Timestamp
-	56, // 5: seqproxyapi.v1.SearchQuery.to:type_name -> google.protobuf.Timestamp
+	58, // 1: seqproxyapi.v1.Document.time:type_name -> google.protobuf.Timestamp
+	54, // 2: seqproxyapi.v1.Aggregation.buckets:type_name -> seqproxyapi.v1.Aggregation.Bucket
+	56, // 3: seqproxyapi.v1.Histogram.buckets:type_name -> seqproxyapi.v1.Histogram.Bucket
+	58, // 4: seqproxyapi.v1.SearchQuery.from:type_name -> google.protobuf.Timestamp
+	58, // 5: seqproxyapi.v1.SearchQuery.to:type_name -> google.protobuf.Timestamp
 	1,  // 6: seqproxyapi.v1.AggQuery.func:type_name -> seqproxyapi.v1.AggFunc
-	2,  // 7: seqproxyapi.v1.AggQuery.order:type_name -> seqproxyapi.v1.Order
-	57, // 8: seqproxyapi.v1.ExplainEntry.duration:type_name -> google.protobuf.Duration
-	13, // 9: seqproxyapi.v1.ExplainEntry.children:type_name -> seqproxyapi.v1.ExplainEntry
-	10, // 10: seqproxyapi.v1.SearchRequest.query:type_name -> seqproxyapi.v1.SearchQuery
-	2,  // 11: seqproxyapi.v1.SearchRequest.order:type_name -> seqproxyapi.v1.Order
-	10, // 12: seqproxyapi.v1.ComplexSearchRequest.query:type_name -> seqproxyapi.v1.SearchQuery
-	11, // 13: seqproxyapi.v1.ComplexSearchRequest.aggs:type_name -> seqproxyapi.v1.AggQuery
-	12, // 14: seqproxyapi.v1.ComplexSearchRequest.hist:type_name -> seqproxyapi.v1.HistQuery
-	2,  // 15: seqproxyapi.v1.ComplexSearchRequest.order:type_name -> seqproxyapi.v1.Order
-	7,  // 16: seqproxyapi.v1.SearchResponse.docs:type_name -> seqproxyapi.v1.Document
-	6,  // 17: seqproxyapi.v1.SearchResponse.error:type_name -> seqproxyapi.v1.Error
-	7,  // 18: seqproxyapi.v1.ComplexSearchResponse.docs:type_name -> seqproxyapi.v1.Document
-	8,  // 19: seqproxyapi.v1.ComplexSearchResponse.aggs:type_name -> seqproxyapi.v1.Aggregation
-	9,  // 20: seqproxyapi.v1.ComplexSearchResponse.hist:type_name -> seqproxyapi.v1.Histogram
-	6,  // 21: seqproxyapi.v1.ComplexSearchResponse.error:type_name -> seqproxyapi.v1.Error
-	13, // 22: seqproxyapi.v1.ComplexSearchResponse.explain:type_name -> seqproxyapi.v1.ExplainEntry
-	57, // 23: seqproxyapi.v1.StartAsyncSearchRequest.retention:type_name -> google.protobuf.Duration
-	10, // 24: seqproxyapi.v1.StartAsyncSearchRequest.query:type_name -> seqproxyapi.v1.SearchQuery
-	11, // 25: seqproxyapi.v1.StartAsyncSearchRequest.aggs:type_name -> seqproxyapi.v1.AggQuery
-	12, // 26: seqproxyapi.v1.StartAsyncSearchRequest.hist:type_name -> seqproxyapi.v1.HistQuery
-	2,  // 27: seqproxyapi.v1.FetchAsyncSearchResultRequest.order:type_name -> seqproxyapi.v1.Order
-	3,  // 28: seqproxyapi.v1.FetchAsyncSearchResultResponse.status:type_name -> seqproxyapi.v1.AsyncSearchStatus
-	18, // 29: seqproxyapi.v1.FetchAsyncSearchResultResponse.request:type_name -> seqproxyapi.v1.StartAsyncSearchRequest
-	17, // 30: seqproxyapi.v1.FetchAsyncSearchResultResponse.response:type_name -> seqproxyapi.v1.ComplexSearchResponse
-	56, // 31: seqproxyapi.v1.FetchAsyncSearchResultResponse.started_at:type_name -> google.protobuf.Timestamp
-	56, // 32: seqproxyapi.v1.FetchAsyncSearchResultResponse.expires_at:type_name -> google.protobuf.Timestamp
-	56, // 33: seqproxyapi.v1.FetchAsyncSearchResultResponse.canceled_at:type_name -> google.protobuf.Timestamp
-	6,  // 34: seqproxyapi.v1.FetchAsyncSearchResultResponse.error:type_name -> seqproxyapi.v1.Error
-	56, // 35: seqproxyapi.v1.FetchAsyncSearchResultResponse.done_at:type_name -> google.protobuf.Timestamp
-	3,  // 36: seqproxyapi.v1.GetAsyncSearchesListRequest.status:type_name -> seqproxyapi.v1.AsyncSearchStatus
-	28, // 37: seqproxyapi.v1.GetAsyncSearchesListResponse.searches:type_name -> seqproxyapi.v1.AsyncSearchesListItem
-	6,  // 38: seqproxyapi.v1.GetAsyncSearchesListResponse.error:type_name -> seqproxyapi.v1.Error
-	3,  // 39: seqproxyapi.v1.AsyncSearchesListItem.status:type_name -> seqproxyapi.v1.AsyncSearchStatus
-	18, // 40: seqproxyapi.v1.AsyncSearchesListItem.request:type_name -> seqproxyapi.v1.StartAsyncSearchRequest
-	56, // 41: seqproxyapi.v1.AsyncSearchesListItem.started_at:type_name -> google.protobuf.Timestamp
-	56, // 42: seqproxyapi.v1.AsyncSearchesListItem.expires_at:type_name -> google.protobuf.Timestamp
-	56, // 43: seqproxyapi.v1.AsyncSearchesListItem.canceled_at:type_name -> google.protobuf.Timestamp
-	56, // 44: seqproxyapi.v1.AsyncSearchesListItem.done_at:type_name -> google.protobuf.Timestamp
-	10, // 45: seqproxyapi.v1.GetAggregationRequest.query:type_name -> seqproxyapi.v1.SearchQuery
-	11, // 46: seqproxyapi.v1.GetAggregationRequest.aggs:type_name -> seqproxyapi.v1.AggQuery
-	8,  // 47: seqproxyapi.v1.GetAggregationResponse.aggs:type_name -> seqproxyapi.v1.Aggregation
-	6,  // 48: seqproxyapi.v1.GetAggregationResponse.error:type_name -> seqproxyapi.v1.Error
-	10, // 49: seqproxyapi.v1.GetHistogramRequest.query:type_name -> seqproxyapi.v1.SearchQuery
-	12, // 50: seqproxyapi.v1.GetHistogramRequest.hist:type_name -> seqproxyapi.v1.HistQuery
-	9,  // 51: seqproxyapi.v1.GetHistogramResponse.hist:type_name -> seqproxyapi.v1.Histogram
-	6,  // 52: seqproxyapi.v1.GetHistogramResponse.error:type_name -> seqproxyapi.v1.Error
-	55, // 53: seqproxyapi.v1.FetchRequest.fields_filter:type_name -> seqproxyapi.v1.FetchRequest.FieldsFilter
-	56, // 54: seqproxyapi.v1.StatusResponse.oldest_storage_time:type_name -> google.protobuf.Timestamp
-	38, // 55: seqproxyapi.v1.StatusResponse.stores:type_name -> seqproxyapi.v1.StoreStatus
-	39, // 56: seqproxyapi.v1.StoreStatus.values:type_name -> seqproxyapi.v1.StoreStatusValues
-	56, // 57: seqproxyapi.v1.StoreStatusValues.oldest_time:type_name -> google.protobuf.Timestamp
-	10, // 58: seqproxyapi.v1.ExportRequest.query:type_name -> seqproxyapi.v1.SearchQuery
-	7,  // 59: seqproxyapi.v1.ExportResponse.doc:type_name -> seqproxyapi.v1.Document
-	44, // 60: seqproxyapi.v1.StreamSearchRequest.query:type_name -> seqproxyapi.v1.StreamSearchQuery
-	45, // 61: seqproxyapi.v1.StreamSearchRequest.control:type_name -> seqproxyapi.v1.StreamControl
-	56, // 62: seqproxyapi.v1.StreamSearchQuery.from:type_name -> google.protobuf.Timestamp
-	56, // 63: seqproxyapi.v1.StreamSearchQuery.to:type_name -> google.protobuf.Timestamp
-	4,  // 64: seqproxyapi.v1.StreamControl.action:type_name -> seqproxyapi.v1.ControlAction
-	47, // 65: seqproxyapi.v1.StreamSearchResponse.header:type_name -> seqproxyapi.v1.ResponseHeader
-	49, // 66: seqproxyapi.v1.StreamSearchResponse.data:type_name -> seqproxyapi.v1.ResponseData
-	52, // 67: seqproxyapi.v1.StreamSearchResponse.summary:type_name -> seqproxyapi.v1.ResponseSummary
-	48, // 68: seqproxyapi.v1.ResponseHeader.typing:type_name -> seqproxyapi.v1.Typing
-	5,  // 69: seqproxyapi.v1.Typing.type:type_name -> seqproxyapi.v1.DataType
-	50, // 70: seqproxyapi.v1.ResponseData.batch:type_name -> seqproxyapi.v1.RecordsBatch
-	51, // 71: seqproxyapi.v1.RecordsBatch.records:type_name -> seqproxyapi.v1.Record
-	6,  // 72: seqproxyapi.v1.ResponseSummary.error:type_name -> seqproxyapi.v1.Error
-	13, // 73: seqproxyapi.v1.ResponseSummary.explain:type_name -> seqproxyapi.v1.ExplainEntry
-	56, // 74: seqproxyapi.v1.Aggregation.Bucket.ts:type_name -> google.protobuf.Timestamp
-	56, // 75: seqproxyapi.v1.Histogram.Bucket.ts:type_name -> google.protobuf.Timestamp
-	14, // 76: seqproxyapi.v1.SeqProxyApi.Search:input_type -> seqproxyapi.v1.SearchRequest
-	15, // 77: seqproxyapi.v1.SeqProxyApi.ComplexSearch:input_type -> seqproxyapi.v1.ComplexSearchRequest
-	29, // 78: seqproxyapi.v1.SeqProxyApi.GetAggregation:input_type -> seqproxyapi.v1.GetAggregationRequest
-	31, // 79: seqproxyapi.v1.SeqProxyApi.GetHistogram:input_type -> seqproxyapi.v1.GetHistogramRequest
-	33, // 80: seqproxyapi.v1.SeqProxyApi.Fetch:input_type -> seqproxyapi.v1.FetchRequest
-	34, // 81: seqproxyapi.v1.SeqProxyApi.Mapping:input_type -> seqproxyapi.v1.MappingRequest
-	36, // 82: seqproxyapi.v1.SeqProxyApi.Status:input_type -> seqproxyapi.v1.StatusRequest
-	40, // 83: seqproxyapi.v1.SeqProxyApi.Export:input_type -> seqproxyapi.v1.ExportRequest
-	18, // 84: seqproxyapi.v1.SeqProxyApi.StartAsyncSearch:input_type -> seqproxyapi.v1.StartAsyncSearchRequest
-	20, // 85: seqproxyapi.v1.SeqProxyApi.FetchAsyncSearchResult:input_type -> seqproxyapi.v1.FetchAsyncSearchResultRequest
-	22, // 86: seqproxyapi.v1.SeqProxyApi.CancelAsyncSearch:input_type -> seqproxyapi.v1.CancelAsyncSearchRequest
-	24, // 87: seqproxyapi.v1.SeqProxyApi.DeleteAsyncSearch:input_type -> seqproxyapi.v1.DeleteAsyncSearchRequest
-	26, // 88: seqproxyapi.v1.SeqProxyApi.GetAsyncSearchesList:input_type -> seqproxyapi.v1.GetAsyncSearchesListRequest
-	41, // 89: seqproxyapi.v1.SeqProxyApi.ExportAsyncSearch:input_type -> seqproxyapi.v1.ExportAsyncSearchRequest
-	43, // 90: seqproxyapi.v1.SeqProxyApi.StreamSearch:input_type -> seqproxyapi.v1.StreamSearchRequest
-	16, // 91: seqproxyapi.v1.SeqProxyApi.Search:output_type -> seqproxyapi.v1.SearchResponse
-	17, // 92: seqproxyapi.v1.SeqProxyApi.ComplexSearch:output_type -> seqproxyapi.v1.ComplexSearchResponse
-	30, // 93: seqproxyapi.v1.SeqProxyApi.GetAggregation:output_type -> seqproxyapi.v1.GetAggregationResponse
-	32, // 94: seqproxyapi.v1.SeqProxyApi.GetHistogram:output_type -> seqproxyapi.v1.GetHistogramResponse
-	7,  // 95: seqproxyapi.v1.SeqProxyApi.Fetch:output_type -> seqproxyapi.v1.Document
-	35, // 96: seqproxyapi.v1.SeqProxyApi.Mapping:output_type -> seqproxyapi.v1.MappingResponse
-	37, // 97: seqproxyapi.v1.SeqProxyApi.Status:output_type -> seqproxyapi.v1.StatusResponse
-	42, // 98: seqproxyapi.v1.SeqProxyApi.Export:output_type -> seqproxyapi.v1.ExportResponse
-	19, // 99: seqproxyapi.v1.SeqProxyApi.StartAsyncSearch:output_type -> seqproxyapi.v1.StartAsyncSearchResponse
-	21, // 100: seqproxyapi.v1.SeqProxyApi.FetchAsyncSearchResult:output_type -> seqproxyapi.v1.FetchAsyncSearchResultResponse
-	23, // 101: seqproxyapi.v1.SeqProxyApi.CancelAsyncSearch:output_type -> seqproxyapi.v1.CancelAsyncSearchResponse
-	25, // 102: seqproxyapi.v1.SeqProxyApi.DeleteAsyncSearch:output_type -> seqproxyapi.v1.DeleteAsyncSearchResponse
-	27, // 103: seqproxyapi.v1.SeqProxyApi.GetAsyncSearchesList:output_type -> seqproxyapi.v1.GetAsyncSearchesListResponse
-	42, // 104: seqproxyapi.v1.SeqProxyApi.ExportAsyncSearch:output_type -> seqproxyapi.v1.ExportResponse
-	46, // 105: seqproxyapi.v1.SeqProxyApi.StreamSearch:output_type -> seqproxyapi.v1.StreamSearchResponse
-	91, // [91:106] is the sub-list for method output_type
-	76, // [76:91] is the sub-list for method input_type
-	76, // [76:76] is the sub-list for extension type_name
-	76, // [76:76] is the sub-list for extension extendee
-	0,  // [0:76] is the sub-list for field type_name
+	12, // 7: seqproxyapi.v1.AggQuery.fields:type_name -> seqproxyapi.v1.AggField
+	2,  // 8: seqproxyapi.v1.AggQuery.order:type_name -> seqproxyapi.v1.Order
+	1,  // 9: seqproxyapi.v1.AggField.func:type_name -> seqproxyapi.v1.AggFunc
+	59, // 10: seqproxyapi.v1.ExplainEntry.duration:type_name -> google.protobuf.Duration
+	14, // 11: seqproxyapi.v1.ExplainEntry.children:type_name -> seqproxyapi.v1.ExplainEntry
+	10, // 12: seqproxyapi.v1.SearchRequest.query:type_name -> seqproxyapi.v1.SearchQuery
+	2,  // 13: seqproxyapi.v1.SearchRequest.order:type_name -> seqproxyapi.v1.Order
+	10, // 14: seqproxyapi.v1.ComplexSearchRequest.query:type_name -> seqproxyapi.v1.SearchQuery
+	11, // 15: seqproxyapi.v1.ComplexSearchRequest.aggs:type_name -> seqproxyapi.v1.AggQuery
+	13, // 16: seqproxyapi.v1.ComplexSearchRequest.hist:type_name -> seqproxyapi.v1.HistQuery
+	2,  // 17: seqproxyapi.v1.ComplexSearchRequest.order:type_name -> seqproxyapi.v1.Order
+	7,  // 18: seqproxyapi.v1.SearchResponse.docs:type_name -> seqproxyapi.v1.Document
+	6,  // 19: seqproxyapi.v1.SearchResponse.error:type_name -> seqproxyapi.v1.Error
+	7,  // 20: seqproxyapi.v1.ComplexSearchResponse.docs:type_name -> seqproxyapi.v1.Document
+	8,  // 21: seqproxyapi.v1.ComplexSearchResponse.aggs:type_name -> seqproxyapi.v1.Aggregation
+	9,  // 22: seqproxyapi.v1.ComplexSearchResponse.hist:type_name -> seqproxyapi.v1.Histogram
+	6,  // 23: seqproxyapi.v1.ComplexSearchResponse.error:type_name -> seqproxyapi.v1.Error
+	14, // 24: seqproxyapi.v1.ComplexSearchResponse.explain:type_name -> seqproxyapi.v1.ExplainEntry
+	59, // 25: seqproxyapi.v1.StartAsyncSearchRequest.retention:type_name -> google.protobuf.Duration
+	10, // 26: seqproxyapi.v1.StartAsyncSearchRequest.query:type_name -> seqproxyapi.v1.SearchQuery
+	11, // 27: seqproxyapi.v1.StartAsyncSearchRequest.aggs:type_name -> seqproxyapi.v1.AggQuery
+	13, // 28: seqproxyapi.v1.StartAsyncSearchRequest.hist:type_name -> seqproxyapi.v1.HistQuery
+	2,  // 29: seqproxyapi.v1.FetchAsyncSearchResultRequest.order:type_name -> seqproxyapi.v1.Order
+	3,  // 30: seqproxyapi.v1.FetchAsyncSearchResultResponse.status:type_name -> seqproxyapi.v1.AsyncSearchStatus
+	19, // 31: seqproxyapi.v1.FetchAsyncSearchResultResponse.request:type_name -> seqproxyapi.v1.StartAsyncSearchRequest
+	18, // 32: seqproxyapi.v1.FetchAsyncSearchResultResponse.response:type_name -> seqproxyapi.v1.ComplexSearchResponse
+	58, // 33: seqproxyapi.v1.FetchAsyncSearchResultResponse.started_at:type_name -> google.protobuf.Timestamp
+	58, // 34: seqproxyapi.v1.FetchAsyncSearchResultResponse.expires_at:type_name -> google.protobuf.Timestamp
+	58, // 35: seqproxyapi.v1.FetchAsyncSearchResultResponse.canceled_at:type_name -> google.protobuf.Timestamp
+	6,  // 36: seqproxyapi.v1.FetchAsyncSearchResultResponse.error:type_name -> seqproxyapi.v1.Error
+	58, // 37: seqproxyapi.v1.FetchAsyncSearchResultResponse.done_at:type_name -> google.protobuf.Timestamp
+	3,  // 38: seqproxyapi.v1.GetAsyncSearchesListRequest.status:type_name -> seqproxyapi.v1.AsyncSearchStatus
+	29, // 39: seqproxyapi.v1.GetAsyncSearchesListResponse.searches:type_name -> seqproxyapi.v1.AsyncSearchesListItem
+	6,  // 40: seqproxyapi.v1.GetAsyncSearchesListResponse.error:type_name -> seqproxyapi.v1.Error
+	3,  // 41: seqproxyapi.v1.AsyncSearchesListItem.status:type_name -> seqproxyapi.v1.AsyncSearchStatus
+	19, // 42: seqproxyapi.v1.AsyncSearchesListItem.request:type_name -> seqproxyapi.v1.StartAsyncSearchRequest
+	58, // 43: seqproxyapi.v1.AsyncSearchesListItem.started_at:type_name -> google.protobuf.Timestamp
+	58, // 44: seqproxyapi.v1.AsyncSearchesListItem.expires_at:type_name -> google.protobuf.Timestamp
+	58, // 45: seqproxyapi.v1.AsyncSearchesListItem.canceled_at:type_name -> google.protobuf.Timestamp
+	58, // 46: seqproxyapi.v1.AsyncSearchesListItem.done_at:type_name -> google.protobuf.Timestamp
+	10, // 47: seqproxyapi.v1.GetAggregationRequest.query:type_name -> seqproxyapi.v1.SearchQuery
+	11, // 48: seqproxyapi.v1.GetAggregationRequest.aggs:type_name -> seqproxyapi.v1.AggQuery
+	8,  // 49: seqproxyapi.v1.GetAggregationResponse.aggs:type_name -> seqproxyapi.v1.Aggregation
+	6,  // 50: seqproxyapi.v1.GetAggregationResponse.error:type_name -> seqproxyapi.v1.Error
+	10, // 51: seqproxyapi.v1.GetHistogramRequest.query:type_name -> seqproxyapi.v1.SearchQuery
+	13, // 52: seqproxyapi.v1.GetHistogramRequest.hist:type_name -> seqproxyapi.v1.HistQuery
+	9,  // 53: seqproxyapi.v1.GetHistogramResponse.hist:type_name -> seqproxyapi.v1.Histogram
+	6,  // 54: seqproxyapi.v1.GetHistogramResponse.error:type_name -> seqproxyapi.v1.Error
+	57, // 55: seqproxyapi.v1.FetchRequest.fields_filter:type_name -> seqproxyapi.v1.FetchRequest.FieldsFilter
+	58, // 56: seqproxyapi.v1.StatusResponse.oldest_storage_time:type_name -> google.protobuf.Timestamp
+	39, // 57: seqproxyapi.v1.StatusResponse.stores:type_name -> seqproxyapi.v1.StoreStatus
+	40, // 58: seqproxyapi.v1.StoreStatus.values:type_name -> seqproxyapi.v1.StoreStatusValues
+	58, // 59: seqproxyapi.v1.StoreStatusValues.oldest_time:type_name -> google.protobuf.Timestamp
+	10, // 60: seqproxyapi.v1.ExportRequest.query:type_name -> seqproxyapi.v1.SearchQuery
+	7,  // 61: seqproxyapi.v1.ExportResponse.doc:type_name -> seqproxyapi.v1.Document
+	45, // 62: seqproxyapi.v1.StreamSearchRequest.query:type_name -> seqproxyapi.v1.StreamSearchQuery
+	46, // 63: seqproxyapi.v1.StreamSearchRequest.control:type_name -> seqproxyapi.v1.StreamControl
+	58, // 64: seqproxyapi.v1.StreamSearchQuery.from:type_name -> google.protobuf.Timestamp
+	58, // 65: seqproxyapi.v1.StreamSearchQuery.to:type_name -> google.protobuf.Timestamp
+	4,  // 66: seqproxyapi.v1.StreamControl.action:type_name -> seqproxyapi.v1.ControlAction
+	48, // 67: seqproxyapi.v1.StreamSearchResponse.header:type_name -> seqproxyapi.v1.ResponseHeader
+	50, // 68: seqproxyapi.v1.StreamSearchResponse.data:type_name -> seqproxyapi.v1.ResponseData
+	53, // 69: seqproxyapi.v1.StreamSearchResponse.summary:type_name -> seqproxyapi.v1.ResponseSummary
+	49, // 70: seqproxyapi.v1.ResponseHeader.typing:type_name -> seqproxyapi.v1.Typing
+	5,  // 71: seqproxyapi.v1.Typing.type:type_name -> seqproxyapi.v1.DataType
+	51, // 72: seqproxyapi.v1.ResponseData.batch:type_name -> seqproxyapi.v1.RecordsBatch
+	52, // 73: seqproxyapi.v1.RecordsBatch.records:type_name -> seqproxyapi.v1.Record
+	6,  // 74: seqproxyapi.v1.ResponseSummary.error:type_name -> seqproxyapi.v1.Error
+	14, // 75: seqproxyapi.v1.ResponseSummary.explain:type_name -> seqproxyapi.v1.ExplainEntry
+	58, // 76: seqproxyapi.v1.Aggregation.Bucket.ts:type_name -> google.protobuf.Timestamp
+	55, // 77: seqproxyapi.v1.Aggregation.Bucket.values:type_name -> seqproxyapi.v1.Aggregation.Value
+	58, // 78: seqproxyapi.v1.Histogram.Bucket.ts:type_name -> google.protobuf.Timestamp
+	15, // 79: seqproxyapi.v1.SeqProxyApi.Search:input_type -> seqproxyapi.v1.SearchRequest
+	16, // 80: seqproxyapi.v1.SeqProxyApi.ComplexSearch:input_type -> seqproxyapi.v1.ComplexSearchRequest
+	30, // 81: seqproxyapi.v1.SeqProxyApi.GetAggregation:input_type -> seqproxyapi.v1.GetAggregationRequest
+	32, // 82: seqproxyapi.v1.SeqProxyApi.GetHistogram:input_type -> seqproxyapi.v1.GetHistogramRequest
+	34, // 83: seqproxyapi.v1.SeqProxyApi.Fetch:input_type -> seqproxyapi.v1.FetchRequest
+	35, // 84: seqproxyapi.v1.SeqProxyApi.Mapping:input_type -> seqproxyapi.v1.MappingRequest
+	37, // 85: seqproxyapi.v1.SeqProxyApi.Status:input_type -> seqproxyapi.v1.StatusRequest
+	41, // 86: seqproxyapi.v1.SeqProxyApi.Export:input_type -> seqproxyapi.v1.ExportRequest
+	19, // 87: seqproxyapi.v1.SeqProxyApi.StartAsyncSearch:input_type -> seqproxyapi.v1.StartAsyncSearchRequest
+	21, // 88: seqproxyapi.v1.SeqProxyApi.FetchAsyncSearchResult:input_type -> seqproxyapi.v1.FetchAsyncSearchResultRequest
+	23, // 89: seqproxyapi.v1.SeqProxyApi.CancelAsyncSearch:input_type -> seqproxyapi.v1.CancelAsyncSearchRequest
+	25, // 90: seqproxyapi.v1.SeqProxyApi.DeleteAsyncSearch:input_type -> seqproxyapi.v1.DeleteAsyncSearchRequest
+	27, // 91: seqproxyapi.v1.SeqProxyApi.GetAsyncSearchesList:input_type -> seqproxyapi.v1.GetAsyncSearchesListRequest
+	42, // 92: seqproxyapi.v1.SeqProxyApi.ExportAsyncSearch:input_type -> seqproxyapi.v1.ExportAsyncSearchRequest
+	44, // 93: seqproxyapi.v1.SeqProxyApi.StreamSearch:input_type -> seqproxyapi.v1.StreamSearchRequest
+	17, // 94: seqproxyapi.v1.SeqProxyApi.Search:output_type -> seqproxyapi.v1.SearchResponse
+	18, // 95: seqproxyapi.v1.SeqProxyApi.ComplexSearch:output_type -> seqproxyapi.v1.ComplexSearchResponse
+	31, // 96: seqproxyapi.v1.SeqProxyApi.GetAggregation:output_type -> seqproxyapi.v1.GetAggregationResponse
+	33, // 97: seqproxyapi.v1.SeqProxyApi.GetHistogram:output_type -> seqproxyapi.v1.GetHistogramResponse
+	7,  // 98: seqproxyapi.v1.SeqProxyApi.Fetch:output_type -> seqproxyapi.v1.Document
+	36, // 99: seqproxyapi.v1.SeqProxyApi.Mapping:output_type -> seqproxyapi.v1.MappingResponse
+	38, // 100: seqproxyapi.v1.SeqProxyApi.Status:output_type -> seqproxyapi.v1.StatusResponse
+	43, // 101: seqproxyapi.v1.SeqProxyApi.Export:output_type -> seqproxyapi.v1.ExportResponse
+	20, // 102: seqproxyapi.v1.SeqProxyApi.StartAsyncSearch:output_type -> seqproxyapi.v1.StartAsyncSearchResponse
+	22, // 103: seqproxyapi.v1.SeqProxyApi.FetchAsyncSearchResult:output_type -> seqproxyapi.v1.FetchAsyncSearchResultResponse
+	24, // 104: seqproxyapi.v1.SeqProxyApi.CancelAsyncSearch:output_type -> seqproxyapi.v1.CancelAsyncSearchResponse
+	26, // 105: seqproxyapi.v1.SeqProxyApi.DeleteAsyncSearch:output_type -> seqproxyapi.v1.DeleteAsyncSearchResponse
+	28, // 106: seqproxyapi.v1.SeqProxyApi.GetAsyncSearchesList:output_type -> seqproxyapi.v1.GetAsyncSearchesListResponse
+	43, // 107: seqproxyapi.v1.SeqProxyApi.ExportAsyncSearch:output_type -> seqproxyapi.v1.ExportResponse
+	47, // 108: seqproxyapi.v1.SeqProxyApi.StreamSearch:output_type -> seqproxyapi.v1.StreamSearchResponse
+	94, // [94:109] is the sub-list for method output_type
+	79, // [79:94] is the sub-list for method input_type
+	79, // [79:79] is the sub-list for extension type_name
+	79, // [79:79] is the sub-list for extension extendee
+	0,  // [0:79] is the sub-list for field type_name
 }
 
 func init() { file_seqproxyapi_v1_seq_proxy_api_proto_init() }
@@ -3950,32 +4119,32 @@ func file_seqproxyapi_v1_seq_proxy_api_proto_init() {
 		return
 	}
 	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[5].OneofWrappers = []any{}
-	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[9].OneofWrappers = []any{}
-	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[11].OneofWrappers = []any{}
+	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[10].OneofWrappers = []any{}
 	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[12].OneofWrappers = []any{}
-	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[15].OneofWrappers = []any{}
-	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[20].OneofWrappers = []any{}
-	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[22].OneofWrappers = []any{}
-	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[31].OneofWrappers = []any{}
+	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[13].OneofWrappers = []any{}
+	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[16].OneofWrappers = []any{}
+	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[21].OneofWrappers = []any{}
+	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[23].OneofWrappers = []any{}
 	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[32].OneofWrappers = []any{}
-	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[37].OneofWrappers = []any{
+	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[33].OneofWrappers = []any{}
+	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[38].OneofWrappers = []any{
 		(*StreamSearchRequest_Query)(nil),
 		(*StreamSearchRequest_Control)(nil),
 	}
-	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[40].OneofWrappers = []any{
+	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[41].OneofWrappers = []any{
 		(*StreamSearchResponse_Header)(nil),
 		(*StreamSearchResponse_Data)(nil),
 		(*StreamSearchResponse_Summary)(nil),
 	}
-	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[46].OneofWrappers = []any{}
 	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[47].OneofWrappers = []any{}
+	file_seqproxyapi_v1_seq_proxy_api_proto_msgTypes[48].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_seqproxyapi_v1_seq_proxy_api_proto_rawDesc), len(file_seqproxyapi_v1_seq_proxy_api_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   50,
+			NumMessages:   52,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
