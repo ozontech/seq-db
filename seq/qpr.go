@@ -312,13 +312,6 @@ func (q *AggregatableSamples) RowSamples(idx int) *SamplesContainer {
 	return q.Values.rowSamples(idx)
 }
 
-func cmpSign(c int) int {
-	if c < 0 {
-		return -1
-	}
-	return 1
-}
-
 type AggregationBucket struct {
 	Name      string
 	Value     float64
@@ -626,10 +619,13 @@ func compareMergeCursors(left, right *mergeCursor) int {
 	if c := cmp.Compare(right.mid(), left.mid()); c != 0 {
 		return c
 	}
-	width := min(len(left.tokensIters), len(right.tokensIters))
-	for i := range width {
+	if len(left.tokensIters) != len(right.tokensIters) {
+		panic(fmt.Errorf("can't merge different token columns count"))
+	}
+	tokensCnt := len(left.tokensIters)
+	for i := range tokensCnt {
 		if c := bytes.Compare(left.tokensIters[i].Value(), right.tokensIters[i].Value()); c != 0 {
-			return cmpSign(c)
+			return c
 		}
 	}
 	return 0
