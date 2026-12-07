@@ -120,7 +120,8 @@ func LogStreamInterceptor() grpc.StreamServerInterceptor {
 func PassMetadataUnaryClientInterceptor() grpc.UnaryClientInterceptor {
 	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 		if md, ok := metadata.FromIncomingContext(ctx); ok {
-			ctx = metadata.NewOutgoingContext(ctx, md)
+			out, _ := metadata.FromOutgoingContext(ctx)
+			ctx = metadata.NewOutgoingContext(ctx, metadata.Join(out, md))
 		}
 		return invoker(ctx, method, req, reply, cc, opts...)
 	}
