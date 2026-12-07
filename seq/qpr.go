@@ -309,30 +309,7 @@ func (q *AggregatableSamples) RowMID(idx int) MID {
 }
 
 func (q *AggregatableSamples) RowSamples(idx int) *SamplesContainer {
-	values := &q.Values
-	samples := &SamplesContainer{}
-	switch values.Func {
-	case AggFuncCount, AggFuncSum, AggFuncMin, AggFuncMax, AggFuncAvg, AggFuncQuantile, AggFuncUniqueCount:
-		samples.Total = values.Totals.At(idx)
-		if values.Func != AggFuncCount {
-			samples.NotExists = values.NotExists.At(idx)
-		}
-	}
-	switch values.Func {
-	case AggFuncSum, AggFuncMin, AggFuncMax, AggFuncAvg, AggFuncQuantile:
-		samples.Sum = values.Sums.At(idx)
-		samples.Min = values.Mins.At(idx)
-		samples.Max = values.Maxs.At(idx)
-		if values.Func == AggFuncQuantile {
-			samples.Samples = values.Quantiles.At(idx)
-		}
-	case AggFuncUniqueCount:
-		samples.Values = make(map[uint32]struct{}, len(values.UniqueIDs.At(idx)))
-		for _, id := range values.UniqueIDs.At(idx) {
-			samples.Values[id] = struct{}{}
-		}
-	}
-	return samples
+	return q.Values.rowSamples(idx)
 }
 
 func cmpSign(c int) int {
@@ -481,8 +458,7 @@ func (q *AggregatableSamples) aggBucket(bin AggBin, idx int, total int64, args A
 }
 
 func bucketNotExists(values *AggValues, row int) int64 {
-	switch values.Func {
-	case AggFuncCount, AggFuncUnique:
+	if !values.Func.RequiredValueColumns().NotExists {
 		return 0
 	}
 	return values.NotExists.At(row)
@@ -590,13 +566,12 @@ func (c *mergeCursor) init() {
 		c.midsIter = c.aggs.MIDs.NewIter()
 		c.midsIter.Next()
 	}
-	switch c.aggs.Values.Func {
-	case AggFuncCount, AggFuncSum, AggFuncMin, AggFuncMax, AggFuncAvg, AggFuncQuantile, AggFuncUniqueCount:
+	columns := c.aggs.Values.Func.RequiredValueColumns()
+	if columns.Totals {
 		c.totalsIter = c.aggs.Values.Totals.NewIter()
 		c.totalsIter.Next()
 	}
-	switch c.aggs.Values.Func {
-	case AggFuncSum, AggFuncMin, AggFuncMax, AggFuncAvg, AggFuncQuantile, AggFuncUniqueCount:
+	if columns.NotExists {
 		c.notExistsIter = c.aggs.Values.NotExists.NewIter()
 		c.notExistsIter.Next()
 	}
@@ -771,6 +746,7 @@ func (b *mergeAggBin) binEquals(c *mergeCursor) bool {
 
 func setCursorSamples(samples *SamplesContainer, cursor *mergeCursor) {
 	values := &cursor.aggs.Values
+	columns := values.Func.RequiredValueColumns()
 	samples.Total = cursor.total()
 	samples.NotExists = 0
 	samples.Sum = 0
@@ -780,17 +756,22 @@ func setCursorSamples(samples *SamplesContainer, cursor *mergeCursor) {
 	if samples.Values != nil {
 		clear(samples.Values)
 	}
-	switch values.Func {
-	case AggFuncSum, AggFuncMin, AggFuncMax, AggFuncAvg, AggFuncQuantile:
+	if columns.NotExists {
 		samples.NotExists = cursor.notExists()
+	}
+	if columns.Sums {
 		samples.Sum = values.Sums.At(cursor.idx)
+	}
+	if columns.Mins {
 		samples.Min = values.Mins.At(cursor.idx)
+	}
+	if columns.Maxs {
 		samples.Max = values.Maxs.At(cursor.idx)
-		if values.Func == AggFuncQuantile {
-			samples.Samples = append(samples.Samples, values.Quantiles.At(cursor.idx)...)
-		}
-	case AggFuncUniqueCount:
-		samples.NotExists = cursor.notExists()
+	}
+	if columns.Quantiles {
+		samples.Samples = append(samples.Samples, values.Quantiles.At(cursor.idx)...)
+	}
+	if columns.UniqueIDs {
 		for _, id := range values.UniqueIDs.At(cursor.idx) {
 			if len(cursor.remap) > 0 {
 				id = cursor.remap[id]

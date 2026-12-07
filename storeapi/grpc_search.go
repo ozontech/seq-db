@@ -362,13 +362,28 @@ func aggValuesToProto(from *seq.AggregatableSamples) *storeapi.SearchResponse_Ag
 	if from.MIDs != nil {
 		encoded.Mids = from.MIDs.AppendTo(nil)
 	}
-	encoded.Totals = values.Totals.AppendTo(nil)
-	encoded.NotExists = values.NotExists.AppendTo(nil)
-	encoded.Sums = values.Sums.AppendTo(nil)
-	encoded.Mins = values.Mins.AppendTo(nil)
-	encoded.Maxs = values.Maxs.AppendTo(nil)
-	encoded.Quantiles = values.Quantiles.AppendTo(nil)
-	encoded.UniqueIds = values.UniqueIDs.AppendTo(nil)
+	columns := values.Func.RequiredValueColumns()
+	if columns.Totals {
+		encoded.Totals = values.Totals.AppendTo(nil)
+	}
+	if columns.NotExists {
+		encoded.NotExists = values.NotExists.AppendTo(nil)
+	}
+	if columns.Sums {
+		encoded.Sums = values.Sums.AppendTo(nil)
+	}
+	if columns.Mins {
+		encoded.Mins = values.Mins.AppendTo(nil)
+	}
+	if columns.Maxs {
+		encoded.Maxs = values.Maxs.AppendTo(nil)
+	}
+	if columns.Quantiles {
+		encoded.Quantiles = values.Quantiles.AppendTo(nil)
+	}
+	if columns.UniqueIDs {
+		encoded.UniqueIds = values.UniqueIDs.AppendTo(nil)
+	}
 	return encoded
 }
 

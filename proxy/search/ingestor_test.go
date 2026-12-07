@@ -97,7 +97,7 @@ func TestAggValuesToQPR(t *testing.T) {
 		requireAggTokens(t, &agg, values...)
 	})
 
-	t.Run("missing array columns are rejected", func(t *testing.T) {
+	t.Run("unused array columns are optional", func(t *testing.T) {
 		tokens := seq.NewStringColumn(len(values))
 		for _, v := range values {
 			tokens.AppendString(v)
@@ -123,12 +123,10 @@ func TestAggValuesToQPR(t *testing.T) {
 			Totals:    totals.AppendTo(nil),
 			NotExists: notExists.AppendTo(nil),
 			Sums:      sums.AppendTo(nil),
-			Mins:      mins.AppendTo(nil),
-			Maxs:      maxs.AppendTo(nil),
 		}
 
 		_, err := aggValuesToQPR(encoded)
-		assert.ErrorContains(t, err, "not enough data")
+		assert.NoError(t, err)
 	})
 
 	t.Run("mids", func(t *testing.T) {

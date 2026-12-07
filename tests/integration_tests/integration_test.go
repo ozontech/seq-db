@@ -973,14 +973,20 @@ func sortedAggBins(agg seq.AggregatableSamples) []aggBinRow {
 		switch agg.Values.Func {
 		case seq.AggFuncCount:
 			bin.total = agg.Values.Totals.At(idx)
-		case seq.AggFuncSum, seq.AggFuncMin, seq.AggFuncMax, seq.AggFuncAvg, seq.AggFuncQuantile:
+		case seq.AggFuncSum, seq.AggFuncAvg:
 			bin.total = agg.Values.Totals.At(idx)
 			bin.sum = agg.Values.Sums.At(idx)
+		case seq.AggFuncMin:
+			bin.total = agg.Values.Totals.At(idx)
+			bin.min = agg.Values.Mins.At(idx)
+		case seq.AggFuncMax:
+			bin.total = agg.Values.Totals.At(idx)
+			bin.max = agg.Values.Maxs.At(idx)
+		case seq.AggFuncQuantile:
+			bin.total = agg.Values.Totals.At(idx)
 			bin.min = agg.Values.Mins.At(idx)
 			bin.max = agg.Values.Maxs.At(idx)
-			if agg.Values.Func == seq.AggFuncQuantile {
-				bin.samples = agg.Values.Quantiles.At(idx)
-			}
+			bin.samples = agg.Values.Quantiles.At(idx)
 		case seq.AggFuncUniqueCount:
 			bin.total = agg.Values.Totals.At(idx)
 			bin.uniqueIDs = agg.Values.UniqueIDs.At(idx)
