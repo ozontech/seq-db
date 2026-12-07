@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -127,24 +128,35 @@ func buildAgg(qpr *seq.QPR, timeseries bool) *storeapi.SearchResponse_Agg {
 	fromAgg := qpr.Aggs[0]
 
 	agg := &storeapi.SearchResponse_Agg{}
-	var tokens seq.StringColumnIter
+	var tokens seq.Iter[[]byte]
+	var mids seq.Iter[int64]
 	if len(fromAgg.Tokens) > 0 {
 		tokens = fromAgg.Tokens[0].NewIter()
 	}
+	if fromAgg.MIDs != nil {
+		mids = fromAgg.MIDs.NewIter()
+		mids.Next()
+	}
+	samples := fromAgg.Values.NewSamplesIter()
+	samples.Next()
 
-	for tokenIdx := 0; tokens != nil && tokens.Next(); tokenIdx++ {
-		mid := fromAgg.RowMID(tokenIdx)
+	for ; tokens != nil && tokens.Next(); samples.Next() {
+		mid := seq.MID(consts.DummyMID)
+		if mids != nil {
+			mid = seq.MID(mids.Value())
+			mids.Next()
+		}
 		if timeseries && mid == consts.DummyMID {
 			continue
 		}
-		hist := fromAgg.RowSamples(tokenIdx)
+		hist := samples.Samples()
 
 		pbhist := &storeapi.SearchResponse_Histogram{
 			Min:       hist.Min,
 			Max:       hist.Max,
 			Sum:       hist.Sum,
 			Total:     hist.Total,
-			Samples:   hist.Samples,
+			Samples:   slices.Clone(hist.Samples),
 			NotExists: hist.NotExists,
 		}
 
