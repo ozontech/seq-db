@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
 
 	"github.com/ozontech/seq-db/util/blockedbloom"
 )
@@ -16,6 +17,9 @@ type EpochFile struct {
 	size     int64
 	epoch    uint64
 	sections map[string]section
+
+	mu      sync.RWMutex
+	readers map[string]*blockedbloom.BlockReader
 }
 
 func Open(path string) (*EpochFile, error) {
@@ -41,6 +45,7 @@ func Open(path string) (*EpochFile, error) {
 		size:     info.Size(),
 		epoch:    epoch,
 		sections: sections,
+		readers:  make(map[string]*blockedbloom.BlockReader, len(sections)),
 	}, nil
 }
 
@@ -62,7 +67,15 @@ func (f *EpochFile) Filter(field string) (Field, *blockedbloom.BlockReader, erro
 		return Field{}, nil, nil
 	}
 
-	reader, err := blockedbloom.Open(io.NewSectionReader(f.file, s.offset, s.size))
+	f.mu.RLock()
+	reader, ok := f.readers[field]
+	f.mu.RUnlock()
+
+	if ok {
+		return s.field, reader, nil
+	}
+
+	reader, err := f.openReader(s)
 	if err != nil {
 		return Field{}, nil, fmt.Errorf(
 			"open skip index field %q: %w",
@@ -71,6 +84,23 @@ func (f *EpochFile) Filter(field string) (Field, *blockedbloom.BlockReader, erro
 	}
 
 	return s.field, reader, nil
+}
+
+func (f *EpochFile) openReader(s section) (*blockedbloom.BlockReader, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if reader, ok := f.readers[s.field.Name]; ok {
+		return reader, nil
+	}
+
+	reader, err := blockedbloom.Open(io.NewSectionReader(f.file, s.offset, s.size))
+	if err != nil {
+		return nil, err
+	}
+
+	f.readers[s.field.Name] = reader
+	return reader, nil
 }
 
 func readDirectory(file *os.File, fileSize int64) (uint64, map[string]section, error) {
