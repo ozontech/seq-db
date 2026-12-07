@@ -114,7 +114,6 @@ func decodeFraction(
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		nil,
 		&frac.Config{},
-		stubSkipMaskProvider{},
 	)
 	defer f.Release()
 

@@ -341,7 +341,6 @@ func addRemotes(lc *lifecycleManager, specs ...remoteSpec) {
 			info,
 			&frac.Config{},
 			nil,
-			testSkipMaskProvider{},
 		)
 		lc.registry.remotes.Add(name, &refCountedRemote{Remote: remote})
 		lc.registry.stats.remotes.Add(info)
@@ -570,7 +569,7 @@ func TestPromoteToRemoteAfterOverflowSelection(t *testing.T) {
 	info.IndexOnDisk = 1
 
 	s := sealed.NewSealed(
-		info.Name(), nil, sealed.NewIndexCache(), nil, info, &frac.Config{}, testSkipMaskProvider{},
+		info.Name(), nil, sealed.NewIndexCache(), nil, info, &frac.Config{},
 	)
 
 	lc.registry.mu.Lock()

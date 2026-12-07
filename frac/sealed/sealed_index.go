@@ -6,6 +6,7 @@ import (
 	"hash/maphash"
 	"math"
 
+	"github.com/RoaringBitmap/roaring/v2"
 	"go.uber.org/zap"
 
 	"github.com/ozontech/seq-db/cache"
@@ -14,6 +15,7 @@ import (
 	"github.com/ozontech/seq-db/frac/sealed/lids"
 	"github.com/ozontech/seq-db/frac/sealed/seqids"
 	"github.com/ozontech/seq-db/frac/sealed/token"
+	"github.com/ozontech/seq-db/frac/skipmask"
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/metric/stopwatch"
 	"github.com/ozontech/seq-db/node"
@@ -46,7 +48,7 @@ type sealedDataProvider struct {
 	// This value is used in metrics to distinguish between operations over local and remote fractions.
 	fractionTypeLabel string
 
-	skipMaskProvider frac.SkipMaskProvider
+	skipMaskLoader *skipmask.Loader
 }
 
 func (dp *sealedDataProvider) getIDsIndex() *sealedIDsIndex {
@@ -59,10 +61,9 @@ func (dp *sealedDataProvider) getIDsIndex() *sealedIDsIndex {
 
 func (dp *sealedDataProvider) getFetchIndex() *sealedFetchIndex {
 	return &sealedFetchIndex{
-		fracName:         dp.info.Name(),
-		idsIndex:         dp.getIDsIndex(),
-		docsReader:       &dp.docsReader,
-		skipMaskProvider: dp.skipMaskProvider,
+		idsIndex:       dp.getIDsIndex(),
+		docsReader:     &dp.docsReader,
+		skipMaskLoader: dp.skipMaskLoader,
 	}
 }
 
@@ -82,11 +83,16 @@ func (dp *sealedDataProvider) getSearchIndex() *sealedSearchIndex {
 	return &sealedSearchIndex{
 		sealedIDsIndex:   dp.getIDsIndex(),
 		sealedTokenIndex: dp.getTokenIndex(),
-		skipMaskProvider: dp.skipMaskProvider,
+		skipMaskLoader:   dp.skipMaskLoader,
 	}
 }
 
 func (dp *sealedDataProvider) release() {
+	if dp.skipMaskLoader != nil {
+		if err := dp.skipMaskLoader.Release(); err != nil {
+			logger.Error("can't release skip mask loader", zap.Error(err))
+		}
+	}
 	dp.idsProvider.Release()
 }
 
@@ -444,10 +450,9 @@ func (ti *sealedTokenIndex) FieldIterator(tids []uint32, stats lids.Counter) pro
 }
 
 type sealedFetchIndex struct {
-	fracName         string
-	idsIndex         *sealedIDsIndex
-	docsReader       *storage.DocsReader
-	skipMaskProvider frac.SkipMaskProvider
+	idsIndex       *sealedIDsIndex
+	docsReader     *storage.DocsReader
+	skipMaskLoader *skipmask.Loader
 }
 
 func (fi *sealedFetchIndex) GetDocPos(ids []seq.ID, noSkipMasks bool) ([]seq.DocPos, error) {
@@ -468,18 +473,16 @@ func (fi *sealedFetchIndex) GetDocPos(ids []seq.ID, noSkipMasks bool) ([]seq.Doc
 		minLID, maxLID = uint32(minVal), uint32(maxVal)
 	}
 
-	skipLIDsBitmap, err := fi.skipMaskProvider.GetIDsBitmapByFrac(fi.fracName, minLID, maxLID)
-	if err != nil {
-		return nil, err
-	}
+	if fi.skipMaskLoader != nil {
+		skipLIDsBitmap := roaring.New()
+		if err := fi.skipMaskLoader.LoadToBitmap(skipLIDsBitmap, minLID, maxLID); err != nil {
+			return nil, err
+		}
 
-	if skipLIDsBitmap == nil {
-		return fi.getDocPosByLIDs(allLids), nil
-	}
-
-	for i, lid := range allLids {
-		if skipLIDsBitmap.Contains(uint32(lid)) {
-			allLids[i] = 0
+		for i, lid := range allLids {
+			if skipLIDsBitmap.Contains(uint32(lid)) {
+				allLids[i] = 0
+			}
 		}
 	}
 
@@ -540,9 +543,20 @@ func (fi *sealedFetchIndex) getDocPosByLIDs(localIDs []seq.LID) []seq.DocPos {
 type sealedSearchIndex struct {
 	*sealedIDsIndex
 	*sealedTokenIndex
-	skipMaskProvider frac.SkipMaskProvider
+	skipMaskLoader *skipmask.Loader
 }
 
 func (si *sealedSearchIndex) GetSkipLIDs(minLID, maxLID uint32, reverse bool) (node.Node, bool, func() error, error) {
-	return si.skipMaskProvider.GetIDsIteratorByFrac(si.fracName, minLID, maxLID, reverse)
+	if si.skipMaskLoader == nil {
+		return node.NewStatic(nil, !reverse), false, func() error { return nil }, nil
+	}
+
+	var skipLIDs node.Node
+	if reverse {
+		skipLIDs = (*skipmask.IteratorDesc)(skipmask.NewIterator(si.skipMaskLoader, minLID, maxLID))
+	} else {
+		skipLIDs = (*skipmask.IteratorAsc)(skipmask.NewIterator(si.skipMaskLoader, minLID, maxLID))
+	}
+
+	return skipLIDs, true, si.skipMaskLoader.Release, nil
 }

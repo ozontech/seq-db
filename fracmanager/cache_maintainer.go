@@ -11,6 +11,7 @@ import (
 	"github.com/ozontech/seq-db/frac/sealed/lids"
 	"github.com/ozontech/seq-db/frac/sealed/seqids"
 	"github.com/ozontech/seq-db/frac/sealed/token"
+	"github.com/ozontech/seq-db/frac/skipmask"
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/util"
 )
@@ -25,6 +26,8 @@ const (
 	tokenTableName = "token_table"
 	exprTIDsName   = "expr_tids"
 	docsName       = "docblock"
+
+	skipMaskHeadersName = "skipmask_headers"
 )
 
 type cleanerConf struct {
@@ -62,6 +65,10 @@ func cleanerConfig() []cleanerConf {
 		{
 			layers: []string{docsName},
 			weight: 8,
+		},
+		{
+			layers: []string{skipMaskHeadersName},
+			weight: 1,
 		},
 	}
 }
@@ -157,6 +164,8 @@ func (cm *CacheMaintainer) CreateIndexCache() *sealed.IndexCache {
 		LIDs: newCache[*lids.Block](cm, lidsName),
 
 		ExprTIDs: newCache[sealed.ExprTIDs](cm, exprTIDsName),
+
+		SkipMaskHeaders: newCache[[]skipmask.BlockHeader](cm, skipMaskHeadersName),
 	}
 }
 

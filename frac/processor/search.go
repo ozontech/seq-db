@@ -114,15 +114,24 @@ func IndexSearch(
 	minLID, maxLID := getLIDsBorders(params, index)
 	m.Stop()
 
-	m = sw.Start("get_skip_lids")
-	skipLIDs, hasSkipLIDs, release, err := index.GetSkipLIDs(minLID, maxLID, params.Order.IsReverse())
+	var (
+		skipLIDs    node.Node
+		hasSkipLIDs bool
+		release     = func() error { return nil }
+	)
+	if !params.IgnoreSkipMasks {
+		m = sw.Start("get_skip_lids")
+		var rel func() error
+		skipLIDs, hasSkipLIDs, rel, err = index.GetSkipLIDs(minLID, maxLID, params.Order.IsReverse())
+		release = rel
+		m.Stop()
+		if err != nil {
+			return nil, err
+		}
+	}
 	defer func() {
 		err = errors.Join(err, release())
 	}()
-	m.Stop()
-	if err != nil {
-		return nil, err
-	}
 
 	m = sw.Start("build_batch_eval_tree")
 	// TODO(cheb0) skipmasks block batched execution

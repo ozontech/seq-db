@@ -1,4 +1,4 @@
-package skipmaskmanager
+package skipmask
 
 import (
 	"go.uber.org/zap"
@@ -16,12 +16,15 @@ func (it *IteratorDesc) String() string {
 
 func (it *IteratorDesc) Next() node.LID {
 	if it.loader.headers == nil {
-		headers, err := it.loader.getHeaders()
+		headers, err := it.loader.GetHeaders()
 		if err != nil {
 			logger.Panic("can't load skip mask file headers", zap.Error(err))
 		}
 		it.loader.headers = headers
-		it.blockIndex = len(it.loader.headers) - 1
+		it.tryNextBlock = len(headers) > 0
+		if it.tryNextBlock {
+			it.blockIndex = len(headers) - 1
+		}
 	}
 
 	for len(it.lids) == 0 {
@@ -56,7 +59,7 @@ func (it *IteratorDesc) loadNextLIDsBlock() {
 	}
 
 	lids := make([]uint32, 0, it.loader.headers[it.blockIndex].Length)
-	err := it.loader.loadBlock(it.blockIndex, func(lid uint32) {
+	err := it.loader.LoadBlock(it.blockIndex, func(lid uint32) {
 		lids = append(lids, lid)
 	})
 	if err != nil {

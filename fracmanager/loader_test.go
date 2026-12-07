@@ -17,6 +17,7 @@ import (
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/frac/active"
 	"github.com/ozontech/seq-db/frac/sealed"
+	"github.com/ozontech/seq-db/frac/skipmask"
 	"github.com/ozontech/seq-db/indexer"
 	"github.com/ozontech/seq-db/seq"
 )
@@ -311,6 +312,29 @@ func TestDiscover(t *testing.T) {
 	assert.Equal(t, a.BaseFileName, actives[0].BaseFileName, "must be the same name")
 	assert.Empty(t, expectedSealed, "we don't expect any more sealed fractions")
 	assert.Empty(t, expectedRemote, "we don't expect any more remote fractions")
+}
+
+func TestDiscover_SkipMask(t *testing.T) {
+	fp, loader, tearDown := setupLoaderTest(t, nil)
+	defer tearDown()
+
+	a := fp.CreateActive()
+	appendDocsToActive(t, a, 10)
+	s, err := fp.Seal(a)
+	require.NoError(t, err)
+
+	skipMaskPath := s.BaseFileName + consts.SkipMaskFileSuffix
+	rawSkipMask := skipmask.MarshalSkipMask(nil, &skipmask.SkipMaskBinIn{})
+	require.NoError(t, os.WriteFile(skipMaskPath, rawSkipMask, 0o644))
+
+	actives, locals, remotes, remotesRemoving, err := loader.discover(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, actives)
+	require.Len(t, locals, 1)
+	assert.Empty(t, remotes)
+	assert.Empty(t, remotesRemoving)
+	assert.Equal(t, s.Info().Name(), locals[0].Info().Name())
+	require.FileExists(t, skipMaskPath)
 }
 
 // createEmptyRemoteFile creates an empty .remote marker file on disk.

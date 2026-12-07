@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/RoaringBitmap/roaring/v2"
 	"github.com/alecthomas/units"
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
@@ -32,8 +31,8 @@ import (
 	"github.com/ozontech/seq-db/frac/active"
 	"github.com/ozontech/seq-db/frac/processor"
 	"github.com/ozontech/seq-db/frac/sealed"
+	"github.com/ozontech/seq-db/frac/skipmask"
 	"github.com/ozontech/seq-db/indexer"
-	"github.com/ozontech/seq-db/node"
 	"github.com/ozontech/seq-db/parser"
 	"github.com/ozontech/seq-db/sealing"
 	"github.com/ozontech/seq-db/seq"
@@ -41,16 +40,6 @@ import (
 	"github.com/ozontech/seq-db/storage/s3"
 	"github.com/ozontech/seq-db/tokenizer"
 )
-
-type testSkipMaskProvider struct{}
-
-func (testSkipMaskProvider) GetIDsIteratorByFrac(fracName string, minLID, maxLID uint32, reverse bool) (node.Node, bool, func() error, error) {
-	return node.NewStatic([]uint32{}, true), false, func() error { return nil }, nil
-}
-func (testSkipMaskProvider) GetIDsBitmapByFrac(fracName string, minLID, maxLID uint32) (*roaring.Bitmap, error) {
-	return nil, nil
-}
-func (testSkipMaskProvider) RemoveFrac(_ string) {}
 
 var testMappingYAML = []byte(`mapping-list:
   - type: keyword
@@ -2701,6 +2690,13 @@ func aggField(field string) *parser.Literal {
 	}
 }
 
+func withIgnoreSkipMasks() searchOption {
+	return func(sp *processor.SearchParams) error {
+		sp.IgnoreSkipMasks = true
+		return nil
+	}
+}
+
 func withAggQuery(aggQuery processor.AggQuery) searchOption {
 	return func(sp *processor.SearchParams) error {
 		sp.AggQ = append(sp.AggQ, aggQuery)
@@ -2841,7 +2837,6 @@ func (s *FractionTestSuite) newActive(bulks ...[]string) *active.Active {
 		storage.NewReadLimiter(1, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		s.config,
-		testSkipMaskProvider{},
 	)
 
 	var wg sync.WaitGroup
@@ -2894,7 +2889,6 @@ func (s *FractionTestSuite) newSealed(bulks ...[]string) *sealed.Sealed {
 		sealed.NewIndexCache(),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		s.config,
-		testSkipMaskProvider{},
 	)
 
 	a.Release()
@@ -2972,7 +2966,6 @@ func (s *ActiveReplayedFractionTestSuite) Replay(f *active.Active) frac.Fraction
 		storage.NewReadLimiter(1, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		&frac.Config{},
-		testSkipMaskProvider{},
 	)
 
 	err := replayedFrac.Replay(context.Background())
@@ -3015,6 +3008,72 @@ func (s *SealedFractionTestSuite) SetupTest() {
 		}
 		s.fraction = s.newSealed(docs...)
 	}
+}
+
+func (s *SealedFractionTestSuite) TestSearchIgnoreSkipMasks() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:25Z","service":"service_a","level":"1"}`,
+		`{"timestamp":"2000-01-01T13:00:32Z","service":"service_b","level":"1"}`,
+		`{"timestamp":"2000-01-01T13:00:43Z","service":"service_c","level":"2"}`,
+	}
+
+	s.insertDocuments(docs)
+	sf, ok := s.fraction.(*sealed.Sealed)
+	s.Require().True(ok, "fraction is not of Sealed type")
+
+	ctx := context.Background()
+
+	rawParams := s.query("level:1", withIgnoreSkipMasks())
+	rawQPR, err := sf.Search(ctx, *rawParams)
+	s.Require().NoError(err, "raw search failed")
+	s.Require().Equal(2, rawQPR.IDs.Len(), "raw search must see all matching docs")
+
+	maskedLIDs, err := sf.FindLIDs(ctx, rawQPR.IDs.IDs())
+	s.Require().NoError(err, "find LIDs failed")
+	s.Require().Equal(2, len(maskedLIDs))
+
+	slices.Sort(maskedLIDs)
+	union := skipmask.MarshalSkipMask(nil, &skipmask.SkipMaskBinIn{LIDs: maskedLIDs[:1]})
+	unionPath := sf.BaseFileName + consts.SkipMaskFileSuffix
+	s.Require().NoError(os.WriteFile(unionPath, union, 0o644), "write union failed")
+	defer os.Remove(unionPath)
+	sf.Info().SkipMasks = map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete}
+
+	maskedParams := s.query("level:1")
+	maskedQPR, err := sf.Search(ctx, *maskedParams)
+	s.Require().NoError(err, "masked search failed")
+	s.Require().Equal(1, maskedQPR.IDs.Len(), "masked search should hide one doc")
+
+	ignoredParams := s.query("level:1", withIgnoreSkipMasks())
+	ignoredQPR, err := sf.Search(ctx, *ignoredParams)
+	s.Require().NoError(err, "ignore skip masks search failed")
+	s.Require().Equal(2, ignoredQPR.IDs.Len(), "search with IgnoreSkipMasks should return raw results")
+}
+
+func (s *SealedFractionTestSuite) TestCorruptSkipMaskFailClosed() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:25Z","service":"service_a","level":"1"}`,
+	}
+
+	s.insertDocuments(docs)
+	sf, ok := s.fraction.(*sealed.Sealed)
+	s.Require().True(ok, "fraction is not of Sealed type")
+
+	unionPath := sf.BaseFileName + consts.SkipMaskFileSuffix
+	s.Require().NoError(os.WriteFile(unionPath, []byte("garbage"), 0o644), "write union failed")
+	defer os.Remove(unionPath)
+	sf.Info().SkipMasks = map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete}
+
+	ctx := context.Background()
+	_, err := sf.Search(ctx, *s.query("*"))
+	s.Require().Error(err, "search must fail on corrupt skip mask union")
+	s.Require().Contains(err.Error(), "skip mask union", "error must point to skip mask union")
+
+	_, err = sf.Fetch(ctx, []seq.ID{{MID: 1, RID: 1}}, false)
+	s.Require().Error(err, "fetch must fail on corrupt skip mask union")
+
+	_, err = sf.Search(ctx, *s.query("*", withIgnoreSkipMasks()))
+	s.Require().Error(err, "even IgnoreSkipMasks search must fail on corrupt union")
 }
 
 func (s *SealedFractionTestSuite) TearDownTest() {
@@ -3077,7 +3136,6 @@ func (s *SealedLoadedFractionTestSuite) newSealedLoaded(bulks ...[]string) *seal
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		nil,
 		s.config,
-		testSkipMaskProvider{},
 	)
 
 	s.fraction = fr
@@ -3155,11 +3213,64 @@ func (s *RemoteFractionTestSuite) SetupTest() {
 			fr.Info(),
 			s.config,
 			s.s3cli,
-			testSkipMaskProvider{},
 		)
 
 		s.fraction = remoteFrac
 	}
+}
+
+func (s *RemoteFractionTestSuite) TestSearchIgnoreSkipMasks() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:25Z","service":"service_a","level":"1"}`,
+		`{"timestamp":"2000-01-01T13:00:32Z","service":"service_b","level":"1"}`,
+		`{"timestamp":"2000-01-01T13:00:43Z","service":"service_c","level":"2"}`,
+	}
+
+	sealedFrac := s.newSealed(docs)
+	defer sealedFrac.Suicide()
+
+	s.Require().NoError(
+		sealedFrac.Offload(context.Background(), s3.NewUploader(s.s3cli)),
+		"offload failed",
+	)
+
+	remoteFrac := sealed.NewRemote(
+		context.Background(),
+		sealedFrac.BaseFileName,
+		storage.NewReadLimiter(1, nil),
+		sealed.NewIndexCache(),
+		cache.NewConcurrentCache[[]byte](nil, nil),
+		sealedFrac.Info(),
+		s.config,
+		s.s3cli,
+	)
+
+	ctx := context.Background()
+	rawParams := s.query("level:1", withIgnoreSkipMasks())
+	rawQPR, err := remoteFrac.Search(ctx, *rawParams)
+	s.Require().NoError(err, "raw search failed")
+	s.Require().Equal(2, rawQPR.IDs.Len(), "raw search must see all matching docs")
+
+	maskedLIDs, err := remoteFrac.FindLIDs(ctx, rawQPR.IDs.IDs())
+	s.Require().NoError(err, "find LIDs failed")
+	s.Require().Equal(2, len(maskedLIDs))
+
+	slices.Sort(maskedLIDs)
+	union := skipmask.MarshalSkipMask(nil, &skipmask.SkipMaskBinIn{LIDs: maskedLIDs[:1]})
+	unionPath := remoteFrac.BaseFileName + consts.SkipMaskFileSuffix
+	s.Require().NoError(os.WriteFile(unionPath, union, 0o644), "write union failed")
+	defer os.Remove(unionPath)
+	remoteFrac.Info().SkipMasks = map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete}
+
+	maskedParams := s.query("level:1")
+	maskedQPR, err := remoteFrac.Search(ctx, *maskedParams)
+	s.Require().NoError(err, "masked search failed")
+	s.Require().Equal(1, maskedQPR.IDs.Len(), "masked search should hide one doc")
+
+	ignoredParams := s.query("level:1", withIgnoreSkipMasks())
+	ignoredQPR, err := remoteFrac.Search(ctx, *ignoredParams)
+	s.Require().NoError(err, "ignore skip masks search failed")
+	s.Require().Equal(2, ignoredQPR.IDs.Len(), "search with IgnoreSkipMasks should return raw results")
 }
 
 func (s *RemoteFractionTestSuite) TestOffloadFailureRetry() {
@@ -3197,7 +3308,6 @@ func (s *RemoteFractionTestSuite) TestOffloadFailureRetry() {
 		nil,
 		s.config,
 		s.s3cli,
-		testSkipMaskProvider{},
 	)
 	s.AssertSearch("message:first", docs, []int{0})
 }
@@ -3219,7 +3329,6 @@ func (s *RemoteFractionTestSuite) TestManifestOverridesCachedInfo() {
 		&cachedInfo,
 		s.config,
 		s.s3cli,
-		testSkipMaskProvider{},
 	)
 
 	s.Require().Equal(uint32(1), s.fraction.Info().DocsTotal)
@@ -3317,7 +3426,6 @@ func (s *CompactedFractionTestSuite) newCompacted(bulks ...[]string) *sealed.Sea
 			sealed.NewIndexCache(),
 			cache.NewConcurrentCache[[]byte](nil, nil),
 			s.config,
-			testSkipMaskProvider{},
 		)
 	}
 
@@ -3417,7 +3525,6 @@ func (s *LegacySealedLoadedFractionTestSuite) newLegacySealedLoaded(bulks ...[]s
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		nil,
 		s.config,
-		testSkipMaskProvider{},
 	)
 
 	s.fraction = fr
@@ -3492,7 +3599,6 @@ func (s *RemoteFractionTestSuite) TestSuicideDeletionOrder() {
 		remote.Info(),
 		s.config,
 		failingS3,
-		testSkipMaskProvider{},
 	)
 
 	s.Require().Error(brokenRemote.Suicide(s.T().Context()), "suicide must fail when remote storage is unreachable")

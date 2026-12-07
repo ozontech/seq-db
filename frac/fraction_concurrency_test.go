@@ -78,7 +78,6 @@ func TestConcurrentAppendAndQuery(t *testing.T) {
 		storage.NewReadLimiter(numReaders/2, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		&frac.Config{},
-		testSkipMaskProvider{},
 	)
 
 	mapping := seq.Mapping{
@@ -211,7 +210,6 @@ func TestConcurrentColdQueriesSealedFrac(t *testing.T) {
 			sealed.NewIndexCache(),
 			cache.NewConcurrentCache[[]byte](nil, nil),
 			&frac.Config{},
-			testSkipMaskProvider{},
 		)
 
 		readTestUniqueQueries(t, s, numReaders, docs, toTime, mapping)
@@ -594,7 +592,6 @@ func createActiveFraction(fracPath string, numIndexWorkers, numReaders int) (*ac
 		storage.NewReadLimiter(numReaders/2, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		&frac.Config{},
-		testSkipMaskProvider{},
 	)
 
 	return a, stop
@@ -672,7 +669,6 @@ func seal(a *active.Active) (*sealed.Sealed, error) {
 		sealed.NewIndexCache(),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		&frac.Config{},
-		testSkipMaskProvider{},
 	)
 
 	a.Release()

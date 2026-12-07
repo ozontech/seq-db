@@ -1,4 +1,4 @@
-package skipmaskmanager
+package skipmask
 
 import (
 	"encoding/binary"
@@ -14,23 +14,23 @@ import (
 	"github.com/ozontech/seq-db/logger"
 )
 
-type loader struct {
+type Loader struct {
 	filePath     string
-	headers      []lidsBlockHeader
+	headers      []BlockHeader
 	file         *os.File
-	headersCache *cache.ConcurrentCache[[]lidsBlockHeader]
+	headersCache *cache.ConcurrentCache[[]BlockHeader]
 	cashKey      uint32
 }
 
-func newLoader(filePath string, headersCache *cache.ConcurrentCache[[]lidsBlockHeader]) *loader {
-	return &loader{
+func NewLoader(filePath string, headersCache *cache.ConcurrentCache[[]BlockHeader]) *Loader {
+	return &Loader{
 		filePath:     filePath,
 		headersCache: headersCache,
-		cashKey:      hashFilePath(filePath),
+		cashKey:      HashFilePath(filePath),
 	}
 }
 
-func (l *loader) getFile() (*os.File, error) {
+func (l *Loader) getFile() (*os.File, error) {
 	if l.file == nil {
 		f, err := os.Open(l.filePath)
 		if err != nil {
@@ -41,20 +41,24 @@ func (l *loader) getFile() (*os.File, error) {
 	return l.file, nil
 }
 
-func (l *loader) getHeaders() ([]lidsBlockHeader, error) {
-	return l.headersCache.Get(l.cashKey, l)
+func (l *Loader) GetHeaders() ([]BlockHeader, error) {
+	headers, err := l.headersCache.Get(l.cashKey, l)
+	if err != nil {
+		return headers, errors.Join(err, l.Release())
+	}
+	return headers, nil
 }
 
-func (l *loader) Load(uint32) ([]lidsBlockHeader, int, error) {
+func (l *Loader) Load(uint32) ([]BlockHeader, int, error) {
 	headers, err := l.loadHeaders()
 	if err != nil {
 		return headers, 0, err
 	}
-	size := len(headers) * int(lidsBlockHeaderSizeBytes)
+	size := len(headers) * int(BlockHeaderSizeBytes)
 	return headers, size, nil
 }
 
-func (l *loader) loadHeaders() ([]lidsBlockHeader, error) {
+func (l *Loader) loadHeaders() ([]BlockHeader, error) {
 	file, err := l.getFile()
 	if err != nil {
 		return nil, err
@@ -76,7 +80,7 @@ func (l *loader) loadHeaders() ([]lidsBlockHeader, error) {
 
 	headersPos := n
 	numberOfBlocks := binary.LittleEndian.Uint32(numBuf[1:])
-	headersBuf := make([]byte, numberOfBlocks*uint32(lidsBlockHeaderSizeBytes))
+	headersBuf := make([]byte, numberOfBlocks*uint32(BlockHeaderSizeBytes))
 
 	n, err = file.ReadAt(headersBuf, int64(headersPos))
 	if err != nil && err != io.EOF {
@@ -86,9 +90,9 @@ func (l *loader) loadHeaders() ([]lidsBlockHeader, error) {
 		return nil, fmt.Errorf("can't read headers, read=%d, requested=%d", n, len(headersBuf))
 	}
 
-	headers := make([]lidsBlockHeader, 0, numberOfBlocks)
+	headers := make([]BlockHeader, 0, numberOfBlocks)
 	for range numberOfBlocks {
-		header := lidsBlockHeader{}
+		header := BlockHeader{}
 		headersBuf, err = header.unmarshal(headersBuf)
 		if err != nil {
 			return nil, fmt.Errorf("can't unmarshal lids header: %s", err)
@@ -103,7 +107,7 @@ func (l *loader) loadHeaders() ([]lidsBlockHeader, error) {
 	return headers, nil
 }
 
-func (l *loader) loadBlock(index int, add func(uint32)) error {
+func (l *Loader) LoadBlock(index int, add func(uint32)) error {
 	if err := l.ensureHeaders(); err != nil {
 		return err
 	}
@@ -140,9 +144,9 @@ func (l *loader) loadBlock(index int, add func(uint32)) error {
 	return nil
 }
 
-func (l *loader) loadToBitmap(bitmap *roaring.Bitmap, minLID, maxLID uint32) (err error) {
+func (l *Loader) LoadToBitmap(bitmap *roaring.Bitmap, minLID, maxLID uint32) (err error) {
 	defer func() {
-		err = errors.Join(err, l.release())
+		err = errors.Join(err, l.Release())
 	}()
 
 	if err := l.ensureHeaders(); err != nil {
@@ -154,7 +158,7 @@ func (l *loader) loadToBitmap(bitmap *roaring.Bitmap, minLID, maxLID uint32) (er
 			continue
 		}
 
-		err := l.loadBlock(i, func(lid uint32) {
+		err := l.LoadBlock(i, func(lid uint32) {
 			bitmap.Add(lid)
 		})
 		if err != nil {
@@ -165,9 +169,9 @@ func (l *loader) loadToBitmap(bitmap *roaring.Bitmap, minLID, maxLID uint32) (er
 	return
 }
 
-func (l *loader) ensureHeaders() error {
+func (l *Loader) ensureHeaders() error {
 	if l.headers == nil {
-		headers, err := l.getHeaders()
+		headers, err := l.GetHeaders()
 		if err != nil {
 			return err
 		}
@@ -177,7 +181,7 @@ func (l *loader) ensureHeaders() error {
 	return nil
 }
 
-func (l *loader) release() error {
+func (l *Loader) Release() error {
 	if l.file != nil {
 		if err := l.file.Close(); err != nil {
 			logger.Error("can't close skip mask file", zap.Error(err))

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"math"
 	"os"
 	"path"
@@ -13,16 +12,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/RoaringBitmap/roaring/v2"
 	"go.uber.org/zap"
-	"golang.org/x/sync/errgroup"
 
-	"github.com/ozontech/seq-db/cache"
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/frac/processor"
+	"github.com/ozontech/seq-db/frac/skipmask"
 	"github.com/ozontech/seq-db/fracmanager"
 	"github.com/ozontech/seq-db/logger"
-	"github.com/ozontech/seq-db/node"
 	"github.com/ozontech/seq-db/parser"
 	"github.com/ozontech/seq-db/seq"
 	"github.com/ozontech/seq-db/util"
@@ -53,9 +49,8 @@ type fractionAcquirer interface {
 
 // Config holds configuration parameters for SkipMaskManager.
 type Config struct {
-	DataDir        string // Directory to store skip mask files
-	Workers        int    // Number of concurrent workers for processing
-	CacheSizeLimit uint64 // Maximum size of the headers cache in bytes
+	DataDir string // Directory to store skip mask files
+	Workers int    // Number of concurrent workers for processing
 }
 
 // SkipMaskManager manages the lifecycle of skip masks across all fractions.
@@ -85,12 +80,6 @@ type SkipMaskManager struct {
 
 	bgWG                *sync.WaitGroup
 	maintenanceInterval time.Duration
-
-	cacheCleanInterval time.Duration
-	cacheGCDelay       time.Duration
-
-	headersCache        *cache.ConcurrentCache[[]lidsBlockHeader]
-	headersCacheCleaner *cache.Cleaner
 }
 
 // New creates a new SkipMaskManager with the given configuration.
@@ -115,8 +104,6 @@ func New(
 		skipMasksMap[sm.Hash()] = sm
 	}
 
-	cacheCleaner := cache.NewCleaner(cfg.CacheSizeLimit, nil)
-
 	return &SkipMaskManager{
 		ctx:                 fmCtx,
 		ctxCancel:           ctxCancel,
@@ -128,10 +115,6 @@ func New(
 		rateLimit:           make(chan struct{}, workers),
 		bgWG:                &sync.WaitGroup{},
 		maintenanceInterval: defaultMaintenanceInterval,
-		cacheCleanInterval:  defaultCacheCleanInterval,
-		cacheGCDelay:        defaultCacheGCDelay,
-		headersCache:        cache.NewConcurrentCache[[]lidsBlockHeader](cacheCleaner, nil),
-		headersCacheCleaner: cacheCleaner,
 	}
 }
 
@@ -159,7 +142,6 @@ func (smm *SkipMaskManager) Start(fracProvider fractionAcquirer) {
 	}
 
 	smm.startMaintenance()
-	smm.cacheCleanLoop()
 
 	mapping := smm.mp.GetMapping()
 
@@ -191,93 +173,6 @@ func (smm *SkipMaskManager) Stop() {
 	logger.Info("skip mask manager stopped")
 }
 
-// GetIDsIteratorByFrac returns an iterator over document IDs that match
-// the skip mask queries for a specific fraction, within the given LID range.
-//
-// Parameters:
-//   - fracName: the name of the fraction to query
-//   - minLID: minimum local ID (inclusive)
-//   - maxLID: maximum local ID (inclusive)
-//   - reverse: if true, iterates IDs in descending order
-//
-// Returns:
-//   - node.Node: iterator over matching document IDs
-//   - bool: true if the fraction has any skip mask files, false otherwise
-//   - error: any error encountered while opening the skip mask files
-func (smm *SkipMaskManager) GetIDsIteratorByFrac(
-	fracName string,
-	minLID, maxLID uint32,
-	reverse bool,
-) (node.Node, bool, func() error, error) {
-	smm.fracsMu.RLock()
-	defer smm.fracsMu.RUnlock()
-
-	fracFiles, has := smm.fracs[fracName]
-	if !has {
-		return &EmptyIterator{}, has, func() error { return nil }, nil
-	}
-
-	releaseFuncs := make([]func() error, len(fracFiles))
-
-	iterators := make([]node.Node, 0, len(fracFiles))
-	for i, f := range fracFiles {
-		loader := newLoader(f, smm.headersCache)
-		releaseFuncs[i] = loader.release
-		if reverse {
-			iterators = append(iterators, (*IteratorDesc)(NewIterator(loader, minLID, maxLID)))
-		} else {
-			iterators = append(iterators, (*IteratorAsc)(NewIterator(loader, minLID, maxLID)))
-		}
-	}
-
-	release := func() error {
-		var err error
-		for _, f := range releaseFuncs {
-			err = errors.Join(err, f())
-		}
-		return err
-	}
-
-	return NewNMergedIterators(iterators), has, release, nil
-}
-
-// GetIDsBitmapByFrac returns skip masks as roaring bitmap.
-// Currently used in fetch resuests
-func (smm *SkipMaskManager) GetIDsBitmapByFrac(
-	fracName string,
-	minLID, maxLID uint32,
-) (*roaring.Bitmap, error) {
-	smm.fracsMu.RLock()
-	defer smm.fracsMu.RUnlock()
-
-	fracFiles, has := smm.fracs[fracName]
-	if !has {
-		return nil, nil
-	}
-
-	bitmaps := make([]*roaring.Bitmap, len(fracFiles))
-	var eg errgroup.Group
-
-	for i, f := range fracFiles {
-		eg.Go(func() error {
-			loader := newLoader(f, smm.headersCache)
-			bitmap := roaring.New()
-			if err := loader.loadToBitmap(bitmap, minLID, maxLID); err != nil {
-				logger.Error("can't load skip mask to bitmap", zap.String("path", f), zap.Error(err))
-				return err
-			}
-			bitmaps[i] = bitmap
-			return nil
-		})
-	}
-
-	if err := eg.Wait(); err != nil {
-		return nil, err
-	}
-
-	return roaring.FastOr(bitmaps...), nil
-}
-
 // RefreshFrac recomputes skip mask files for a fraction after it has been sealed.
 // This is called when an active fraction becomes sealed.
 // The method:
@@ -285,78 +180,6 @@ func (smm *SkipMaskManager) GetIDsBitmapByFrac(
 //   - Marks relevant skip masks as in-progress
 //   - Queues the fraction for reprocessing
 //   - Asynchronously processes the fraction through all matching skip masks
-func (smm *SkipMaskManager) RefreshFrac(fraction frac.Fraction) {
-	smm.fracsMu.Lock()
-	fracsFiles, has := smm.fracs[fraction.Info().Name()]
-	delete(smm.fracs, fraction.Info().Name())
-	smm.fracsMu.Unlock()
-
-	if !has {
-		return
-	}
-
-	// mark skip masks as InProgress
-	for _, fileName := range fracsFiles {
-		smm.skipMasks[skipMaskNameFromPath(fileName)].setStatus(StatusInProgress)
-	}
-
-	smm.bgWG.Add(1)
-	go func() {
-		defer smm.bgWG.Done()
-
-		for _, fileName := range fracsFiles {
-			util.RemoveFile(fileName)
-			smm.headersCache.Evict(hashFilePath(fileName))
-
-			skipMask := smm.skipMasks[skipMaskNameFromPath(fileName)]
-
-			queueFilePath := path.Join(skipMask.dirPath, makeFileName(fraction.Info().Name(), fracInQueueExt))
-			util.MustWriteFileAtomic(queueFilePath, []byte{}, 0o666, tmpExt)
-
-			select {
-			case <-smm.ctx.Done():
-				// do not return because we have to create a .queue file for each of frac files to handle it on startup
-				continue
-			case smm.rateLimit <- struct{}{}:
-				go func() {
-					defer func() { <-smm.rateLimit }()
-					if err := smm.processFrac(fraction, skipMask); err != nil {
-						if errors.Is(err, context.Canceled) {
-							logger.Info("skip mask manager refresh frac context cancelled")
-							return
-						}
-						panic(fmt.Errorf("skip mask manager refresh frac err: %s", err))
-					}
-					skipMask.setStatus(StatusDone)
-				}()
-			}
-		}
-	}()
-}
-
-// RemoveFrac removes all skip mask files associated with a fraction.
-// This should be called when a fraction is deleted from the system.
-// The removal is performed asynchronously in the background.
-func (smm *SkipMaskManager) RemoveFrac(fracName string) {
-	smm.bgWG.Go(func() {
-		smm.fracsMu.RLock()
-		fracsFiles, has := smm.fracs[fracName]
-		smm.fracsMu.RUnlock()
-
-		if !has {
-			return
-		}
-
-		smm.fracsMu.Lock()
-		delete(smm.fracs, fracName)
-		smm.fracsMu.Unlock()
-
-		for _, fileName := range fracsFiles {
-			util.RemoveFile(fileName)
-			smm.headersCache.Evict(hashFilePath(fileName))
-		}
-	})
-}
 
 // IsDone returns true if all skip masks have been processed and are in StatusDone state.
 // This is useful for determining when initial skip mask computation is complete.
@@ -367,10 +190,6 @@ func (smm *SkipMaskManager) IsDone() bool {
 		}
 	}
 	return true
-}
-
-func skipMaskNameFromPath(p string) string {
-	return path.Base(path.Dir(p))
 }
 
 // addDoneFrac registers a completed fraction's skip mask file path.
@@ -556,10 +375,11 @@ func (smm *SkipMaskManager) processSkipMask(skipMask *SkipMask, fracProvider fra
 // The .queue file is replaced with a .skipmask file upon completion.
 func (smm *SkipMaskManager) processFrac(f frac.Fraction, skipMask *SkipMask) error {
 	qpr, err := f.Search(smm.ctx, processor.SearchParams{
-		AST:   skipMask.ast.Root,
-		From:  skipMask.params.From,
-		To:    skipMask.params.To,
-		Limit: math.MaxInt64,
+		AST:             skipMask.ast.Root,
+		From:            skipMask.params.From,
+		To:              skipMask.params.To,
+		Limit:           math.MaxInt64,
+		IgnoreSkipMasks: true,
 	})
 	if err != nil {
 		return err
@@ -583,7 +403,7 @@ func (smm *SkipMaskManager) processFrac(f frac.Fraction, skipMask *SkipMask) err
 		return err
 	}
 
-	skipMaskBin := SkipMaskBinIn{LIDs: lids}
+	skipMaskBin := skipmask.SkipMaskBinIn{LIDs: lids}
 	if err := writeSkipMask(&skipMaskBin, queueFilePath, doneFilePath); err != nil {
 		return err
 	}
@@ -601,28 +421,6 @@ func (smm *SkipMaskManager) startMaintenance() {
 		util.RunEvery(smm.ctx.Done(), smm.maintenanceInterval, func() {
 			logger.Info("skip mask manager maintenance iteration")
 			smm.checkDiskUsage()
-		})
-	})
-}
-
-// cacheCleanLoop runs a background goroutine that periodically cleans up
-// the headers cache. It performs incremental cleanup on each tick and
-// full GC periodically (based on cacheGCDelay).
-func (smm *SkipMaskManager) cacheCleanLoop() {
-	smm.bgWG.Go(func() {
-		runs := 0
-		gcRunsCount := int(smm.cacheGCDelay / smm.cacheCleanInterval)
-
-		util.RunEvery(smm.ctx.Done(), smm.cacheCleanInterval, func() {
-			runs++
-			smm.headersCacheCleaner.Cleanup(&cache.CleanStat{})
-			smm.headersCacheCleaner.Rotate()
-
-			if runs >= gcRunsCount {
-				runs = 0
-				smm.headersCacheCleaner.CleanEmptyGenerations()
-				smm.headersCacheCleaner.ReleaseBuckets()
-			}
 		})
 	})
 }
@@ -666,21 +464,15 @@ func fracNameFromFilePath(skipMaskFilePath string) string {
 	return strings.Split(path.Base(skipMaskFilePath), ".")[0]
 }
 
-func hashFilePath(filePath string) uint32 {
-	hash := fnv.New32a()
-	hash.Write([]byte(skipMaskNameFromPath(filePath) + fracNameFromFilePath(filePath)))
-	return hash.Sum32()
-}
-
 var marshalBufferPool util.BufferPool
 
 // writeSkipMask serializes the skip mask data and atomically writes it to disk.
 // It removes the .queue file and creates the .skipmask file.
-func writeSkipMask(df *SkipMaskBinIn, queueFilePath, doneFilePath string) error {
+func writeSkipMask(df *skipmask.SkipMaskBinIn, queueFilePath, doneFilePath string) error {
 	rawSkipMask := marshalBufferPool.Get()
 	defer marshalBufferPool.Put(rawSkipMask)
 
-	rawSkipMask.B = marshalSkipMask(rawSkipMask.B, df)
+	rawSkipMask.B = skipmask.MarshalSkipMask(rawSkipMask.B, df)
 	util.MustWriteFileAtomic(doneFilePath, rawSkipMask.B, 0o666, tmpExt)
 	util.RemoveFile(queueFilePath)
 

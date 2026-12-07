@@ -44,7 +44,6 @@ type Active struct {
 	TokenList *TokenList
 
 	DocsPositions *DocsPositions
-	IDsToLIDs     *ActiveLIDs
 
 	docsFile  *os.File
 	docsCache *cache.ConcurrentCache[[]byte]
@@ -56,8 +55,6 @@ type Active struct {
 
 	writer  *ActiveWriter
 	indexer *ActiveIndexer
-
-	skipMaskProvider frac.SkipMaskProvider
 }
 
 func NewActive(
@@ -66,7 +63,6 @@ func NewActive(
 	readLimiter *storage.ReadLimiter,
 	docsCache *cache.ConcurrentCache[[]byte],
 	cfg *frac.Config,
-	skipMaskProvider frac.SkipMaskProvider,
 ) *Active {
 	docsFile, docsStats := mustOpenFile(baseFileName+consts.DocsFileSuffix, config.SkipFsync)
 	walFile, writer, walReader, walSize := mustOpenWalWriter(baseFileName, readLimiter, docsFile, docsStats)
@@ -74,7 +70,6 @@ func NewActive(
 	f := &Active{
 		TokenList:     NewActiveTokenList(config.IndexWorkers),
 		DocsPositions: NewSyncDocsPositions(),
-		IDsToLIDs:     NewActiveLIDs(),
 		MIDs:          NewIDs(),
 		RIDs:          NewIDs(),
 		DocBlocks:     NewIDs(),
@@ -93,8 +88,6 @@ func NewActive(
 		BaseFileName: baseFileName,
 		info:         frac.NewInfo(baseFileName, uint64(docsStats.Size()), walSize),
 		Config:       cfg,
-
-		skipMaskProvider: skipMaskProvider,
 	}
 
 	// use of 0 as keys in maps is prohibited – it's system key, so add first element
@@ -368,15 +361,12 @@ func (f *Active) createDataProvider(ctx context.Context) *activeDataProvider {
 		rids:      f.RIDs,
 		tokenList: f.TokenList,
 
-		idsToLids:     f.IDsToLIDs,
 		docsPositions: f.DocsPositions,
 
 		docsReader: storage.NewDocsReader(
 			f.readLimiter, f.docsFile,
 			f.docsCache, f.DocBlocks.GetVals(),
 		),
-
-		skipMaskProvider: f.skipMaskProvider,
 	}
 }
 

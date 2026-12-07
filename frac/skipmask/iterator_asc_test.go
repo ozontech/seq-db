@@ -1,4 +1,4 @@
-package skipmaskmanager
+package skipmask
 
 import (
 	"math"
@@ -9,11 +9,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ozontech/seq-db/cache"
+	"github.com/ozontech/seq-db/node"
 	"github.com/ozontech/seq-db/seq"
 )
 
 func TestIteratorAsc(t *testing.T) {
-	multipleBlocksSize := maxLIDsBlockLen*3 + 15
+	multipleBlocksSize := MaxLIDsBlockLen*3 + 15
 	multipleBlocksLIDs := make([]seq.LID, 0, multipleBlocksSize)
 	for i := range multipleBlocksSize {
 		multipleBlocksLIDs = append(multipleBlocksLIDs, seq.LID(i+1))
@@ -34,9 +35,9 @@ func TestIteratorAsc(t *testing.T) {
 		},
 		{
 			title:    "ok_with_borders",
-			minLID:   maxLIDsBlockLen + 11,
-			maxLID:   uint32(len(multipleBlocksLIDs) - (maxLIDsBlockLen + 11)),
-			expected: lidsToUint32s(multipleBlocksLIDs[maxLIDsBlockLen+10 : len(multipleBlocksLIDs)-(maxLIDsBlockLen+11)]),
+			minLID:   MaxLIDsBlockLen + 11,
+			maxLID:   uint32(len(multipleBlocksLIDs) - (MaxLIDsBlockLen + 11)),
+			expected: lidsToUint32s(multipleBlocksLIDs[MaxLIDsBlockLen+10 : len(multipleBlocksLIDs)-(MaxLIDsBlockLen+11)]),
 		},
 		{
 			title:    "ok_out_of_borders",
@@ -48,12 +49,12 @@ func TestIteratorAsc(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.title, func(t *testing.T) {
-			rawSkipMask := marshalSkipMask(nil, &SkipMaskBinIn{LIDs: multipleBlocksLIDs})
+			rawSkipMask := MarshalSkipMask(nil, &SkipMaskBinIn{LIDs: multipleBlocksLIDs})
 			filePath := filepath.Join(t.TempDir(), "some.skipmask")
 			err := os.WriteFile(filePath, rawSkipMask, 0o644)
 			require.NoError(t, err)
 
-			loader := newLoader(filePath, cache.NewConcurrentCache[[]lidsBlockHeader](nil, nil))
+			loader := NewLoader(filePath, cache.NewConcurrentCache[[]BlockHeader](nil, nil))
 
 			iterator := (*IteratorAsc)(NewIterator(loader, tc.minLID, tc.maxLID))
 			resLIDs := make([]uint32, 0, len(tc.expected))
@@ -62,7 +63,21 @@ func TestIteratorAsc(t *testing.T) {
 			}
 			require.Equal(t, tc.expected, resLIDs)
 
-			require.NoError(t, loader.release())
+			require.NoError(t, loader.Release())
 		})
 	}
+}
+
+func TestIteratorAscEmpty(t *testing.T) {
+	rawSkipMask := MarshalSkipMask(nil, &SkipMaskBinIn{})
+	filePath := filepath.Join(t.TempDir(), "empty.skipmask")
+	err := os.WriteFile(filePath, rawSkipMask, 0o644)
+	require.NoError(t, err)
+
+	loader := NewLoader(filePath, cache.NewConcurrentCache[[]BlockHeader](nil, nil))
+	iterator := (*IteratorAsc)(NewIterator(loader, 0, math.MaxUint32))
+	require.True(t, iterator.Next().IsNull())
+	require.True(t, iterator.Next().IsNull())
+	require.True(t, iterator.NextGeq(node.NewAscLID(1)).IsNull())
+	require.NoError(t, loader.Release())
 }

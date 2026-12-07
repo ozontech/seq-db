@@ -18,6 +18,7 @@ import (
 	"github.com/ozontech/seq-db/frac/sealed/lids"
 	"github.com/ozontech/seq-db/frac/sealed/seqids"
 	"github.com/ozontech/seq-db/frac/sealed/token"
+	"github.com/ozontech/seq-db/frac/skipmask"
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/seq"
 	"github.com/ozontech/seq-db/storage"
@@ -62,8 +63,6 @@ type Remote struct {
 
 	s3cli       *s3.Client
 	readLimiter *storage.ReadLimiter
-
-	skipMaskProvider frac.SkipMaskProvider
 }
 
 func NewRemote(
@@ -75,7 +74,6 @@ func NewRemote(
 	info *frac.Info,
 	cfg *frac.Config,
 	s3cli *s3.Client,
-	skipMaskProvider frac.SkipMaskProvider,
 ) *Remote {
 	f := &Remote{
 		ctx: ctx,
@@ -90,8 +88,7 @@ func NewRemote(
 		BaseFileName: baseFile,
 		Config:       cfg,
 
-		s3cli:            s3cli,
-		skipMaskProvider: skipMaskProvider,
+		s3cli: s3cli,
 	}
 
 	// A remote manifest is authoritative even when the fraction-info cache has a valid index size.
@@ -135,17 +132,15 @@ func NewRemoteZombie(
 	ctx context.Context,
 	baseFile string,
 	s3cli *s3.Client,
-	skipMaskProvider frac.SkipMaskProvider,
 ) *Remote {
 	f := &Remote{
-		ctx:              ctx,
-		initMu:           &sync.RWMutex{},
-		docsCache:        cache.NewConcurrentCache[[]byte](nil, nil),
-		indexCache:       NewIndexCache(),
-		info:             &frac.Info{Path: baseFile},
-		BaseFileName:     baseFile,
-		s3cli:            s3cli,
-		skipMaskProvider: skipMaskProvider,
+		ctx:          ctx,
+		initMu:       &sync.RWMutex{},
+		docsCache:    cache.NewConcurrentCache[[]byte](nil, nil),
+		indexCache:   NewIndexCache(),
+		info:         &frac.Info{Path: baseFile},
+		BaseFileName: baseFile,
+		s3cli:        s3cli,
 	}
 	f.tryLoadZombieManifest()
 	return f
@@ -241,7 +236,7 @@ func (f *Remote) createDataProvider(ctx context.Context) (*sealedDataProvider, e
 	}
 
 	ir := f.indexReaders()
-	return &sealedDataProvider{
+	dp := &sealedDataProvider{
 		ctx:               ctx,
 		exprTIDsCache:     cache.NewSession(f.indexCache.ExprTIDs),
 		fractionTypeLabel: "remote",
@@ -265,8 +260,20 @@ func (f *Remote) createDataProvider(ctx context.Context) (*sealedDataProvider, e
 			&f.blocksData.IDsTable,
 			f.info.BinaryDataVer,
 		),
-		skipMaskProvider: f.skipMaskProvider,
-	}, nil
+	}
+
+	if len(f.info.SkipMasks) > 0 {
+		loader := skipmask.NewLoader(
+			f.BaseFileName+consts.SkipMaskFileSuffix,
+			f.indexCache.SkipMaskHeaders,
+		)
+		if _, err := loader.GetHeaders(); err != nil {
+			return nil, fmt.Errorf("can't load skip mask union: %w", err)
+		}
+		dp.skipMaskLoader = loader
+	}
+
+	return dp, nil
 }
 
 func (f *Remote) indexReaders() IndexReaders {
@@ -339,8 +346,6 @@ func (f *Remote) Suicide(ctx context.Context) error {
 
 	f.docsCache.Release()
 	f.indexCache.Release()
-
-	f.skipMaskProvider.RemoveFrac(f.info.Name())
 
 	return nil
 }

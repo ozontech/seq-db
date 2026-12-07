@@ -69,7 +69,7 @@ func NewStore(
 	}
 
 	skipMaskManager := skipmaskmanager.New(ctx, c.SkipMaskManagerConfig, skipMaskParams, mappingProvider)
-	fracManager, stop, err := fracmanager.New(ctx, &c.FracManager, s3cli, skipMaskManager)
+	fracManager, stop, err := fracmanager.New(ctx, &c.FracManager, s3cli)
 	if err != nil {
 		return nil, fmt.Errorf("loading fractions error: %w", err)
 	}

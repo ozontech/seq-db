@@ -14,8 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zapcore"
 
-	"github.com/RoaringBitmap/roaring/v2"
-
 	"github.com/ozontech/seq-db/cache"
 	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/frac"
@@ -24,7 +22,6 @@ import (
 
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/metric/stopwatch"
-	"github.com/ozontech/seq-db/node"
 	"github.com/ozontech/seq-db/seq"
 	"github.com/ozontech/seq-db/storage"
 	"github.com/ozontech/seq-db/tests/common"
@@ -84,18 +81,6 @@ func getTestProcessor() *indexer.Processor {
 	return indexer.NewProcessor(mapping, tokenizers, 0, 0, config.DocIDModeTsAndRand)
 }
 
-type testSkipMaskProvider struct{}
-
-func (testSkipMaskProvider) GetIDsIteratorByFrac(string, uint32, uint32, bool) (node.Node, bool, func() error, error) {
-	return nil, false, nil, nil
-}
-
-func (testSkipMaskProvider) GetIDsBitmapByFrac(string, uint32, uint32) (*roaring.Bitmap, error) {
-	return nil, nil
-}
-
-func (testSkipMaskProvider) RemoveFrac(string) {}
-
 func BenchmarkIndexer(b *testing.B) {
 	logger.SetLevel(zapcore.FatalLevel)
 	idx, stop := active.NewActiveIndexer(8, 8)
@@ -111,7 +96,6 @@ func BenchmarkIndexer(b *testing.B) {
 		storage.NewReadLimiter(1, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		&frac.Config{},
-		testSkipMaskProvider{},
 	)
 
 	processor := getTestProcessor()
@@ -144,7 +128,6 @@ func TestIndexerDuplicateIDWithinBulk(t *testing.T) {
 		storage.NewReadLimiter(1, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		&frac.Config{},
-		testSkipMaskProvider{},
 	)
 	defer fr.Release()
 

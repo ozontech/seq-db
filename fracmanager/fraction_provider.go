@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/RoaringBitmap/roaring/v2"
 	"github.com/oklog/ulid/v2"
 	"go.uber.org/zap"
 
@@ -16,7 +15,6 @@ import (
 	"github.com/ozontech/seq-db/frac/active"
 	"github.com/ozontech/seq-db/frac/sealed"
 	"github.com/ozontech/seq-db/logger"
-	"github.com/ozontech/seq-db/node"
 	"github.com/ozontech/seq-db/sealing"
 	"github.com/ozontech/seq-db/storage"
 	"github.com/ozontech/seq-db/storage/s3"
@@ -25,22 +23,14 @@ import (
 
 const fileBasePattern = "seq-db-"
 
-type skipMaskProvider interface {
-	GetIDsIteratorByFrac(fracName string, minLID, maxLID uint32, reverse bool) (node.Node, bool, func() error, error)
-	GetIDsBitmapByFrac(fracName string, minLID, maxLID uint32) (*roaring.Bitmap, error)
-	RefreshFrac(frac frac.Fraction)
-	RemoveFrac(fracName string)
-}
-
 // fractionProvider is a factory for creating different types of fractions
 // Contains all necessary dependencies for creating and managing fractions
 type fractionProvider struct {
-	s3cli            *s3.Client            // Client for S3 storage operations
-	config           *Config               // Fraction manager configuration
-	cacheProvider    *CacheMaintainer      // Cache provider for data access optimization
-	activeIndexer    *active.ActiveIndexer // Indexer for active fractions
-	readLimiter      *storage.ReadLimiter  // Read rate limiter
-	skipMaskProvider skipMaskProvider
+	s3cli         *s3.Client            // Client for S3 storage operations
+	config        *Config               // Fraction manager configuration
+	cacheProvider *CacheMaintainer      // Cache provider for data access optimization
+	activeIndexer *active.ActiveIndexer // Indexer for active fractions
+	readLimiter   *storage.ReadLimiter  // Read rate limiter
 
 	mu          sync.Mutex
 	ulidEntropy io.Reader // Entropy source for ULID generation
@@ -51,7 +41,6 @@ type fractionProvider struct {
 func newFractionProvider(
 	cfg *Config, s3cli *s3.Client, cp *CacheMaintainer,
 	readLimiter *storage.ReadLimiter, indexer *active.ActiveIndexer,
-	skipMaskProvider skipMaskProvider,
 ) *fractionProvider {
 	var sortDocsLimiter *frac.MemoryLimiter
 	if cfg != nil && cfg.Fraction.EnableSortDocs && cfg.SortCacheSize > 0 {
@@ -65,7 +54,6 @@ func newFractionProvider(
 		activeIndexer:      indexer,
 		readLimiter:        readLimiter,
 		ulidEntropy:        ulid.Monotonic(rand.New(rand.NewSource(time.Now().UnixNano())), 0),
-		skipMaskProvider:   skipMaskProvider,
 	}
 }
 
@@ -76,7 +64,6 @@ func (fp *fractionProvider) NewActive(name string) *active.Active {
 		fp.readLimiter,
 		fp.cacheProvider.CreateDocBlockCache(),
 		&fp.config.Fraction,
-		fp.skipMaskProvider,
 	)
 }
 
@@ -88,7 +75,6 @@ func (fp *fractionProvider) NewSealed(name string, cachedInfo *frac.Info) *seale
 		fp.cacheProvider.CreateDocBlockCache(),
 		cachedInfo, // Preloaded meta information
 		&fp.config.Fraction,
-		fp.skipMaskProvider,
 	)
 }
 
@@ -100,7 +86,6 @@ func (fp *fractionProvider) NewSealedPreloaded(name string, preloadedData *seale
 		fp.cacheProvider.CreateIndexCache(),
 		fp.cacheProvider.CreateDocBlockCache(),
 		&fp.config.Fraction,
-		fp.skipMaskProvider,
 	)
 }
 
@@ -114,7 +99,6 @@ func (fp *fractionProvider) NewRemote(ctx context.Context, name string, cachedIn
 		cachedInfo,
 		&fp.config.Fraction,
 		fp.s3cli,
-		fp.skipMaskProvider,
 	)
 }
 
@@ -123,7 +107,6 @@ func (fp *fractionProvider) NewRemoteZombie(ctx context.Context, name string) *s
 		ctx,
 		name,
 		fp.s3cli,
-		fp.skipMaskProvider,
 	)
 }
 
@@ -168,7 +151,6 @@ func (fp *fractionProvider) Seal(a *active.Active) (*sealed.Sealed, error) {
 	}
 
 	s := fp.NewSealedPreloaded(a.BaseFileName, preloaded)
-	fp.skipMaskProvider.RefreshFrac(s)
 
 	sealingTime := time.Since(now)
 	sealsDoneSeconds.Observe(sealingTime.Seconds())

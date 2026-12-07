@@ -21,6 +21,27 @@ const (
 	DistributionSpreadThreshold = 10 * time.Minute
 )
 
+type SkipMaskState byte
+
+const (
+	SkipMaskPartial SkipMaskState = iota + 1
+	SkipMaskComplete
+	SkipMaskRetired
+)
+
+func (s SkipMaskState) String() string {
+	switch s {
+	case SkipMaskPartial:
+		return "partial"
+	case SkipMaskComplete:
+		return "complete"
+	case SkipMaskRetired:
+		return "retired"
+	default:
+		return "unknown"
+	}
+}
+
 type Info struct {
 	Path          string                   `json:"name"`
 	Ver           string                   `json:"ver"`
@@ -44,6 +65,19 @@ type Info struct {
 	Epoch        uint64                `json:"epoch,omitempty"`
 	Distribution *seq.MIDsDistribution `json:"distribution"`
 	Sorting      *SortingInfo          `json:"sorting,omitempty"`
+
+	// DataID identifies docs/index and their LID space. Mask-only replacement
+	// keeps it unchanged, compaction creates a new DataID.
+	DataID string `json:"data_id,omitempty"`
+	// Version grows monotonically within DataID. Zero means a legacy fraction
+	// without version metadata.
+	Version uint64 `json:"version,omitempty"`
+	// ParentVersionID refers to the previous version of the same DataID and is
+	// empty for lineage roots.
+	ParentVersionID string `json:"parent_version_id,omitempty"`
+	// SkipMasks holds the state of each mask rule by mask ID. A missing record
+	// is equivalent to pending.
+	SkipMasks map[string]SkipMaskState `json:"skip_masks,omitempty"`
 }
 
 type SortingInfo struct {
@@ -56,6 +90,7 @@ func NewInfo(filename string, docsOnDisk, metaOnDisk uint64) *Info {
 		Ver:                   buildinfo.Version,
 		BinaryDataVer:         config.CurrentFracVersion,
 		Path:                  filename,
+		DataID:                path.Base(filename),
 		From:                  math.MaxUint64,
 		To:                    0,
 		CreationTime:          uint64(time.Now().UnixMilli()),
@@ -166,5 +201,10 @@ func (s *Info) UnmarshalJSON(data []byte) error {
 	*s = Info(tmp)
 	s.From = seq.MillisToMID(uint64(tmp.From))
 	s.To = seq.MillisToMID(uint64(tmp.To))
+
+	if s.DataID == "" {
+		s.DataID = s.Name()
+	}
+
 	return nil
 }

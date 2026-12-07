@@ -346,9 +346,8 @@ func startStore(
 			},
 		},
 		SkipMaskManagerConfig: skipmaskmanager.Config{
-			DataDir:        cfg.SkipMaskManager.DataDir,
-			Workers:        cfg.SkipMaskManager.Workers,
-			CacheSizeLimit: uint64(cfg.SkipMaskManager.CacheSize),
+			DataDir: cfg.SkipMaskManager.DataDir,
+			Workers: cfg.SkipMaskManager.Workers,
 		},
 		Compaction: compaction.Config{
 			Enabled: cfg.Compaction.Enabled,

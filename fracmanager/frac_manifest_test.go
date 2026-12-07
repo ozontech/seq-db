@@ -36,6 +36,16 @@ func TestFracManifestStage(t *testing.T) {
 			want:  fracStageSealed,
 		},
 		{
+			name:  "sealed with skipmask",
+			files: []string{consts.SdocsFileSuffix, consts.InfoFileSuffix, consts.TokenFileSuffix, consts.OffsetsFileSuffix, consts.IDFileSuffix, consts.LIDFileSuffix, consts.SkipMaskFileSuffix},
+			want:  fracStageSealed,
+		},
+		{
+			name:  "sealed legacy with skipmask",
+			files: []string{consts.SdocsFileSuffix, consts.IndexFileSuffix, consts.SkipMaskFileSuffix},
+			want:  fracStageSealed,
+		},
+		{
 			name:  "remote",
 			files: []string{consts.RemoteFractionSuffix},
 			want:  fracStageRemote,
@@ -222,6 +232,7 @@ var replacementRecoverySealedFiles = []string{
 	consts.OffsetsFileSuffix,
 	consts.IDFileSuffix,
 	consts.LIDFileSuffix,
+	consts.SkipMaskFileSuffix,
 }
 
 var replacementRecoveryAllFiles = []string{
@@ -231,6 +242,7 @@ var replacementRecoveryAllFiles = []string{
 	consts.OffsetsFileSuffix,
 	consts.IDFileSuffix,
 	consts.LIDFileSuffix,
+	consts.SkipMaskFileSuffix,
 	consts.ReplacementPlan,
 	consts.ReplacementPlanTmp,
 }

@@ -101,7 +101,6 @@ func TestRemoteCleanerRetry(t *testing.T) {
 		t.Context(),
 		remote.BaseFileName,
 		newBrokenS3Client(t),
-		testSkipMaskProvider{},
 	)}
 
 	other := makeOffloadedFraction(t, provider)
@@ -130,7 +129,7 @@ func TestRemoteCleanerRetry(t *testing.T) {
 
 func makeZombieRemote(t testing.TB, provider *fractionProvider, name string) *refCountedRemote {
 	remote := &refCountedRemote{Remote: sealed.NewRemoteZombie(
-		t.Context(), filepath.Join(provider.config.DataDir, name), provider.s3cli, testSkipMaskProvider{},
+		t.Context(), filepath.Join(provider.config.DataDir, name), provider.s3cli,
 	)}
 	remote.Inc()
 	return remote
@@ -165,7 +164,7 @@ func TestRemoteCleanerTimeout(t *testing.T) {
 	client, err := s3.NewClient("http://"+listener.Addr().String(), "ACCESS_KEY", "SECRET_KEY", "eu-west-3", "bucket")
 	require.NoError(t, err)
 	remote := &refCountedRemote{Remote: sealed.NewRemoteZombie(
-		t.Context(), filepath.Join(t.TempDir(), "blocked"), client, testSkipMaskProvider{},
+		t.Context(), filepath.Join(t.TempDir(), "blocked"), client,
 	)}
 	cleaner := newRemoteCleaner(nil, time.Millisecond)
 	cleaner.ctx = t.Context()

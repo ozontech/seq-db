@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/RoaringBitmap/roaring/v2"
 	"github.com/alecthomas/units"
 	"github.com/stretchr/testify/require"
 
@@ -17,7 +16,6 @@ import (
 	"github.com/ozontech/seq-db/frac/sealed"
 	"github.com/ozontech/seq-db/fracmanager"
 	"github.com/ozontech/seq-db/indexer"
-	"github.com/ozontech/seq-db/node"
 	"github.com/ozontech/seq-db/seq"
 )
 
@@ -131,7 +129,7 @@ func setupPlannerManager(t *testing.T) (*fracmanager.FracManager, frac.SealParam
 		CacheSize: uint64(units.MiB),
 		Fraction:  frac.Config{},
 	}
-	fm, stop, err := fracmanager.New(t.Context(), cfg, nil, testSkipMaskProvider{})
+	fm, stop, err := fracmanager.New(t.Context(), cfg, nil)
 	require.NoError(t, err)
 
 	for batch := range 2 {
@@ -169,16 +167,3 @@ func plannerSourceNames(fm *fracmanager.FracManager) []string {
 	}
 	return result
 }
-
-type testSkipMaskProvider struct{}
-
-func (testSkipMaskProvider) GetIDsIteratorByFrac(_ string, _, _ uint32, reverse bool) (node.Node, bool, func() error, error) {
-	return node.NewStatic([]uint32{}, !reverse), false, func() error { return nil }, nil
-}
-
-func (testSkipMaskProvider) GetIDsBitmapByFrac(_ string, _, _ uint32) (*roaring.Bitmap, error) {
-	return nil, nil
-}
-
-func (testSkipMaskProvider) RefreshFrac(_ frac.Fraction) {}
-func (testSkipMaskProvider) RemoveFrac(_ string)         {}

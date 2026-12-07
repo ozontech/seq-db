@@ -19,6 +19,7 @@ import (
 	"github.com/ozontech/seq-db/frac/sealed/lids"
 	"github.com/ozontech/seq-db/frac/sealed/seqids"
 	"github.com/ozontech/seq-db/frac/sealed/token"
+	"github.com/ozontech/seq-db/frac/skipmask"
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/seq"
 	"github.com/ozontech/seq-db/storage"
@@ -55,8 +56,6 @@ type Sealed struct {
 
 	// shit for testing
 	PartialSuicideMode PSD
-
-	skipMaskProvider frac.SkipMaskProvider
 }
 
 type PSD int // emulates hard shutdown on different stages of fraction deletion, used for tests
@@ -74,7 +73,6 @@ func NewSealed(
 	docsCache *cache.ConcurrentCache[[]byte],
 	info *frac.Info,
 	cfg *frac.Config,
-	skipMaskProvider frac.SkipMaskProvider,
 ) *Sealed {
 	f := &Sealed{
 		initMu: &sync.RWMutex{},
@@ -88,8 +86,6 @@ func NewSealed(
 		Config:       cfg,
 
 		PartialSuicideMode: Off,
-
-		skipMaskProvider: skipMaskProvider,
 	}
 
 	// Fast path: if info cache has valid index size, skip opening the info file now.
@@ -110,7 +106,6 @@ func NewSealedPreloaded(
 	indexCache *IndexCache,
 	docsCache *cache.ConcurrentCache[[]byte],
 	cfg *frac.Config,
-	skipMaskProvider frac.SkipMaskProvider,
 ) *Sealed {
 	f := &Sealed{
 		blocksData: preloaded.BlocksData,
@@ -125,8 +120,6 @@ func NewSealedPreloaded(
 		info:         preloaded.Info,
 		BaseFileName: baseFile,
 		Config:       cfg,
-
-		skipMaskProvider: skipMaskProvider,
 	}
 
 	// Put token table built during sealing into the cache.
@@ -423,11 +416,13 @@ func (f *Sealed) Suicide() {
 		consts.OffsetsFileSuffix,
 		consts.IDFileSuffix,
 		consts.LIDFileSuffix,
+		consts.SkipMaskFileSuffix,
 	}
 
 	if f.IsSingleIndex() {
 		indexSuffixes = []string{
 			consts.IndexFileSuffix,
+			consts.SkipMaskFileSuffix,
 		}
 	}
 
@@ -461,7 +456,6 @@ func (f *Sealed) Suicide() {
 		)
 	}
 
-	f.skipMaskProvider.RemoveFrac(f.info.Name())
 }
 
 func (f *Sealed) String() string {
@@ -469,29 +463,38 @@ func (f *Sealed) String() string {
 }
 
 func (f *Sealed) Fetch(ctx context.Context, ids []seq.ID, noSkipMasks bool) ([][]byte, error) {
-	dp := f.createDataProvider(ctx)
+	dp, err := f.createDataProvider(ctx)
+	if err != nil {
+		return nil, err
+	}
 	defer dp.release()
 	return dp.Fetch(ids, noSkipMasks)
 }
 
 func (f *Sealed) Search(ctx context.Context, params processor.SearchParams) (*seq.QPR, error) {
-	dp := f.createDataProvider(ctx)
+	dp, err := f.createDataProvider(ctx)
+	if err != nil {
+		return nil, err
+	}
 	defer dp.release()
 	return dp.Search(params)
 }
 
 func (f *Sealed) FindLIDs(ctx context.Context, ids []seq.ID) ([]seq.LID, error) {
-	dp := f.createDataProvider(ctx)
+	dp, err := f.createDataProvider(ctx)
+	if err != nil {
+		return nil, err
+	}
 	defer dp.release()
 
 	return dp.FindLIDs(ids)
 }
 
-func (f *Sealed) createDataProvider(ctx context.Context) *sealedDataProvider {
+func (f *Sealed) createDataProvider(ctx context.Context) (*sealedDataProvider, error) {
 	f.init(true)
 
 	ir := f.indexReaders()
-	return &sealedDataProvider{
+	dp := &sealedDataProvider{
 		ctx:               ctx,
 		exprTIDsCache:     cache.NewSession(f.indexCache.ExprTIDs),
 		fractionTypeLabel: "sealed",
@@ -515,9 +518,20 @@ func (f *Sealed) createDataProvider(ctx context.Context) *sealedDataProvider {
 			&f.blocksData.IDsTable,
 			f.info.BinaryDataVer,
 		),
-
-		skipMaskProvider: f.skipMaskProvider,
 	}
+
+	if len(f.info.SkipMasks) > 0 {
+		loader := skipmask.NewLoader(
+			f.BaseFileName+consts.SkipMaskFileSuffix,
+			f.indexCache.SkipMaskHeaders,
+		)
+		if _, err := loader.GetHeaders(); err != nil {
+			return nil, fmt.Errorf("can't load skip mask union: %w", err)
+		}
+		dp.skipMaskLoader = loader
+	}
+
+	return dp, nil
 }
 
 func (f *Sealed) Info() *frac.Info {

@@ -96,6 +96,8 @@ func (m *fracManifest) AddExtension(ext string) error {
 	case consts.IndexDelFileSuffix:
 		m.hasIndexDel = true
 
+	case consts.SkipMaskFileSuffix:
+
 	case consts.ReplacementPlan:
 		m.hasReplacementPlan = true
 
@@ -457,6 +459,7 @@ func removeFiles(basePath string, removeRemoteTmp bool) {
 		consts.OffsetsFileSuffix, consts.OffsetsTmpFileSuffix,
 		consts.IDFileSuffix, consts.IDTmpFileSuffix,
 		consts.LIDFileSuffix, consts.LIDTmpFileSuffix,
+		consts.SkipMaskFileSuffix,
 
 		consts.WalFileSuffix,
 		consts.ReplacementPlan, consts.ReplacementPlanTmp,

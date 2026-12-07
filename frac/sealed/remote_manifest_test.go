@@ -255,7 +255,7 @@ func TestNewRemoteLegacyInfoUsesCache(t *testing.T) {
 		IndexOnDisk:   4096,
 	}
 
-	r := NewRemote(t.Context(), base, nil, nil, nil, cachedInfo, nil, nil, nil)
+	r := NewRemote(t.Context(), base, nil, nil, nil, cachedInfo, nil, nil)
 
 	assert.Same(t, cachedInfo, r.info)
 	assert.Nil(t, r.manifest)
@@ -279,7 +279,7 @@ func TestNewRemoteZombieUsesManifestKeys(t *testing.T) {
 			manifest.Files[remoteFileLIDs] = remoteManifestFile{Key: "custom-lids", Size: 50}
 			require.NoError(t, writeRemoteManifest(base+suffix, manifest))
 
-			r := NewRemoteZombie(t.Context(), base, nil, nil)
+			r := NewRemoteZombie(t.Context(), base, nil)
 
 			assert.Equal(t, manifest.Info.DocsTotal, r.info.DocsTotal)
 			assert.Equal(t, manifest.keys(), r.remoteKeys())
@@ -301,7 +301,7 @@ func TestNewRemoteZombieChecksAllMarkers(t *testing.T) {
 	manifest.Files[remoteFileLIDs] = remoteManifestFile{Key: "custom-lids", Size: 50}
 	require.NoError(t, writeRemoteManifest(base+consts.RemoteFractionTmpSuffix, manifest))
 
-	r := NewRemoteZombie(t.Context(), base, nil, nil)
+	r := NewRemoteZombie(t.Context(), base, nil)
 
 	assert.Equal(t, manifest.keys(), r.remoteKeys())
 }
@@ -310,7 +310,7 @@ func TestNewRemoteZombieWithoutManifestUsesLegacyKeys(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "seq-db-test")
 	require.NoError(t, os.WriteFile(base+consts.RemoteFractionTmpSuffix, nil, 0o666))
 
-	r := NewRemoteZombie(t.Context(), base, nil, nil)
+	r := NewRemoteZombie(t.Context(), base, nil)
 
 	assert.Nil(t, r.manifest)
 	assert.Equal(t, base, r.info.Path)
