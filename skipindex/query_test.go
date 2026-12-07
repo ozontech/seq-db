@@ -83,13 +83,13 @@ func TestPlanCheck(t *testing.T) {
 		{"nested_present", `service:api AND (service:store OR request:*time*)`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			plan := NewPlan(testQuery(t, tc.query))
+			plan := newQueryPlan(testQuery(t, tc.query))
 			require.NotNil(t, plan, tc.query)
 
-			verdict, err := plan.Check(index)
+			v, err := plan.check(index)
 			require.NoError(t, err)
 			// The epoch is skipped only if the query cannot match anything in it.
-			assert.Equal(t, tc.skip, verdict.Skip, tc.query)
+			assert.Equal(t, tc.skip, v.skip, tc.query)
 		})
 	}
 }
