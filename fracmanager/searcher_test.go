@@ -278,12 +278,8 @@ func TestSearcher_MergeAggregations(t *testing.T) {
 
 	agg := qpr.Aggs[0]
 	assert.Equal(t, int64(7), agg.Values.Totals.At(0))
-	assert.Equal(t, float64(1), agg.Values.Mins.At(0))
-	assert.Equal(t, float64(35), agg.Values.Maxs.At(0))
 	assert.Equal(t, float64(107), agg.Values.Sums.At(0))
 	assert.Equal(t, int64(1), agg.Values.Totals.At(1))
-	assert.Equal(t, float64(5), agg.Values.Mins.At(1))
-	assert.Equal(t, float64(5), agg.Values.Maxs.At(1))
 	assert.Equal(t, float64(5), agg.Values.Sums.At(1))
 }
 

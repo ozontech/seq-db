@@ -237,29 +237,7 @@ func marshalLegacyAggregatableSamples(s seq.AggregatableSamples, dst []byte, ver
 }
 
 func legacyRowSamples(values *seq.AggValues, row int) *seq.SamplesContainer {
-	samples := &seq.SamplesContainer{}
-	switch values.Func {
-	case seq.AggFuncCount, seq.AggFuncSum, seq.AggFuncMin, seq.AggFuncMax, seq.AggFuncAvg, seq.AggFuncQuantile, seq.AggFuncUniqueCount:
-		samples.Total = values.Totals.At(row)
-		if values.Func != seq.AggFuncCount {
-			samples.NotExists = values.NotExists.At(row)
-		}
-	}
-	switch values.Func {
-	case seq.AggFuncSum, seq.AggFuncMin, seq.AggFuncMax, seq.AggFuncAvg, seq.AggFuncQuantile:
-		samples.Sum = values.Sums.At(row)
-		samples.Min = values.Mins.At(row)
-		samples.Max = values.Maxs.At(row)
-		if values.Func == seq.AggFuncQuantile {
-			samples.Samples = values.Quantiles.At(row)
-		}
-	case seq.AggFuncUniqueCount:
-		samples.Values = make(map[uint32]struct{}, len(values.UniqueIDs.At(row)))
-		for _, id := range values.UniqueIDs.At(row) {
-			samples.Values[id] = struct{}{}
-		}
-	}
-	return samples
+	return (&seq.AggregatableSamples{Values: *values}).RowSamples(row)
 }
 
 func marshalLegacySamplesContainer(h *seq.SamplesContainer, dst []byte) []byte {

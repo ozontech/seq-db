@@ -186,7 +186,7 @@ func TestBuildSearchResponseColumns(t *testing.T) {
 	})
 }
 
-func TestAggValuesToProtoAllColumns(t *testing.T) {
+func TestAggValuesToProtoRequiredColumns(t *testing.T) {
 	funcs := []seq.AggFunc{
 		seq.AggFuncCount,
 		seq.AggFuncSum,
@@ -212,13 +212,14 @@ func TestAggValuesToProtoAllColumns(t *testing.T) {
 			})
 
 			encoded := aggValuesToProto(agg)
-			assert.NotEmpty(t, encoded.Totals)
-			assert.NotEmpty(t, encoded.NotExists)
-			assert.NotEmpty(t, encoded.Sums)
-			assert.NotEmpty(t, encoded.Mins)
-			assert.NotEmpty(t, encoded.Maxs)
-			assert.NotEmpty(t, encoded.Quantiles)
-			assert.NotEmpty(t, encoded.UniqueIds)
+			columns := fn.RequiredValueColumns()
+			assert.Equal(t, columns.Totals, len(encoded.Totals) > 0)
+			assert.Equal(t, columns.NotExists, len(encoded.NotExists) > 0)
+			assert.Equal(t, columns.Sums, len(encoded.Sums) > 0)
+			assert.Equal(t, columns.Mins, len(encoded.Mins) > 0)
+			assert.Equal(t, columns.Maxs, len(encoded.Maxs) > 0)
+			assert.Equal(t, columns.Quantiles, len(encoded.Quantiles) > 0)
+			assert.Equal(t, columns.UniqueIDs, len(encoded.UniqueIds) > 0)
 		})
 	}
 }

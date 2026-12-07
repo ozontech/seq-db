@@ -652,41 +652,56 @@ func aggValuesToQPR(from *storeapi.SearchResponse_AggValues) (seq.AggregatableSa
 	}
 
 	values := &agg.Values
-	totals, err := seq.UnmarshalInt64Column(from.Totals)
-	if err != nil {
-		return seq.AggregatableSamples{}, err
+	columns := fn.RequiredValueColumns()
+	if columns.Totals {
+		totals, err := seq.UnmarshalInt64Column(from.Totals)
+		if err != nil {
+			return seq.AggregatableSamples{}, err
+		}
+		values.Totals = totals
 	}
-	values.Totals = totals
-	notExists, err := seq.UnmarshalInt64Column(from.NotExists)
-	if err != nil {
-		return seq.AggregatableSamples{}, err
+	if columns.NotExists {
+		notExists, err := seq.UnmarshalInt64Column(from.NotExists)
+		if err != nil {
+			return seq.AggregatableSamples{}, err
+		}
+		values.NotExists = notExists
 	}
-	values.NotExists = notExists
-	sums, err := seq.UnmarshalFloat64Column(from.Sums)
-	if err != nil {
-		return seq.AggregatableSamples{}, err
+	if columns.Sums {
+		sums, err := seq.UnmarshalFloat64Column(from.Sums)
+		if err != nil {
+			return seq.AggregatableSamples{}, err
+		}
+		values.Sums = sums
 	}
-	values.Sums = sums
-	mins, err := seq.UnmarshalFloat64Column(from.Mins)
-	if err != nil {
-		return seq.AggregatableSamples{}, err
+	if columns.Mins {
+		mins, err := seq.UnmarshalFloat64Column(from.Mins)
+		if err != nil {
+			return seq.AggregatableSamples{}, err
+		}
+		values.Mins = mins
 	}
-	values.Mins = mins
-	maxs, err := seq.UnmarshalFloat64Column(from.Maxs)
-	if err != nil {
-		return seq.AggregatableSamples{}, err
+	if columns.Maxs {
+		maxs, err := seq.UnmarshalFloat64Column(from.Maxs)
+		if err != nil {
+			return seq.AggregatableSamples{}, err
+		}
+		values.Maxs = maxs
 	}
-	values.Maxs = maxs
-	quantiles, err := seq.UnmarshalArraysColumn[float64](from.Quantiles)
-	if err != nil {
-		return seq.AggregatableSamples{}, err
+	if columns.Quantiles {
+		quantiles, err := seq.UnmarshalArraysColumn[float64](from.Quantiles)
+		if err != nil {
+			return seq.AggregatableSamples{}, err
+		}
+		values.Quantiles = quantiles
 	}
-	values.Quantiles = quantiles
-	uniqueIDs, err := seq.UnmarshalArraysColumn[uint32](from.UniqueIds)
-	if err != nil {
-		return seq.AggregatableSamples{}, err
+	if columns.UniqueIDs {
+		uniqueIDs, err := seq.UnmarshalArraysColumn[uint32](from.UniqueIds)
+		if err != nil {
+			return seq.AggregatableSamples{}, err
+		}
+		values.UniqueIDs = uniqueIDs
 	}
-	values.UniqueIDs = uniqueIDs
 	return *agg, nil
 }
 
