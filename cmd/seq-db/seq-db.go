@@ -308,6 +308,9 @@ func startStore(
 			OffloadingRemoteTotalSize: uint64(cfg.Offloading.RemoteTotalSize),
 			RemoteRemoveRetryDelay:    cfg.Offloading.RemoteRemoveRetryDelay,
 			CompactionEnabled:         cfg.Compaction.Enabled,
+			EpochEnabled:              cfg.Epoch.Enabled,
+			EpochPeriod:               cfg.Epoch.Period,
+			EpochMaxFractions:         cfg.Epoch.MaxFractions,
 		},
 		API: storeapi.APIConfig{
 			StoreMode: configMode,

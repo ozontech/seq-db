@@ -46,8 +46,14 @@ func (l *Loader) Load(ctx context.Context) (*fractionRegistry, []*sealed.Remote,
 		return nil, nil, err
 	}
 
+	epochs := newEpochTracker(
+		l.config,
+		lastEpoch(l.config.EpochLowerBound, locals, remotes),
+		time.Now(),
+	)
+
 	// Stage 2: Replay active fractions and seal them
-	a, sealedFracs, err := l.replayAndSeal(ctx, actives)
+	a, sealedFracs, err := l.replayAndSeal(ctx, actives, &epochs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -60,7 +66,7 @@ func (l *Loader) Load(ctx context.Context) (*fractionRegistry, []*sealed.Remote,
 	// Stage 4: Combine all local fractions
 	locals = append(locals, sealedFracs...)
 
-	registry, err := NewFractionRegistry(a, locals, remotes)
+	registry, err := NewFractionRegistry(a, locals, remotes, epochs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -69,7 +75,9 @@ func (l *Loader) Load(ctx context.Context) (*fractionRegistry, []*sealed.Remote,
 
 // replayAndSeal replays active fractions and seals old ones
 // Key method for ensuring data consistency during restart
-func (l *Loader) replayAndSeal(ctx context.Context, actives []*active.Active) (*active.Active, []*sealed.Sealed, error) {
+func (l *Loader) replayAndSeal(
+	ctx context.Context, actives []*active.Active, epochs *epochTracker,
+) (*active.Active, []*sealed.Sealed, error) {
 	if len(actives) == 0 {
 		return nil, nil, nil
 	}
@@ -80,6 +88,7 @@ func (l *Loader) replayAndSeal(ctx context.Context, actives []*active.Active) (*
 	sealedFracs := make([]*sealed.Sealed, len(actives)-1)
 
 	for i, a := range actives[:len(actives)-1] {
+		epoch := epochs.assign(time.Now())
 		g.Go(func() error {
 			// Replay operations from WAL to restore state
 			if err := a.Replay(ctx); err != nil {
@@ -91,6 +100,7 @@ func (l *Loader) replayAndSeal(ctx context.Context, actives []*active.Active) (*
 				return nil
 			}
 
+			a.SetEpoch(epoch)
 			s, err := l.provider.Seal(a)
 			if err != nil {
 				return err
