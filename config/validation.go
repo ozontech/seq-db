@@ -99,6 +99,7 @@ func (c *Config) storeValidations() []validateFn {
 		validations = append(validations,
 			greaterThan("epoch.period", 0, c.Epoch.Period),
 			greaterThan("epoch.max_fractions", 0, c.Epoch.MaxFractions),
+			greaterOrEqThan("epoch.max_fractions", c.Compaction.STCS.MergeTrigger, c.Epoch.MaxFractions),
 		)
 	}
 
