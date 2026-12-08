@@ -61,9 +61,7 @@ func sealFraction(
 		storage.NewReadLimiter(1, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
-		&frac.Config{
-			SkipSortDocs: true,
-		},
+		&frac.Config{},
 		stubSkipMaskProvider{},
 	)
 	defer fr.Release()

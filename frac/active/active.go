@@ -392,7 +392,7 @@ func (f *Active) Release() {
 		util.RemoveFile(f.walFile.Name())
 	}
 
-	if !f.Config.SkipSortDocs {
+	if f.Config.EnableSortDocs {
 		// we use sorted docs in sealed fraction so we can remove original docs of active fraction
 		util.RemoveFile(f.docsFile.Name())
 	}

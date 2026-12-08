@@ -86,7 +86,7 @@ func FillConfigWithDefault(config *Config) *Config {
 	}
 
 	// Document sorting is enabled.
-	if !config.Fraction.SkipSortDocs {
+	if config.Fraction.EnableSortDocs {
 		const (
 			SdocsCacheSizeMultiplier = 8
 			SdocsCacheSizeMaxRatio   = 0.8

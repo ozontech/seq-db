@@ -32,7 +32,7 @@ func (testSkipMaskProvider) RemoveFrac(_ string)         {}
 func setupDataDir(t testing.TB, cfg *Config) *Config {
 	if cfg == nil {
 		cfg = &Config{
-			Fraction: frac.Config{SkipSortDocs: true},
+			Fraction: frac.Config{},
 		}
 	}
 	if cfg.DataDir == "" {
@@ -63,7 +63,7 @@ func TestSealingOnShutdown(t *testing.T) {
 	cfg := &Config{
 		FracSize:  1 * uint64(units.MiB), // to ensure that the frac will not be sealed on maintenance
 		TotalSize: 1 * uint64(units.MiB),
-		Fraction:  frac.Config{SkipSortDocs: true},
+		Fraction:  frac.Config{},
 	}
 
 	// first start
@@ -105,7 +105,7 @@ func TestRemoteCleanupOnStartup(t *testing.T) {
 		TotalSize:              uint64(units.MiB),
 		OffloadingEnabled:      true,
 		RemoteRemoveRetryDelay: time.Millisecond,
-		Fraction:               frac.Config{SkipSortDocs: true},
+		Fraction:               frac.Config{},
 	})
 	defer tearDown()
 

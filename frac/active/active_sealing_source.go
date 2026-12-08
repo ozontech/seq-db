@@ -87,7 +87,7 @@ func NewActiveSealingSource(active *Active, params frac.SealParams) (*ActiveSeal
 	src.prepareLids()
 
 	// Sort documents if not skipped in configuration
-	if !active.Config.SkipSortDocs {
+	if active.Config.EnableSortDocs {
 		if err := src.SortDocs(); err != nil {
 			return nil, err
 		}
