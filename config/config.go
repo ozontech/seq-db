@@ -384,6 +384,9 @@ type Config struct {
 		MaxRegexTokensCheck int `config:"max_regex_tokens_check" default:"0"`
 		// If true, suitable ComplexSearch queries will be served through stream search implementation.
 		UseStreamSearch bool `config:"use_stream_search"`
+		// If true, AND operands are reordered by estimated result size (smallest first).
+		// Disabling it skips token frequency lookups and keeps operands in query order.
+		ReorderAndNodes bool `config:"reorder_and_nodes"`
 	} `config:"experimental"`
 }
 

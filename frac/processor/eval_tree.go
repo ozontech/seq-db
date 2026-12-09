@@ -116,6 +116,7 @@ type AggLimits struct {
 type QueryOptimizationConfig struct {
 	BatchExecution        BatchExecutionConfig
 	MaterializedColumnAgg MaterializedColumnAggConfig
+	ReorderAndNodes       bool
 }
 
 // BatchExecutionConfig controls batch-at-a-time query evaluation.

@@ -296,6 +296,7 @@ func startStore(
 						MaterializedColumnAgg: frac.MaterializedColumnAggConfig{
 							Enabled: cfg.QueryOptimization.MaterializedColumnAgg.Enabled,
 						},
+						ReorderAndNodes: cfg.Experimental.ReorderAndNodes,
 					},
 				},
 				SkipSortDocs: !cfg.DocsSorting.Enabled,
