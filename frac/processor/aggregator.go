@@ -38,14 +38,13 @@ type twoSources struct {
 
 // TwoSourceAggregator implements Aggregator interface
 // and can iterate over groupBy and field node.Sourced to collect a histogram.
-// TODO(cheb0) probably need to rename to ManySourceAggregator
+// TODO(cheb0) probably need to rename to ManySourceAggregator.
 type TwoSourceAggregator struct {
 	groupBy *TokenCachingSourcedNodeIterator
 	fields  []*FieldAggregator
 	// groupNotExists is the counter for non-existent groups.
 	groupNotExists int64
-	// legacyNotExists preserves the deprecated single-field API rule:
-	// a document missing groupBy counts only when the aggregated field exists.
+	// legacyNotExists calculates top-level not_exists same as TwoSourceAggregator did for single-field agg - docs which do not have both group and field are not counted in not_exists
 	legacyNotExists bool
 	// extractMID will be used for building time series.
 	extractMID ExtractMIDFunc
@@ -174,15 +173,12 @@ type FieldAggregator struct {
 	field   *TokenCachingSourcedNodeIterator
 	// isCount is true for the count slot which has no field of its own.
 	isCount bool
-	// legacy preserves the deprecated single-field API not_exists rule.
-	legacy         bool
-	collectNumeric bool
-	// collectSamples is a flag to indicate if collect samples is required, this is useful if you need to calculate the quantile.
-	collectSamples bool
-	// collectValues is a flag to indicate if collect values is required
-	collectValues bool
+	// legacyNotExists calculates top-level not_exists same as TwoSourceAggregator did for single-field agg - docs which do not have both group and field are not counted in not_exists
+	legacyNotExists bool
+	collectNumeric  bool
+	collectSamples  bool
+	collectValues   bool
 	// groupByNotExists is the map to count non-existent groups by source.
-	// Source (key in the map) actually is an index in groupByTIDs.
 	groupByNotExists map[uint32]int64
 	// countBySource map to count occurrences by histogram source.
 	countBySource map[AggBin[twoSources]]int64
@@ -202,7 +198,7 @@ func newFieldAggregator(
 		columns:          columns,
 		field:            field,
 		isCount:          isCount,
-		legacy:           legacy,
+		legacyNotExists:  legacy,
 		collectNumeric:   columns.Sums || columns.Mins || columns.Maxs,
 		collectSamples:   collectSamples,
 		collectValues:    collectValues,
@@ -213,7 +209,7 @@ func newFieldAggregator(
 }
 
 // next consumes a batch of lids. It returns the number of documents without a
-// group which have the field present; the value is used only by the legacy flavor.
+// group which have the field present; the value is used only if legacyNotExists is enabled.
 func (f *FieldAggregator) next(lids []node.LID, groupSources []int, mids []seq.MID) (int64, error) {
 	if f.isCount {
 		for i := range lids {
@@ -244,7 +240,7 @@ func (f *FieldAggregator) next(lids []node.LID, groupSources []int, mids []seq.M
 		if groupSource < 0 {
 			// Group does not exist. The fields flavor counts such documents
 			// at the group level; the legacy flavor counts only those with the field.
-			if f.legacy && fieldSource >= 0 {
+			if f.legacyNotExists && fieldSource >= 0 {
 				legacyGroupNotExists++
 			}
 			continue
