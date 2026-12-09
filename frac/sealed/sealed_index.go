@@ -113,6 +113,7 @@ func (dp *sealedDataProvider) Search(params processor.SearchParams) (*seq.QPR, e
 		MaterializedColumnAgg: processor.MaterializedColumnAggConfig{
 			Enabled: dp.config.Search.QueryOptimization.MaterializedColumnAgg.Enabled,
 		},
+		ReorderAndNodes: dp.config.Search.QueryOptimization.ReorderAndNodes,
 	}
 
 	// Limit the parameter range to data boundaries to prevent histogram overflow
