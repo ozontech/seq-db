@@ -71,13 +71,23 @@ func TestRegistry(t *testing.T) {
 			})
 		}
 
+		files := make([]*EpochFile, 0, rounds)
 		for range rounds {
-			r.publish(testEpochFileIn(t, dir, 1, testFields{"service": {"api"}}))
+			file := testEpochFileIn(t, dir, 1, testFields{"service": {"api"}})
+			files = append(files, file)
+
+			r.publish(file)
 			r.remove(1)
 		}
 
 		close(done)
 		wg.Wait()
+
+		for _, file := range files {
+			_, err := file.file.Stat()
+			// Every file is closed once its last reader releases it.
+			assert.ErrorIs(t, err, os.ErrClosed)
+		}
 	})
 }
 
