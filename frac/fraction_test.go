@@ -124,6 +124,7 @@ func (s *FractionTestSuite) SetupTestCommon() {
 		MaterializedColumnAgg: frac.MaterializedColumnAggConfig{
 			Enabled: true,
 		},
+		ReorderAndNodes: true,
 	}
 	s.tokenizers = map[seq.TokenizerType]tokenizer.Tokenizer{
 		seq.TokenizerTypeKeyword: tokenizer.NewKeywordTokenizer(20, false, true),
