@@ -607,8 +607,6 @@ func responseToQPR(resp *storeapi.SearchResponse, source uint64, explain bool, r
 			}
 			aggs[i] = to
 		} else {
-			// A legacy-format agg is only produced by old stores which ignore the
-			// multi-field query and answer with a bogus count aggregation, so error out.
 			if i >= len(reqAggs) || len(reqAggs[i].Fields) > 0 {
 				return nil, fmt.Errorf("aggregation %d is answered in the legacy format by a store that does not support multi-field aggregations", i)
 			}
