@@ -138,16 +138,11 @@ message SearchResponse {
   }
 
   message Agg {
+    // deprecated fields will be set only if proxy protocol is 1 or absent
     map<string, uint64> agg = 1 [deprecated = true];
-    map<string, Histogram> agg_histogram = 2;
-    int64 not_exists = 3;
-    // Timeseries will be presented as:
-    // [
-    //   { (foo, ts1) -> (val) },
-    //   { (bar, ts1) -> (val) },
-    //   { (foo, ts2) -> (val) }
-    // ]
-    repeated Bin timeseries = 4;
+    map<string, Histogram> agg_histogram = 2 [deprecated = true];
+    int64 not_exists = 3 [deprecated = true];
+    repeated Bin timeseries = 4 [deprecated = true];
     repeated string values_pool = 5;
     optional AggValues values = 6;
   }
