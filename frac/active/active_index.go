@@ -113,6 +113,7 @@ func (dp *activeDataProvider) Search(params processor.SearchParams) (*seq.QPR, e
 		MaterializedColumnAgg: processor.MaterializedColumnAggConfig{
 			Enabled: dp.config.Search.QueryOptimization.MaterializedColumnAgg.Enabled,
 		},
+		ReorderAndNodes: dp.config.Search.QueryOptimization.ReorderAndNodes,
 	}
 
 	sw := stopwatch.New()

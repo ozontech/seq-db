@@ -98,7 +98,7 @@ func IndexSearch(
 	cache := make(tidsCache)
 
 	m := sw.Start("ast_resolve")
-	ast, empty, err := astResolve(params.AST, index, cache, sw)
+	ast, empty, err := astResolve(params.AST, index, cache, queryOpt.ReorderAndNodes, sw)
 	m.Stop()
 	if err != nil {
 		return nil, err

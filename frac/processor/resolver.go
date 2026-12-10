@@ -46,12 +46,12 @@ type planNode struct {
 
 func astResolve(
 	root *parser.ASTNode, ti tokenIndex,
-	cache tidsCache, sw *stopwatch.Stopwatch,
+	cache tidsCache, reorder bool, sw *stopwatch.Stopwatch,
 ) (*parser.ASTNode, bool, error) {
 	plan := flatten(root)
 	sortByCost(plan)
 
-	r := astResolver{ti: ti, cache: cache, sw: sw}
+	r := astResolver{ti: ti, cache: cache, reorder: reorder, sw: sw}
 	empty, err := r.estimateNodeSize(plan)
 	if err != nil || empty {
 		return nil, empty, err
@@ -150,9 +150,10 @@ func resolveCost(p *planNode) int {
 }
 
 type astResolver struct {
-	ti    tokenIndex
-	cache tidsCache
-	sw    *stopwatch.Stopwatch
+	ti      tokenIndex
+	cache   tidsCache
+	reorder bool
+	sw      *stopwatch.Stopwatch
 }
 
 func (r *astResolver) estimateNodeSize(p *planNode) (bool, error) {
@@ -188,7 +189,10 @@ func (r *astResolver) estimateLeafSize(p *planNode) (bool, error) {
 		return len(tids) == 0, err
 	}
 
-	p.size = r.leafSize(p.ast.Value, tids)
+	if r.reorder {
+		p.size = r.leafSize(p.ast.Value, tids)
+	}
+
 	return false, nil
 }
 
