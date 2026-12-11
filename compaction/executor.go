@@ -54,7 +54,7 @@ func (e *Executor) compact(t task) (*sealed.PreloadedData, error) {
 		srcs  []Source
 	)
 
-	for _, f := range t.snapshot.Fractions() {
+	for _, f := range t.replacement.Fractions() {
 		names = append(names, f.Info().Name())
 		srcs = append(srcs, sealed.NewSealedSource(f))
 
@@ -71,6 +71,6 @@ func (e *Executor) compact(t task) (*sealed.PreloadedData, error) {
 		zap.String("bucket_size", t.bucketSize),
 	)
 
-	preloaded, err := Merge(t.filename, e.params, srcs...)
+	preloaded, err := Merge(t.replacement.ProducedPath(), e.params, srcs...)
 	return preloaded, err
 }

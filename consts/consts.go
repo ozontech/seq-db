@@ -88,7 +88,10 @@ const (
 	RemoteFractionDeletingSuffix = ".remote.del"
 
 	FracCacheFileSuffix = ".frac-cache"
-	CompactionPlan      = ".compaction-plan"
+
+	LegacyCompactionPlan = ".compaction-plan"
+	ReplacementPlan      = ".replacement-plan"
+	ReplacementPlanTmp   = "._replacement-plan"
 
 	// tracing
 	JaegerDebugKey = "jaeger-debug-id"

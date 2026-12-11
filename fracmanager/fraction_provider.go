@@ -135,7 +135,7 @@ func (fp *fractionProvider) nextFractionID() string {
 	return ulid.MustNew(ulid.Timestamp(time.Now()), fp.ulidEntropy).String()
 }
 
-func (fp *fractionProvider) fractionName() string {
+func (fp *fractionProvider) generateFractionName() string {
 	filePath := fileBasePattern + fp.nextFractionID()
 	return filepath.Join(fp.config.DataDir, filePath)
 }
@@ -143,7 +143,7 @@ func (fp *fractionProvider) fractionName() string {
 // CreateActive creates a new active fraction with auto-generated filename
 // Filename pattern: base_pattern + ULID
 func (fp *fractionProvider) CreateActive() *active.Active {
-	return fp.NewActive(fp.fractionName())
+	return fp.NewActive(fp.generateFractionName())
 }
 
 // Seal converts an active fraction to a sealed one

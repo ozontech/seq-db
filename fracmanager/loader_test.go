@@ -202,6 +202,41 @@ func TestReplaySingleNonEmpty(t *testing.T) {
 	assert.Equal(t, a.Info().DocsTotal, actives[0].Info().DocsTotal, "should have the same doc count for replayed frac")
 }
 
+func TestMigrateReplacementPlans(t *testing.T) {
+	t.Run("legacy", func(t *testing.T) {
+		base := filepath.Join(t.TempDir(), fileBasePattern+"output")
+		oldPath := base + consts.LegacyCompactionPlan
+		newPath := base + consts.ReplacementPlan
+		content := []byte(`{"participants":["seq-db-source"]}`)
+		require.NoError(t, os.WriteFile(oldPath, content, defaultFilePermission))
+
+		files, err := migrateReplacementPlans([]string{oldPath})
+		require.NoError(t, err)
+		require.Equal(t, []string{newPath}, files)
+		require.NoFileExists(t, oldPath)
+		require.FileExists(t, newPath)
+
+		got, err := os.ReadFile(newPath)
+		require.NoError(t, err)
+		require.Equal(t, content, got)
+	})
+
+	t.Run("new", func(t *testing.T) {
+		base := filepath.Join(t.TempDir(), fileBasePattern+"output")
+		newPath := base + consts.ReplacementPlan
+		content := []byte(`{"participants":["seq-db-source"]}`)
+		require.NoError(t, os.WriteFile(newPath, content, defaultFilePermission))
+
+		files, err := migrateReplacementPlans([]string{newPath})
+		require.NoError(t, err)
+		require.Equal(t, []string{newPath}, files)
+
+		got, err := os.ReadFile(newPath)
+		require.NoError(t, err)
+		require.Equal(t, content, got)
+	})
+}
+
 func TestDiscover(t *testing.T) {
 	const fracCount = 16
 
@@ -642,7 +677,7 @@ func TestDiscover_ZombieRemote_S3Unavailable(t *testing.T) {
 	defer tearDown()
 
 	// Create a zombie: ._remote intent marker without local files.
-	basePath := fp.fractionName()
+	basePath := fp.generateFractionName()
 	require.NoError(t, os.WriteFile(basePath+consts.RemoteFractionTmpSuffix, nil, 0o644))
 
 	// Make S3 unreachable before discovery.
