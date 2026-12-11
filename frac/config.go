@@ -3,9 +3,9 @@ package frac
 type Config struct {
 	Search SearchConfig
 
-	SkipSortDocs  bool
-	SortDocsField string
-	KeepWalFile   bool
+	EnableSortDocs bool
+	SortDocsField  string
+	KeepWalFile    bool
 }
 
 type SearchConfig struct {

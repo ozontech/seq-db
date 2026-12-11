@@ -92,7 +92,7 @@ func NewActiveSealingSource(active *Active, params frac.SealParams, memoryLimite
 	src.prepareLids()
 
 	// Sort documents if not skipped in configuration
-	if !active.Config.SkipSortDocs {
+	if active.Config.EnableSortDocs {
 		var err error
 		if active.Config.SortDocsField != "" {
 			err = src.sortDocsByField(active.Config.SortDocsField)
@@ -102,6 +102,7 @@ func NewActiveSealingSource(active *Active, params frac.SealParams, memoryLimite
 		if err != nil {
 			return nil, err
 		}
+		src.info.Sorting = &frac.SortingInfo{Enabled: true, Field: active.Config.SortDocsField}
 	}
 
 	return &src, nil

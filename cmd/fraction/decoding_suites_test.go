@@ -40,7 +40,7 @@ func (s *FractionDecoderTestSuite) sealDocs(docsPerDocBlock int) {
 		"",
 		strings.NewReader(strings.Join(docLines(s.T(), testDocs), "\n")),
 		docsPerDocBlock,
-		frac.Config{SkipSortDocs: true},
+		frac.Config{},
 	)
 	s.Require().NoError(err)
 	s.expectedVer = config.CurrentFracVersion

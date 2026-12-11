@@ -636,7 +636,7 @@ func TestDiscover_ZombieRemote_S3Unavailable(t *testing.T) {
 }
 
 func TestDiscoverInterruptedSorting(t *testing.T) {
-	fp, loader, tearDown := setupLoaderTest(t, &Config{Fraction: frac.Config{SkipSortDocs: true, KeepWalFile: true}})
+	fp, loader, tearDown := setupLoaderTest(t, &Config{Fraction: frac.Config{KeepWalFile: true}})
 	defer tearDown()
 	actv := fp.CreateActive()
 	appendDocsToActive(t, actv, 1)

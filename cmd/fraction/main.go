@@ -33,7 +33,7 @@ func (c *cmdSeal) run() error {
 		c.mapping,
 		os.Stdin,
 		defaultDocsPerDocBlock,
-		frac.Config{SkipSortDocs: !c.sort && c.sortField == "", SortDocsField: c.sortField},
+		frac.Config{EnableSortDocs: c.sort || c.sortField != "", SortDocsField: c.sortField},
 	)
 }
 

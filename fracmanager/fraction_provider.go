@@ -54,7 +54,7 @@ func newFractionProvider(
 	skipMaskProvider skipMaskProvider,
 ) *fractionProvider {
 	var sortDocsLimiter *frac.MemoryLimiter
-	if cfg != nil && !cfg.Fraction.SkipSortDocs && cfg.Fraction.SortDocsField != "" && cfg.SortCacheSize > 0 {
+	if cfg != nil && cfg.Fraction.EnableSortDocs && cfg.Fraction.SortDocsField != "" && cfg.SortCacheSize > 0 {
 		sortDocsLimiter = frac.NewMemoryLimiter(cfg.SortCacheSize)
 	}
 	return &fractionProvider{
