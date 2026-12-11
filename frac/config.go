@@ -23,6 +23,7 @@ type AggLimits struct {
 type QueryOptimizationConfig struct {
 	BatchExecution        BatchExecutionConfig
 	MaterializedColumnAgg MaterializedColumnAggConfig
+	ReorderAndNodes       bool
 }
 
 type BatchExecutionConfig struct {
