@@ -61,7 +61,7 @@ func TestPlannerUsesReplacement(t *testing.T) {
 	require.True(t, ok)
 	defer task.replacement.Release()
 
-	planData, err := os.ReadFile(task.filename + consts.ReplacementPlan)
+	planData, err := os.ReadFile(task.replacement.ProducedPath() + consts.ReplacementPlan)
 	require.NoError(t, err)
 	var plan struct {
 		Participants []string `json:"participants"`
@@ -83,7 +83,7 @@ func TestPlannerUsesReplacement(t *testing.T) {
 		require.Fail(t, "compaction did not finish")
 	}
 
-	producedName := filepath.Base(task.filename)
+	producedName := filepath.Base(task.replacement.ProducedPath())
 	produced, release, ok := fm.AcquireFraction(producedName)
 	require.True(t, ok)
 	require.Equal(t, uint32(20), produced.Info().DocsTotal)
@@ -94,8 +94,8 @@ func TestPlannerUsesReplacement(t *testing.T) {
 		require.False(t, ok)
 		release()
 	}
-	require.NoFileExists(t, task.filename+consts.ReplacementPlan)
-	require.NoFileExists(t, task.filename+consts.ReplacementPlanTmp)
+	require.NoFileExists(t, task.replacement.ProducedPath()+consts.ReplacementPlan)
+	require.NoFileExists(t, task.replacement.ProducedPath()+consts.ReplacementPlanTmp)
 	require.Len(t, fm.SealedFractionsSnapshot(), 1)
 }
 
@@ -117,8 +117,8 @@ func TestPlannerReleasesReplacementOnError(t *testing.T) {
 		require.True(t, ok)
 		release()
 	}
-	require.NoFileExists(t, task.filename+consts.ReplacementPlan)
-	require.NoFileExists(t, task.filename+consts.ReplacementPlanTmp)
+	require.NoFileExists(t, task.replacement.ProducedPath()+consts.ReplacementPlan)
+	require.NoFileExists(t, task.replacement.ProducedPath()+consts.ReplacementPlanTmp)
 	require.Len(t, fm.SealedFractionsSnapshot(), 2)
 }
 

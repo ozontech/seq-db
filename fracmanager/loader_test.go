@@ -642,7 +642,7 @@ func TestDiscover_ZombieRemote_S3Unavailable(t *testing.T) {
 	defer tearDown()
 
 	// Create a zombie: ._remote intent marker without local files.
-	basePath := fp.fractionName()
+	basePath := fp.generateFractionName()
 	require.NoError(t, os.WriteFile(basePath+consts.RemoteFractionTmpSuffix, nil, 0o644))
 
 	// Make S3 unreachable before discovery.

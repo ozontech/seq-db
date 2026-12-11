@@ -291,7 +291,7 @@ func (r *fractionRegistry) diskUsage() uint64 {
 	return r.sappender.Info().FullSize() +
 		r.stats.sealed.totalSizeOnDisk +
 		r.stats.sealing.totalSizeOnDisk +
-		r.stats.compacting.totalSizeOnDisk +
+		r.stats.replacing.totalSizeOnDisk +
 		r.stats.offloading.totalSizeOnDisk
 }
 
@@ -486,7 +486,7 @@ func (r *fractionRegistry) replaceWithSealed(produced *sealed.Sealed, consumed .
 			panic("BUG: fraction state was changed during replacement")
 		}
 
-		r.stats.compacting.Sub(info)
+		r.stats.replacing.Sub(info)
 		delete(r.replacing, info.Name())
 	}
 
@@ -538,7 +538,7 @@ func (r *fractionRegistry) releaseReplacement(claimed []*refCountedSealed) {
 		}
 
 		delete(r.replacing, info.Name())
-		r.stats.compacting.Sub(info)
+		r.stats.replacing.Sub(info)
 
 		r.sealed.Add(info.Name(), f)
 		r.stats.sealed.Add(info)
@@ -569,7 +569,7 @@ func (r *fractionRegistry) claimForReplacement(names []string) ([]*refCountedSea
 		r.stats.sealed.Sub(s.Info())
 
 		r.replacing[name] = s
-		r.stats.compacting.Add(s.Info())
+		r.stats.replacing.Add(s.Info())
 
 		claimed = append(claimed, s)
 	}

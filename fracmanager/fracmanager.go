@@ -115,8 +115,8 @@ func New(ctx context.Context, cfg *Config, s3cli *s3.Client, skipMaskProvider sk
 	return &fm, stop, nil
 }
 
-func (fm *FracManager) FractionName() string {
-	return fm.lc.provider.fractionName()
+func (fm *FracManager) GenerateFractionName() string {
+	return fm.lc.provider.generateFractionName()
 }
 
 func (fm *FracManager) SealedFractionsSnapshot() []*sealed.Sealed {

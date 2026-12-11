@@ -13,7 +13,7 @@ import (
 	"github.com/ozontech/seq-db/util"
 )
 
-var ErrReplacementClaim = errors.New("replacement claim failed")
+var ErrReplacementClaimFailed = errors.New("replacement claim failed")
 
 type replacementPlan struct {
 	Participants []string `json:"participants"`
@@ -28,12 +28,13 @@ type Replacement struct {
 	finalized bool
 }
 
-func (fm *FracManager) StartReplacement(producedPath string, sourceNames []string) (*Replacement, error) {
+func (fm *FracManager) StartReplacement(sourceNames []string) (*Replacement, error) {
 	claimed, err := fm.lc.registry.claimForReplacement(sourceNames)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrReplacementClaim, err)
+		return nil, fmt.Errorf("%w: %w", ErrReplacementClaimFailed, err)
 	}
 
+	producedPath := fm.GenerateFractionName()
 	if err := writeReplacementPlan(producedPath, sourceNames); err != nil {
 		fm.lc.registry.releaseReplacement(claimed)
 		removeAllFiles(producedPath)
@@ -45,6 +46,10 @@ func (fm *FracManager) StartReplacement(producedPath string, sourceNames []strin
 		producedPath: producedPath,
 		claimed:      claimed,
 	}, nil
+}
+
+func (r *Replacement) ProducedPath() string {
+	return r.producedPath
 }
 
 func (r *Replacement) Fractions() []*sealed.Sealed {

@@ -30,21 +30,20 @@ func TestReplacementCommit(t *testing.T) {
 				sourceNames[i] = addReplacementSource(t, fm, 10+i)
 			}
 
-			producedPath := fm.FractionName()
-			r, err := fm.StartReplacement(producedPath, sourceNames)
+			r, err := fm.StartReplacement(sourceNames)
 			require.NoError(t, err)
 			require.Len(t, r.Fractions(), sourceCount)
 
-			planData, err := os.ReadFile(producedPath + consts.ReplacementPlan)
+			planData, err := os.ReadFile(r.ProducedPath() + consts.ReplacementPlan)
 			require.NoError(t, err)
 			var plan replacementPlan
 			require.NoError(t, json.Unmarshal(planData, &plan))
 			require.Equal(t, sourceNames, plan.Participants)
 
-			preloaded := buildReplacementOutput(t, fm, producedPath, 7)
+			preloaded := buildReplacementOutput(t, fm, r.ProducedPath(), 7)
 			require.NoError(t, r.Commit(preloaded))
 
-			producedName := filepath.Base(producedPath)
+			producedName := filepath.Base(r.ProducedPath())
 			produced, release, ok := fm.AcquireFraction(producedName)
 			require.True(t, ok)
 			require.Equal(t, uint32(7), produced.Info().DocsTotal)
@@ -63,7 +62,7 @@ func TestReplacementCommit(t *testing.T) {
 				require.False(t, ok)
 			}
 
-			require.NoFileExists(t, producedPath+consts.ReplacementPlan)
+			require.NoFileExists(t, r.ProducedPath()+consts.ReplacementPlan)
 			require.Empty(t, fm.lc.registry.replacing)
 			require.Error(t, r.Commit(preloaded))
 		})
@@ -75,23 +74,22 @@ func TestReplacementRelease(t *testing.T) {
 	defer tearDown()
 
 	sourceName := addReplacementSource(t, fm, 10)
-	producedPath := fm.FractionName()
-	r, err := fm.StartReplacement(producedPath, []string{sourceName})
+	r, err := fm.StartReplacement([]string{sourceName})
 	require.NoError(t, err)
 
-	require.NoError(t, os.WriteFile(producedPath+consts.DocsFileSuffix, []byte("partial"), 0o644))
-	require.NoError(t, os.WriteFile(producedPath+consts.ReplacementPlanTmp, []byte("partial"), 0o644))
+	require.NoError(t, os.WriteFile(r.ProducedPath()+consts.DocsFileSuffix, []byte("partial"), 0o644))
+	require.NoError(t, os.WriteFile(r.ProducedPath()+consts.ReplacementPlanTmp, []byte("partial"), 0o644))
 	r.Release()
 	r.Release()
 
-	require.NoFileExists(t, producedPath+consts.DocsFileSuffix)
-	require.NoFileExists(t, producedPath+consts.ReplacementPlan)
-	require.NoFileExists(t, producedPath+consts.ReplacementPlanTmp)
+	require.NoFileExists(t, r.ProducedPath()+consts.DocsFileSuffix)
+	require.NoFileExists(t, r.ProducedPath()+consts.ReplacementPlan)
+	require.NoFileExists(t, r.ProducedPath()+consts.ReplacementPlanTmp)
 	_, release, ok := fm.AcquireFraction(sourceName)
 	require.True(t, ok)
 	release()
 
-	next, err := fm.StartReplacement(fm.FractionName(), []string{sourceName})
+	next, err := fm.StartReplacement([]string{sourceName})
 	require.NoError(t, err)
 	next.Release()
 }
@@ -101,12 +99,12 @@ func TestReplacementCommitValidation(t *testing.T) {
 	defer tearDown()
 
 	sourceName := addReplacementSource(t, fm, 10)
-	r, err := fm.StartReplacement(fm.FractionName(), []string{sourceName})
+	r, err := fm.StartReplacement([]string{sourceName})
 	require.NoError(t, err)
 
 	require.Error(t, r.Commit(nil))
 	require.Error(t, r.Commit(&sealed.PreloadedData{}))
-	require.Error(t, r.Commit(&sealed.PreloadedData{Info: &frac.Info{Path: fm.FractionName()}}))
+	require.Error(t, r.Commit(&sealed.PreloadedData{Info: &frac.Info{Path: fm.GenerateFractionName()}}))
 
 	r.Release()
 	require.Error(t, r.Commit(&sealed.PreloadedData{Info: &frac.Info{Path: r.producedPath}}))
@@ -117,10 +115,9 @@ func TestReplacementCommitWaitsForReader(t *testing.T) {
 	defer tearDown()
 
 	sourceName := addReplacementSource(t, fm, 10)
-	producedPath := fm.FractionName()
-	r, err := fm.StartReplacement(producedPath, []string{sourceName})
+	r, err := fm.StartReplacement([]string{sourceName})
 	require.NoError(t, err)
-	preloaded := buildReplacementOutput(t, fm, producedPath, 7)
+	preloaded := buildReplacementOutput(t, fm, r.ProducedPath(), 7)
 
 	_, releaseReader, ok := fm.AcquireFraction(sourceName)
 	require.True(t, ok)
@@ -130,7 +127,7 @@ func TestReplacementCommitWaitsForReader(t *testing.T) {
 		committed <- r.Commit(preloaded)
 	}()
 
-	producedName := filepath.Base(producedPath)
+	producedName := filepath.Base(r.ProducedPath())
 	visible := assert.Eventually(t, func() bool {
 		_, release, ok := fm.AcquireFraction(producedName)
 		if ok {

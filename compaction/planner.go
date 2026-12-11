@@ -47,7 +47,6 @@ type task struct {
 	bin        bin
 	bucketSize string
 
-	filename    string
 	replacement *fracmanager.Replacement
 
 	onComplete func(*sealed.PreloadedData, error)
@@ -163,11 +162,10 @@ func (p *planner) pick() (task, bool) {
 
 		bucketSize := util.SizeStr(ceilPowerOfTwo(picked.sizeAvg))
 		sourceNames := names(picked.fracs)
-		filename := p.fm.FractionName()
 
-		replacement, err := p.fm.StartReplacement(filename, sourceNames)
+		replacement, err := p.fm.StartReplacement(sourceNames)
 		if err != nil {
-			if errors.Is(err, fracmanager.ErrReplacementClaim) {
+			if errors.Is(err, fracmanager.ErrReplacementClaimFailed) {
 				logger.Debug(
 					"fraction replacement claim failed",
 					zap.Error(err),
@@ -187,7 +185,6 @@ func (p *planner) pick() (task, bool) {
 			bin:        b,
 			bucketSize: bucketSize,
 
-			filename:    filename,
 			replacement: replacement,
 
 			onComplete: func(s *sealed.PreloadedData, err error) {
