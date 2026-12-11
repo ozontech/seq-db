@@ -4,14 +4,17 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac/active"
 	"github.com/ozontech/seq-db/frac/sealed"
 	"github.com/ozontech/seq-db/logger"
+	"github.com/ozontech/seq-db/util"
 )
 
 // Loader is responsible for loading and initializing fractions from filesystem
@@ -142,7 +145,12 @@ func (l *Loader) discover(ctx context.Context) (
 	remotesRemoving []*sealed.Remote,
 	err error,
 ) {
-	manifests, err := analyzeFiles(l.scanFiles())
+	files, err := migrateReplacementPlans(l.scanFiles())
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+
+	manifests, err := analyzeFiles(files)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -213,6 +221,24 @@ func (l *Loader) updateStats(found bool) {
 	} else {
 		l.cacheStat.misses++
 	}
+}
+
+func migrateReplacementPlans(files []string) ([]string, error) {
+	for i, oldPath := range files {
+		if filepath.Ext(oldPath) != consts.LegacyCompactionPlan {
+			continue
+		}
+
+		newPath := strings.TrimSuffix(oldPath, consts.LegacyCompactionPlan) + consts.ReplacementPlan
+
+		if err := util.DurableRenameFile(oldPath, newPath); err != nil {
+			return nil, fmt.Errorf("migrate replacement plan %q to %q: %w", oldPath, newPath, err)
+		}
+
+		files[i] = newPath
+	}
+
+	return files, nil
 }
 
 // scanFiles scans filesystem for fraction files

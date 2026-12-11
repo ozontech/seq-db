@@ -89,9 +89,9 @@ const (
 
 	FracCacheFileSuffix = ".frac-cache"
 
-	// keep legacy file extension to avoid migration
-	ReplacementPlan    = ".compaction-plan"
-	ReplacementPlanTmp = "._compaction-plan"
+	LegacyCompactionPlan = ".compaction-plan"
+	ReplacementPlan      = ".replacement-plan"
+	ReplacementPlanTmp   = "._replacement-plan"
 
 	// tracing
 	JaegerDebugKey = "jaeger-debug-id"

@@ -102,12 +102,20 @@ func TestReplacementRecovery(t *testing.T) {
 		name        string
 		outputFiles []string
 		plan        string
+		legacyPlan  bool
 		want        []string
 	}{
 		{
 			name:        "ready output",
 			outputFiles: replacementRecoverySealedFiles,
 			plan:        "valid",
+			want:        []string{"output"},
+		},
+		{
+			name:        "ready output with legacy plan",
+			outputFiles: replacementRecoverySealedFiles,
+			plan:        "valid",
+			legacyPlan:  true,
 			want:        []string{"output"},
 		},
 		{
@@ -153,6 +161,12 @@ func TestReplacementRecovery(t *testing.T) {
 					fileBasePattern + "source-a",
 					fileBasePattern + "source-b",
 				}))
+				if tt.legacyPlan {
+					require.NoError(t, os.Rename(
+						outputBase+consts.ReplacementPlan,
+						outputBase+consts.LegacyCompactionPlan,
+					))
+				}
 			case "corrupt":
 				require.NoError(t, os.WriteFile(outputBase+consts.ReplacementPlan, []byte("{"), defaultFilePermission))
 			case "temporary":
@@ -160,6 +174,8 @@ func TestReplacementRecovery(t *testing.T) {
 			}
 
 			files, err := filepath.Glob(filepath.Join(dir, fileBasePattern+"*"))
+			require.NoError(t, err)
+			files, err = migrateReplacementPlans(files)
 			require.NoError(t, err)
 			manifests, err := analyzeFiles(files)
 			require.NoError(t, err)
