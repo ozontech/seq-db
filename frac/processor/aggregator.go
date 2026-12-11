@@ -171,7 +171,7 @@ func (n *TwoSourceAggregator) Release() {
 type FieldAggregator struct {
 	columns seq.AggValueColumns
 	field   *TokenCachingSourcedNodeIterator
-	// isCount is true for the count slot which has no field of its own.
+	// isCount is only true for multi-field aggregation with a single field slot has only count func count
 	isCount bool
 	// legacyNotExists calculates top-level not_exists same as TwoSourceAggregator did for single-field agg - docs which do not have both group and field are not counted in not_exists
 	legacyNotExists bool
