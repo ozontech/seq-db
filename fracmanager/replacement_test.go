@@ -179,7 +179,7 @@ func buildReplacementOutput(t *testing.T, fm *FracManager, producedPath string, 
 	activeFrac := fm.lc.provider.NewActive(producedPath)
 	appendDocsToActive(t, activeFrac, docCount)
 
-	src, err := active.NewActiveSealingSource(activeFrac, fm.lc.provider.config.SealParams)
+	src, err := active.NewActiveSealingSource(activeFrac, fm.lc.provider.config.SealParams, nil)
 	require.NoError(t, err)
 	preloaded, err := sealing.Seal(src, fm.lc.provider.config.SealParams)
 	require.NoError(t, err)
