@@ -266,13 +266,14 @@ func TestTwoSourceAggregator(t *testing.T) {
 	r.NoError(aggregator.Next([]node.LID{node.NewAscLID(1), node.NewAscLID(2)}))
 
 	// Verify countBySource map.
+	fieldAgg := aggregator.fields[0].(*ValueFieldAggregator)
 	expectedCountBySource := map[twoSources]int64{
 		{GroupBySource: 0, FieldSource: 0}: 1,
 		{GroupBySource: 1, FieldSource: 1}: 1,
 	}
 
 	for source, count := range expectedCountBySource {
-		r.Equal(count, aggregator.fields[0].countBySource[AggBin[twoSources]{
+		r.Equal(count, fieldAgg.countBySource[AggBin[twoSources]{
 			Source: source,
 		}])
 	}
@@ -321,10 +322,10 @@ func TestMultiFieldTwoSourceAggregator(t *testing.T) {
 	vIterator := NewSourcedNodeIterator(vField, dp, []uint32{10, 20}, "v", iteratorLimit{})
 	rpsIterator := NewSourcedNodeIterator(rpsField, dp, []uint32{5, 7}, "rps", iteratorLimit{})
 
-	fields := []*FieldAggregator{
-		newFieldAggregator(seq.AggFunc(seq.AggFuncMax).RequiredValueColumns(), vIterator, false, false, false, false),
-		newFieldAggregator(seq.AggFunc(seq.AggFuncAvg).RequiredValueColumns(), rpsIterator, false, false, false, false),
-		newFieldAggregator(seq.AggFunc(seq.AggFuncCount).RequiredValueColumns(), nil, true, false, false, false),
+	fields := []FieldAggregator{
+		newValueFieldAggregator(seq.AggFunc(seq.AggFuncMax).RequiredValueColumns(), vIterator, false, false, false),
+		newValueFieldAggregator(seq.AggFunc(seq.AggFuncAvg).RequiredValueColumns(), rpsIterator, false, false, false),
+		newCountFieldAggregator(seq.AggFunc(seq.AggFuncCount).RequiredValueColumns()),
 	}
 	aggregator := NewMultiFieldAggregator(groupIterator, fields, provideExtractTimeFunc(nil, nil, 0), AggLimits{}, false)
 
@@ -375,8 +376,8 @@ func TestMultiFieldNotExistsFlavors(t *testing.T) {
 
 		groupIterator := NewSourcedNodeIterator(groupBy, dp, []uint32{1, 2}, "group_by", iteratorLimit{})
 		vIterator := NewSourcedNodeIterator(vField, dp, []uint32{10, 20, 30}, "v", iteratorLimit{})
-		fieldAgg := newFieldAggregator(seq.AggFunc(seq.AggFuncMax).RequiredValueColumns(), vIterator, false, legacy, false, false)
-		aggregator := NewMultiFieldAggregator(groupIterator, []*FieldAggregator{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), AggLimits{}, legacy)
+		fieldAgg := newValueFieldAggregator(seq.AggFunc(seq.AggFuncMax).RequiredValueColumns(), vIterator, legacy, false, false)
+		aggregator := NewMultiFieldAggregator(groupIterator, []FieldAggregator{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), AggLimits{}, legacy)
 
 		require.NoError(t, aggregator.Next(lids))
 		samples, err := aggregator.Aggregate()
@@ -418,8 +419,8 @@ func TestMultiFieldSameFieldNumericAndUniqueCount(t *testing.T) {
 		{Field: "v", Func: seq.AggFuncMax},
 		{Field: "v", Func: seq.AggFuncUniqueCount},
 	})
-	fieldAgg := newFieldAggregator(slots[0], vIterator, false, false, false, true)
-	aggregator := NewMultiFieldAggregator(groupIterator, []*FieldAggregator{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), AggLimits{}, false)
+	fieldAgg := newValueFieldAggregator(slots[0], vIterator, false, false, true)
+	aggregator := NewMultiFieldAggregator(groupIterator, []FieldAggregator{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), AggLimits{}, false)
 
 	lids := []node.LID{node.NewAscLID(1), node.NewAscLID(2), node.NewAscLID(3)}
 	r.NoError(aggregator.Next(lids))
@@ -459,9 +460,9 @@ func TestMultiFieldMaxFieldValuesExceeded(t *testing.T) {
 		{Field: "v", Func: seq.AggFuncMax},
 		{Field: "v", Func: seq.AggFuncUniqueCount},
 	})
-	fieldAgg := newFieldAggregator(slots[0], vIterator, false, false, false, true)
+	fieldAgg := newValueFieldAggregator(slots[0], vIterator, false, false, true)
 	limits := AggLimits{MaxFieldValues: 1}
-	aggregator := NewMultiFieldAggregator(groupIterator, []*FieldAggregator{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), limits, false)
+	aggregator := NewMultiFieldAggregator(groupIterator, []FieldAggregator{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), limits, false)
 
 	r.NoError(aggregator.Next([]node.LID{node.NewAscLID(1), node.NewAscLID(2)}))
 

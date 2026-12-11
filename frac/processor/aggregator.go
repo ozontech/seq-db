@@ -41,7 +41,7 @@ type twoSources struct {
 // TODO(cheb0) probably need to rename to ManySourceAggregator.
 type TwoSourceAggregator struct {
 	groupBy *TokenCachingSourcedNodeIterator
-	fields  []*FieldAggregator
+	fields  []FieldAggregator
 	// groupNotExists is the counter for non-existent groups.
 	groupNotExists int64
 	// legacyNotExists calculates top-level not_exists same as TwoSourceAggregator did for single-field agg - docs which do not have both group and field are not counted in not_exists
@@ -58,12 +58,12 @@ func NewGroupAndFieldAggregator(
 	fn ExtractMIDFunc, collectSamples bool, collectValues bool,
 	limits AggLimits,
 ) *TwoSourceAggregator {
-	fieldAgg := newFieldAggregator(aggFunc.RequiredValueColumns(), fieldIterator, false, true, collectSamples, collectValues)
-	return NewMultiFieldAggregator(groupByIterator, []*FieldAggregator{fieldAgg}, fn, limits, true)
+	fieldAgg := newValueFieldAggregator(aggFunc.RequiredValueColumns(), fieldIterator, true, collectSamples, collectValues)
+	return NewMultiFieldAggregator(groupByIterator, []FieldAggregator{fieldAgg}, fn, limits, true)
 }
 
 func NewMultiFieldAggregator(
-	groupByIterator *SourcedNodeIterator, fields []*FieldAggregator,
+	groupByIterator *SourcedNodeIterator, fields []FieldAggregator,
 	fn ExtractMIDFunc, limits AggLimits, legacyNotExists bool,
 ) *TwoSourceAggregator {
 	return &TwoSourceAggregator{
@@ -143,7 +143,7 @@ func (n *TwoSourceAggregator) Aggregate() (seq.AggregatableSamples, error) {
 
 	columns := make([]seq.AggValueColumns, slotCnt)
 	for i, f := range n.fields {
-		columns[i] = f.columns
+		columns[i] = f.valueColumns()
 	}
 	result := seq.NewAggregatableSamplesSlots(columns, 1, len(sortedBins))
 	samples := make([]seq.SamplesContainer, slotCnt)
@@ -165,14 +165,24 @@ func (n *TwoSourceAggregator) Release() {
 	n.groupBy.Release()
 }
 
-// FieldAggregator computes the aggregation state of a single field slot. If we compute a few aggregates for a single field,
-// then a single FieldAggregator is created for both computes, i.e. a single FieldAggregator can compute both
+type FieldAggregator interface {
+	next(lids []node.LID, groupSources []int, mids []seq.MID) (int64, error)
+	prefetchTokenValues()
+	populate(
+		groupBy *TokenCachingSourcedNodeIterator, slot int,
+		getContainers func(seq.AggBin) []*seq.SamplesContainer,
+		pool *valuePoolBuilder, maxFieldValues int,
+	) error
+	release()
+	valueColumns() seq.AggValueColumns
+}
+
+// ValueFieldAggregator computes the aggregation state of a single field slot. If we compute a few aggregates for a single field,
+// then a single ValueFieldAggregator is created for both computes, i.e. a single ValueFieldAggregator can compute both
 // avg(f) and min(f).
-type FieldAggregator struct {
+type ValueFieldAggregator struct {
 	columns seq.AggValueColumns
 	field   *TokenCachingSourcedNodeIterator
-	// isCount is only true for multi-field aggregation with a single field slot has only count func count
-	isCount bool
 	// legacyNotExists calculates top-level not_exists same as TwoSourceAggregator did for single-field agg - docs which do not have both group and field are not counted in not_exists
 	legacyNotExists bool
 	collectNumeric  bool
@@ -182,51 +192,48 @@ type FieldAggregator struct {
 	groupByNotExists map[uint32]int64
 	// countBySource map to count occurrences by histogram source.
 	countBySource map[AggBin[twoSources]]int64
-	// counts keeps per group source (and time bin) document counts for the count slot.
-	counts map[AggBin[uint32]]int64
 }
 
-func newFieldAggregator(
+func newValueFieldAggregator(
 	columns seq.AggValueColumns, fieldIterator *SourcedNodeIterator,
-	isCount bool, legacy bool, collectSamples bool, collectValues bool,
-) *FieldAggregator {
-	var field *TokenCachingSourcedNodeIterator
-	if fieldIterator != nil {
-		field = NewTokenCachingSourcedNodeIterator(fieldIterator)
-	}
-	return &FieldAggregator{
+	legacy bool, collectSamples bool, collectValues bool,
+) *ValueFieldAggregator {
+	return &ValueFieldAggregator{
 		columns:          columns,
-		field:            field,
-		isCount:          isCount,
+		field:            NewTokenCachingSourcedNodeIterator(fieldIterator),
 		legacyNotExists:  legacy,
 		collectNumeric:   columns.Sums || columns.Mins || columns.Maxs,
 		collectSamples:   collectSamples,
 		collectValues:    collectValues,
 		groupByNotExists: make(map[uint32]int64),
 		countBySource:    make(map[AggBin[twoSources]]int64),
-		counts:           make(map[AggBin[uint32]]int64),
 	}
+}
+
+type CountFieldAggregator struct {
+	columns seq.AggValueColumns
+	// counts keeps per group source (and time bin) document counts for the count slot.
+	counts map[AggBin[uint32]]int64
+}
+
+func newCountFieldAggregator(columns seq.AggValueColumns) *CountFieldAggregator {
+	return &CountFieldAggregator{
+		columns: columns,
+		counts:  make(map[AggBin[uint32]]int64),
+	}
+}
+
+func (f *ValueFieldAggregator) valueColumns() seq.AggValueColumns {
+	return f.columns
+}
+
+func (f *CountFieldAggregator) valueColumns() seq.AggValueColumns {
+	return f.columns
 }
 
 // next consumes a batch of lids. It returns the number of documents without a
 // group which have the field present; the value is used only if legacyNotExists is enabled.
-func (f *FieldAggregator) next(lids []node.LID, groupSources []int, mids []seq.MID) (int64, error) {
-	if f.isCount {
-		for i := range lids {
-			groupSource := groupSources[i]
-			if groupSource < 0 {
-				// Documents without a group are counted by TwoSourceAggregator.
-				continue
-			}
-			mid := seq.MID(consts.DummyMID)
-			if mids != nil {
-				mid = mids[i]
-			}
-			f.counts[AggBin[uint32]{MID: mid, Source: uint32(groupSource)}]++
-		}
-		return 0, nil
-	}
-
+func (f *ValueFieldAggregator) next(lids []node.LID, groupSources []int, mids []seq.MID) (int64, error) {
 	fieldSources, err := f.field.ConsumeTokenSource(lids)
 	if err != nil {
 		return 0, err
@@ -271,25 +278,15 @@ func (f *FieldAggregator) next(lids []node.LID, groupSources []int, mids []seq.M
 	return legacyGroupNotExists, nil
 }
 
-func (f *FieldAggregator) prefetchTokenValues() {
-	if f.field != nil {
-		f.field.prefetchTokenValues()
-	}
+func (f *ValueFieldAggregator) prefetchTokenValues() {
+	f.field.prefetchTokenValues()
 }
 
-func (f *FieldAggregator) populate(
+func (f *ValueFieldAggregator) populate(
 	groupBy *TokenCachingSourcedNodeIterator, slot int,
 	getContainers func(seq.AggBin) []*seq.SamplesContainer,
 	pool *valuePoolBuilder, maxFieldValues int,
 ) error {
-	if f.isCount {
-		for bin, cnt := range f.counts {
-			container := getContainers(seq.AggBin{MID: bin.MID, Token: groupBy.ValueBySource(bin.Source)})
-			container[slot].Total = cnt
-		}
-		return nil
-	}
-
 	for groupBySource, cnt := range f.groupByNotExists {
 		container := getContainers(seq.AggBin{Token: groupBy.ValueBySource(groupBySource)})
 		container[slot].NotExists = cnt
@@ -332,11 +329,40 @@ func (f *FieldAggregator) populate(
 	return nil
 }
 
-func (f *FieldAggregator) release() {
-	if f.field != nil {
-		f.field.Release()
-	}
+func (f *ValueFieldAggregator) release() {
+	f.field.Release()
 }
+
+func (f *CountFieldAggregator) next(lids []node.LID, groupSources []int, mids []seq.MID) (int64, error) {
+	for i := range lids {
+		groupSource := groupSources[i]
+		if groupSource < 0 {
+			continue
+		}
+		mid := seq.MID(consts.DummyMID)
+		if mids != nil {
+			mid = mids[i]
+		}
+		f.counts[AggBin[uint32]{MID: mid, Source: uint32(groupSource)}]++
+	}
+	return 0, nil
+}
+
+func (f *CountFieldAggregator) prefetchTokenValues() {}
+
+func (f *CountFieldAggregator) populate(
+	groupBy *TokenCachingSourcedNodeIterator, slot int,
+	getContainers func(seq.AggBin) []*seq.SamplesContainer,
+	_ *valuePoolBuilder, _ int,
+) error {
+	for bin, cnt := range f.counts {
+		container := getContainers(seq.AggBin{MID: bin.MID, Token: groupBy.ValueBySource(bin.Source)})
+		container[slot].Total = cnt
+	}
+	return nil
+}
+
+func (f *CountFieldAggregator) release() {}
 
 // valuePoolBuilder builds the shared values pool with per-slot unique value indexes,
 // so the max values limit counts unique values of each field rather than of the shared pool.

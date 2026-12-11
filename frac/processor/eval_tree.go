@@ -248,28 +248,32 @@ func evalMultiFieldAgg(
 		}
 	}
 
-	fieldAggs := make([]*FieldAggregator, slotCnt)
+	fieldAggs := make([]FieldAggregator, slotCnt)
 	for slot, literal := range slotLiterals {
-		var fieldIterator *SourcedNodeIterator
-		if literal != nil {
-			fieldIterator, err = iteratorFromLiteral(
-				ti, literal, sw, stats, minLID, maxLID,
-				limits.MaxTIDsPerFraction, iteratorLimit{limit: limits.MaxFieldTokens, err: consts.ErrTooManyFieldTokens}, order,
-				queryStats, queryOpt,
-			)
-			if err != nil {
-				releaseFieldAggs(fieldAggs)
-				groupIterator.Release()
-				return nil, err
-			}
+		if literal == nil {
+			fieldAggs[slot] = newCountFieldAggregator(columns[slot])
+			continue
 		}
-		fieldAggs[slot] = newFieldAggregator(columns[slot], fieldIterator, literal == nil, false, collectSamples[slot], columns[slot].UniqueIDs)
+
+		fieldIterator, err := iteratorFromLiteral(
+			ti, literal, sw, stats, minLID, maxLID,
+			limits.MaxTIDsPerFraction, iteratorLimit{limit: limits.MaxFieldTokens, err: consts.ErrTooManyFieldTokens}, order,
+			queryStats, queryOpt,
+		)
+		if err != nil {
+			releaseFieldAggs(fieldAggs)
+			groupIterator.Release()
+			return nil, err
+		}
+		fieldAggs[slot] = newValueFieldAggregator(
+			columns[slot], fieldIterator, false, collectSamples[slot], columns[slot].UniqueIDs,
+		)
 	}
 
 	return NewMultiFieldAggregator(groupIterator, fieldAggs, extractMID, limits, false), nil
 }
 
-func releaseFieldAggs(fieldAggs []*FieldAggregator) {
+func releaseFieldAggs(fieldAggs []FieldAggregator) {
 	for _, f := range fieldAggs {
 		if f != nil {
 			f.release()
