@@ -326,6 +326,9 @@ type Config struct {
 	DocsSorting struct {
 		// Enabled enables/disables documents sorting.
 		Enabled bool `config:"enabled"`
+		// Field by which the documents will be sorted.
+		// If not specified, the sorting will only be by timestamp.
+		Field string `config:"field"`
 		// DocBlockSize sets document block size.
 		// Large size consumes more RAM but improves compression ratio.
 		DocBlockSize Bytes `config:"doc_block_size" default:"128KiB"`

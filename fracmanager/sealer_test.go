@@ -109,7 +109,7 @@ func runSealingBench(b *testing.B, cfg *frac.Config) {
 	assert.NoError(b, err)
 
 	seal := func(a *active.Active, params frac.SealParams) (*sealed.PreloadedData, error) {
-		src, err := active.NewActiveSealingSource(a, params)
+		src, err := active.NewActiveSealingSource(a, params, nil)
 		assert.NoError(b, err)
 		return sealing.Seal(src, params)
 	}

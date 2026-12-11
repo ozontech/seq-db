@@ -91,8 +91,7 @@ func FillConfigWithDefault(config *Config) *Config {
 		config.ReplayWorkers = consts.DefaultReplayWorkers
 	}
 
-	// Document sorting is enabled.
-	if config.Fraction.EnableSortDocs {
+	if config.Fraction.EnableSortDocs && config.Fraction.SortDocsField == "" {
 		const (
 			SdocsCacheSizeMultiplier = 8
 			SdocsCacheSizeMaxRatio   = 0.8

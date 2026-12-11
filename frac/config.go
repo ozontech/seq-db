@@ -4,6 +4,7 @@ type Config struct {
 	Search SearchConfig
 
 	EnableSortDocs bool
+	SortDocsField  string
 	KeepWalFile    bool
 }
 

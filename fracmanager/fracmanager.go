@@ -45,7 +45,11 @@ func New(ctx context.Context, cfg *Config, s3cli *s3.Client, skipMaskProvider sk
 
 	readLimiter := storage.NewReadLimiter(config.ReaderWorkers, storeBytesRead)
 	idx, stopIdx := active.NewActiveIndexer(config.IndexWorkers, config.IndexWorkers)
-	cache := NewCacheMaintainer(cfg.CacheSize, cfg.SortCacheSize, newDefaultCacheMetrics())
+	sortCacheSize := cfg.SortCacheSize
+	if cfg.Fraction.SortDocsField != "" {
+		sortCacheSize = 0
+	}
+	cache := NewCacheMaintainer(cfg.CacheSize, sortCacheSize, newDefaultCacheMetrics())
 	provider := newFractionProvider(cfg, s3cli, cache, readLimiter, idx, skipMaskProvider)
 	infoCache := NewFracInfoCache(filepath.Join(cfg.DataDir, consts.FracCacheFileSuffix))
 

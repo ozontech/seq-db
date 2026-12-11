@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/ozontech/seq-db/config"
+	"github.com/ozontech/seq-db/frac"
 )
 
 // FractionDecoderTestSuite holds the decode checks. The source of the
@@ -39,6 +40,7 @@ func (s *FractionDecoderTestSuite) sealDocs(docsPerDocBlock int) {
 		"",
 		strings.NewReader(strings.Join(docLines(s.T(), testDocs), "\n")),
 		docsPerDocBlock,
+		frac.Config{},
 	)
 	s.Require().NoError(err)
 	s.expectedVer = config.CurrentFracVersion

@@ -33,6 +33,7 @@ func sealFraction(
 	fracName, mappingPath string,
 	r io.Reader,
 	docsPerDocBlock int,
+	fracCfg frac.Config,
 ) error {
 	mapping, err := getMapping(mappingPath)
 	if err != nil {
@@ -61,7 +62,7 @@ func sealFraction(
 		storage.NewReadLimiter(1, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
-		&frac.Config{},
+		&fracCfg,
 		stubSkipMaskProvider{},
 	)
 	defer fr.Release()
@@ -83,7 +84,7 @@ func sealFraction(
 		LIDsBitmapThreshold:    25,
 	}
 
-	src, err := active.NewActiveSealingSource(fr, sealParams)
+	src, err := active.NewActiveSealingSource(fr, sealParams, nil)
 	if err != nil {
 		return fmt.Errorf("cannot create sealing source: %w", err)
 	}
