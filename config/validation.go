@@ -116,12 +116,16 @@ func (c *Config) storeValidations() []validateFn {
 	validations = append(validations,
 		oneOf(
 			"skip_index.mode",
-			[]string{string(SkipIndexModeOff), string(SkipIndexModeBuild)},
+			[]string{
+				string(SkipIndexModeOff),
+				string(SkipIndexModeBuild),
+				string(SkipIndexModeOn),
+			},
 			string(c.SkipIndex.Mode),
 		),
 	)
 
-	if c.SkipIndex.Mode == SkipIndexModeBuild {
+	if c.SkipIndex.Mode != SkipIndexModeOff {
 		validations = append(validations, c.skipIndexValidations()...)
 	}
 
