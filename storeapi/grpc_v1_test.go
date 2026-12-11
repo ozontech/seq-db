@@ -98,7 +98,7 @@ func getTestGrpc(t *testing.T) (*GrpcV1, func(), func()) {
 		},
 	}
 
-	g := NewGrpcV1(config, fm, mappingProvider)
+	g := NewGrpcV1(config, fm, mappingProvider, nil)
 
 	release := func() {
 		stop()
