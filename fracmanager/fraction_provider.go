@@ -44,6 +44,8 @@ type fractionProvider struct {
 
 	mu          sync.Mutex
 	ulidEntropy io.Reader // Entropy source for ULID generation
+
+	sortDocsMemLimiter *frac.MemoryLimiter
 }
 
 func newFractionProvider(
@@ -51,14 +53,19 @@ func newFractionProvider(
 	readLimiter *storage.ReadLimiter, indexer *active.ActiveIndexer,
 	skipMaskProvider skipMaskProvider,
 ) *fractionProvider {
+	var sortDocsLimiter *frac.MemoryLimiter
+	if cfg != nil && !cfg.Fraction.SkipSortDocs && cfg.Fraction.SortDocsField != "" && cfg.SortCacheSize > 0 {
+		sortDocsLimiter = frac.NewMemoryLimiter(cfg.SortCacheSize)
+	}
 	return &fractionProvider{
-		s3cli:            s3cli,
-		config:           cfg,
-		cacheProvider:    cp,
-		activeIndexer:    indexer,
-		readLimiter:      readLimiter,
-		ulidEntropy:      ulid.Monotonic(rand.New(rand.NewSource(time.Now().UnixNano())), 0),
-		skipMaskProvider: skipMaskProvider,
+		sortDocsMemLimiter: sortDocsLimiter,
+		s3cli:              s3cli,
+		config:             cfg,
+		cacheProvider:      cp,
+		activeIndexer:      indexer,
+		readLimiter:        readLimiter,
+		ulidEntropy:        ulid.Monotonic(rand.New(rand.NewSource(time.Now().UnixNano())), 0),
+		skipMaskProvider:   skipMaskProvider,
 	}
 }
 
@@ -145,7 +152,7 @@ func (fp *fractionProvider) Seal(a *active.Active) (*sealed.Sealed, error) {
 	sealsTotal.Inc()
 	now := time.Now()
 
-	src, err := active.NewActiveSealingSource(a, fp.config.SealParams)
+	src, err := active.NewActiveSealingSource(a, fp.config.SealParams, fp.sortDocsMemLimiter)
 	if err != nil {
 		return nil, err
 	}

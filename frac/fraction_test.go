@@ -94,6 +94,7 @@ type FractionTestSuite struct {
 	suite.Suite
 	tmpDir        string
 	config        *frac.Config
+	sortDocsField string
 	mapping       seq.Mapping
 	mappingYAML   []byte
 	tokenizers    map[seq.TokenizerType]tokenizer.Tokenizer
@@ -115,7 +116,7 @@ func (s *FractionTestSuite) TearDownSuiteCommon() {
 }
 
 func (s *FractionTestSuite) SetupTestCommon() {
-	s.config = &frac.Config{}
+	s.config = &frac.Config{SortDocsField: s.sortDocsField}
 	s.config.Search.QueryOptimization = frac.QueryOptimizationConfig{
 		BatchExecution: frac.BatchExecutionConfig{
 			Enabled:       true,
@@ -2819,7 +2820,7 @@ func (s *FractionTestSuite) newActive(bulks ...[]string) *active.Active {
 func (s *FractionTestSuite) newSealed(bulks ...[]string) *sealed.Sealed {
 	a := s.newActive(bulks...)
 
-	activeSealingSource, err := active.NewActiveSealingSource(a, s.sealParams)
+	activeSealingSource, err := active.NewActiveSealingSource(a, s.sealParams, nil)
 	s.Require().NoError(err, "Sealing source creation failed")
 
 	preloaded, err := sealing.Seal(activeSealingSource, s.sealParams)
@@ -3300,6 +3301,12 @@ func TestActiveReplayedFractionTestSuite(t *testing.T) {
 
 func TestSealedFractionTestSuite(t *testing.T) {
 	suite.Run(t, new(SealedFractionTestSuite))
+}
+
+func TestFieldSortedFractionTestSuite(t *testing.T) {
+	suite.Run(t, &SealedFractionTestSuite{
+		sortDocsField: "service",
+	})
 }
 
 func TestSealedLoadedFractionTestSuite(t *testing.T) {

@@ -83,6 +83,12 @@ cat docs.jsonl | go run ./cmd/fraction seal <frac>
 flag a built-in default mapping is used (`level`, `service` — keyword;
 `message` — text).
 
+`--sort` — sort documents by timestamp and write them to `.sdocs`, as the
+store does when sealing. Without the flag only `.docs` is written.
+
+`--sort-field=<field>` — group documents by a keyword field first, then sort
+by timestamp; implies `--sort`.
+
 ## Limitations
 
 - The fraction must be complete: all index files have to exist, even if

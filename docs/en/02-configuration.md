@@ -98,7 +98,7 @@ Resource allocation settings.
 | `resources.reader_workers` | int | runtime.GOMAXPROCS | Number of workers for readers pool. By default this setting is equal to runtime.GOMAXPROCS |
 | `resources.search_workers` | int | runtime.GOMAXPROCS | Number of workers for searchers pool. By default this setting is equal to runtime.GOMAXPROCS |
 | `resources.cache_size` | Bytes | 30% of available RAM | Maxium size of cache. By default this setting is equal to 30% of available RAM |
-| `resources.sort_docs_cache_size` | Bytes | - | Size of the sorted documents cache |
+| `resources.sort_docs_cache_size` | Bytes | - | Size of the sorted documents cache. When `docs_sorting.field` is set, the cache is not used and this value is the total size of raw documents that fractions being sorted may load into memory at once; required in that case. All uncompressed documents of the sortable fraction must fit within this limit, otherwise sealing fails |
 | `resources.skip_fsync` | bool | `false` | Whether to skip fsync operations |
 
 ## Compression Configuration
@@ -185,6 +185,7 @@ Settings for document sorting functionality.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `docs_sorting.enabled` | bool | `false` | Enables/disables documents sorting |
+| `docs_sorting.field` | string | `""` | Keyword field used to group documents before sorting by timestamp. Requires `docs_sorting.enabled`; empty keeps timestamp-only sorting. |
 | `docs_sorting.doc_block_size` | Bytes | - | Sets document block size. Large size consumes more RAM but improves compression ratio |
 
 ## Async Search Configuration
