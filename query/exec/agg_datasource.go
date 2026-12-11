@@ -137,7 +137,7 @@ func buildAgg(qpr *seq.QPR, timeseries bool) *storeapi.SearchResponse_Agg {
 		mids = fromAgg.MIDs.NewIter()
 		mids.Next()
 	}
-	samples := fromAgg.Values.NewSamplesIter()
+	samples := fromAgg.Values[0].NewSamplesIter()
 	samples.Next()
 
 	for ; tokens != nil && tokens.Next(); samples.Next() {

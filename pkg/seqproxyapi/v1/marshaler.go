@@ -57,8 +57,27 @@ type rawValueBucket struct {
 	Value json.RawMessage `json:"value"`
 }
 
+// multiValueBucket renders a multi-field bucket without the unused legacy "value" field.
+type multiValueBucket struct {
+	Key       string                 `json:"key,omitempty"`
+	NotExists int64                  `json:"not_exists,omitempty"`
+	Quantiles []float64              `json:"quantiles,omitempty"`
+	Ts        *timestamppb.Timestamp `json:"ts,omitempty"`
+	Values    []*Aggregation_Value   `json:"values"`
+}
+
 // MarshalJSON overrides "value" field to encode math.NaN and math.Inf as string.
 func (b *Aggregation_Bucket) MarshalJSON() ([]byte, error) {
+	if len(b.Values) > 0 {
+		return json.Marshal(&multiValueBucket{
+			Key:       b.Key,
+			NotExists: b.NotExists,
+			Quantiles: b.Quantiles,
+			Ts:        b.Ts,
+			Values:    b.Values,
+		})
+	}
+
 	val := marshalFloat64(b.Value)
 
 	bucket := rawValueBucket{
@@ -78,9 +97,53 @@ func (b *Aggregation_Bucket) UnmarshalJSON(data []byte) error {
 		*b = *(*Aggregation_Bucket)(bucket.TestAggBucket)
 	}
 
+	if len(bucket.Value) == 0 {
+		return nil
+	}
+
 	bucket.Value = bytes.Trim(bucket.Value, `"`)
 
 	b.Value, err = strconv.ParseFloat(string(bucket.Value), 64)
+	if err != nil {
+		return err
+	}
+
+	return err
+}
+
+// TestAggValue is a type alias to avoid recursion in MarshalJSON.
+type TestAggValue Aggregation_Value
+
+type rawAggValue struct {
+	*TestAggValue
+	Value json.RawMessage `json:"value"`
+}
+
+// MarshalJSON overrides "value" field to encode math.NaN and math.Inf as string.
+func (v *Aggregation_Value) MarshalJSON() ([]byte, error) {
+	return json.Marshal(&rawAggValue{
+		TestAggValue: (*TestAggValue)(v),
+		Value:        marshalFloat64(v.Value),
+	})
+}
+
+func (v *Aggregation_Value) UnmarshalJSON(data []byte) error {
+	var value rawAggValue
+	err := json.Unmarshal(data, &value)
+	if err != nil {
+		return err
+	}
+	if value.TestAggValue != nil {
+		*v = *(*Aggregation_Value)(value.TestAggValue)
+	}
+
+	if len(value.Value) == 0 {
+		return nil
+	}
+
+	value.Value = bytes.Trim(value.Value, `"`)
+
+	v.Value, err = strconv.ParseFloat(string(value.Value), 64)
 	if err != nil {
 		return err
 	}

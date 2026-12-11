@@ -144,6 +144,13 @@ func evalAgg(
 	stats *searchStats, minLID, maxLID uint32, limits AggLimits,
 	extractMID ExtractMIDFunc, order seq.DocsOrder, queryStats QueryStats, queryOpt QueryOptimizationConfig,
 ) (Aggregator, error) {
+	if len(query.Fields) > 0 {
+		return evalMultiFieldAgg(
+			ti, query, sw, stats, minLID, maxLID, limits,
+			extractMID, order, queryStats, queryOpt,
+		)
+	}
+
 	switch query.Func {
 	case seq.AggFuncCount, seq.AggFuncUnique:
 		groupIterator, err := iteratorFromLiteral(
@@ -211,6 +218,67 @@ func haveNotMinMaxQuantiles(quantiles []float64) bool {
 		}
 	}
 	return have
+}
+
+func evalMultiFieldAgg(
+	ti tokenIndex, query AggQuery, sw *stopwatch.Stopwatch,
+	stats *searchStats, minLID, maxLID uint32, limits AggLimits,
+	extractMID ExtractMIDFunc, order seq.DocsOrder, queryStats QueryStats, queryOpt QueryOptimizationConfig,
+) (Aggregator, error) {
+	groupIterator, err := iteratorFromLiteral(
+		ti, query.GroupBy, sw, stats, minLID, maxLID,
+		limits.MaxTIDsPerFraction, iteratorLimit{limit: limits.MaxGroupTokens, err: consts.ErrTooManyGroupTokens}, order,
+		queryStats, queryOpt,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	columns, slotOf := seq.PlanAggValueSlots(query.FieldArgs())
+	slotCnt := len(columns)
+
+	slotLiterals := make([]*parser.Literal, slotCnt)
+	collectSamples := make([]bool, slotCnt)
+	for i, f := range query.Fields {
+		if slotLiterals[slotOf[i]] == nil {
+			slotLiterals[slotOf[i]] = f.Field
+		}
+		if f.Func == seq.AggFuncQuantile && haveNotMinMaxQuantiles(f.Quantiles) {
+			collectSamples[slotOf[i]] = true
+		}
+	}
+
+	fieldAggs := make([]FieldAggregator, slotCnt)
+	for slot, literal := range slotLiterals {
+		if literal == nil {
+			fieldAggs[slot] = newCountFieldAggregator(columns[slot])
+			continue
+		}
+
+		fieldIterator, err := iteratorFromLiteral(
+			ti, literal, sw, stats, minLID, maxLID,
+			limits.MaxTIDsPerFraction, iteratorLimit{limit: limits.MaxFieldTokens, err: consts.ErrTooManyFieldTokens}, order,
+			queryStats, queryOpt,
+		)
+		if err != nil {
+			releaseFieldAggs(fieldAggs)
+			groupIterator.Release()
+			return nil, err
+		}
+		fieldAggs[slot] = newValueFieldAggregator(
+			columns[slot], fieldIterator, false, collectSamples[slot], columns[slot].UniqueIDs, limits,
+		)
+	}
+
+	return NewMultiFieldAggregator(groupIterator, fieldAggs, extractMID, false), nil
+}
+
+func releaseFieldAggs(fieldAggs []FieldAggregator) {
+	for _, f := range fieldAggs {
+		if f != nil {
+			f.release()
+		}
+	}
 }
 
 func iteratorFromLiteral(

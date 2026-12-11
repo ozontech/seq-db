@@ -6,10 +6,11 @@ import (
 	"slices"
 )
 
-// AggValues contains aggregation result columns. Only the columns required for
-// Func are populated; AggFunc.RequiredValueColumns defines them.
+// AggValues contains aggregation result columns. Columns defines which columns
+// are populated. For multi-field aggregation (like max(rps), min(rps), ... by service) there is only a single
+// AggValues object for each field.
 type AggValues struct {
-	Func      AggFunc
+	Columns   AggValueColumns
 	Totals    Column[int64]
 	NotExists Column[int64]
 	Sums      Column[float64]
@@ -20,8 +21,12 @@ type AggValues struct {
 }
 
 func newAggValues(fn AggFunc, capacity int) AggValues {
+	return NewAggValues(fn.RequiredValueColumns(), capacity)
+}
+
+func NewAggValues(columns AggValueColumns, capacity int) AggValues {
 	values := AggValues{
-		Func:      fn,
+		Columns:   columns,
 		Totals:    NewInt64Column(0),
 		NotExists: NewInt64Column(0),
 		Sums:      NewFloat64Column(0),
@@ -30,7 +35,6 @@ func newAggValues(fn AggFunc, capacity int) AggValues {
 		Quantiles: NewArraysColumn[float64](0),
 		UniqueIDs: NewArraysColumn[uint32](0),
 	}
-	columns := fn.RequiredValueColumns()
 	if columns.Totals {
 		values.Totals = NewInt64Column(capacity)
 	}
@@ -64,7 +68,7 @@ func NewAggValuesFromSamples(fn AggFunc, samples []SamplesContainer) AggValues {
 }
 
 func (v *AggValues) appendRow(samples *SamplesContainer) {
-	columns := v.Func.RequiredValueColumns()
+	columns := v.Columns
 	if columns.Totals {
 		v.Totals.Append(samples.Total)
 	}
@@ -97,7 +101,7 @@ func (v *AggValues) appendRow(samples *SamplesContainer) {
 // between Next calls and must be consumed before the next one.
 func (v *AggValues) NewSamplesIter() *samplesIter {
 	it := &samplesIter{}
-	columns := v.Func.RequiredValueColumns()
+	columns := v.Columns
 	if columns.Totals {
 		it.totals = v.Totals.NewIter()
 	}
@@ -216,6 +220,68 @@ type AggValueColumns struct {
 	Maxs      bool
 	Quantiles bool
 	UniqueIDs bool
+}
+
+// Union returns the field-wise OR of two column sets. Used to combine the
+// columns of several funcs targeting the same multi-field slot.
+func (c AggValueColumns) Union(other AggValueColumns) AggValueColumns {
+	return AggValueColumns{
+		Totals:    c.Totals || other.Totals,
+		NotExists: c.NotExists || other.NotExists,
+		Sums:      c.Sums || other.Sums,
+		Mins:      c.Mins || other.Mins,
+		Maxs:      c.Maxs || other.Maxs,
+		Quantiles: c.Quantiles || other.Quantiles,
+		UniqueIDs: c.UniqueIDs || other.UniqueIDs,
+	}
+}
+
+const (
+	aggColumnTotals    uint32 = 1 << 0
+	aggColumnNotExists uint32 = 1 << 1
+	aggColumnSums      uint32 = 1 << 2
+	aggColumnMins      uint32 = 1 << 3
+	aggColumnMaxs      uint32 = 1 << 4
+	aggColumnQuantiles uint32 = 1 << 5
+	aggColumnUniqueIDs uint32 = 1 << 6
+)
+
+func (c AggValueColumns) Mask() uint32 {
+	var mask uint32
+	if c.Totals {
+		mask |= aggColumnTotals
+	}
+	if c.NotExists {
+		mask |= aggColumnNotExists
+	}
+	if c.Sums {
+		mask |= aggColumnSums
+	}
+	if c.Mins {
+		mask |= aggColumnMins
+	}
+	if c.Maxs {
+		mask |= aggColumnMaxs
+	}
+	if c.Quantiles {
+		mask |= aggColumnQuantiles
+	}
+	if c.UniqueIDs {
+		mask |= aggColumnUniqueIDs
+	}
+	return mask
+}
+
+func AggValueColumnsFromMask(mask uint32) AggValueColumns {
+	return AggValueColumns{
+		Totals:    mask&aggColumnTotals != 0,
+		NotExists: mask&aggColumnNotExists != 0,
+		Sums:      mask&aggColumnSums != 0,
+		Mins:      mask&aggColumnMins != 0,
+		Maxs:      mask&aggColumnMaxs != 0,
+		Quantiles: mask&aggColumnQuantiles != 0,
+		UniqueIDs: mask&aggColumnUniqueIDs != 0,
+	}
 }
 
 func (fn AggFunc) RequiredValueColumns() AggValueColumns {

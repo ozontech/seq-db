@@ -90,6 +90,37 @@ func (m *AggQuery) CloneVT() *AggQuery {
 	r.Interval = m.Interval
 	r.Limit = m.Limit
 	r.Order = m.Order
+	r.OrderBy = m.OrderBy
+	if rhs := m.Quantiles; rhs != nil {
+		tmpContainer := make([]float64, len(rhs))
+		copy(tmpContainer, rhs)
+		r.Quantiles = tmpContainer
+	}
+	if rhs := m.Fields; rhs != nil {
+		tmpContainer := make([]*AggField, len(rhs))
+		for k, v := range rhs {
+			tmpContainer[k] = v.CloneVT()
+		}
+		r.Fields = tmpContainer
+	}
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = make([]byte, len(m.unknownFields))
+		copy(r.unknownFields, m.unknownFields)
+	}
+	return r
+}
+
+func (m *AggQuery) CloneMessageVT() proto.Message {
+	return m.CloneVT()
+}
+
+func (m *AggField) CloneVT() *AggField {
+	if m == nil {
+		return (*AggField)(nil)
+	}
+	r := new(AggField)
+	r.Field = m.Field
+	r.Func = m.Func
 	if rhs := m.Quantiles; rhs != nil {
 		tmpContainer := make([]float64, len(rhs))
 		copy(tmpContainer, rhs)
@@ -102,7 +133,7 @@ func (m *AggQuery) CloneVT() *AggQuery {
 	return r
 }
 
-func (m *AggQuery) CloneMessageVT() proto.Message {
+func (m *AggField) CloneMessageVT() proto.Message {
 	return m.CloneVT()
 }
 
@@ -228,26 +259,12 @@ func (m *SearchResponse_Bin) CloneMessageVT() proto.Message {
 	return m.CloneVT()
 }
 
-func (m *SearchResponse_AggValues) CloneVT() *SearchResponse_AggValues {
+func (m *SearchResponse_AggFieldValues) CloneVT() *SearchResponse_AggFieldValues {
 	if m == nil {
-		return (*SearchResponse_AggValues)(nil)
+		return (*SearchResponse_AggFieldValues)(nil)
 	}
-	r := new(SearchResponse_AggValues)
-	r.Func = m.Func
-	if rhs := m.Tokens; rhs != nil {
-		tmpContainer := make([][]byte, len(rhs))
-		for k, v := range rhs {
-			tmpBytes := make([]byte, len(v))
-			copy(tmpBytes, v)
-			tmpContainer[k] = tmpBytes
-		}
-		r.Tokens = tmpContainer
-	}
-	if rhs := m.Mids; rhs != nil {
-		tmpBytes := make([]byte, len(rhs))
-		copy(tmpBytes, rhs)
-		r.Mids = tmpBytes
-	}
+	r := new(SearchResponse_AggFieldValues)
+	r.ColumnsMask = m.ColumnsMask
 	if rhs := m.NotExists; rhs != nil {
 		tmpBytes := make([]byte, len(rhs))
 		copy(tmpBytes, rhs)
@@ -282,6 +299,43 @@ func (m *SearchResponse_AggValues) CloneVT() *SearchResponse_AggValues {
 		tmpBytes := make([]byte, len(rhs))
 		copy(tmpBytes, rhs)
 		r.Totals = tmpBytes
+	}
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = make([]byte, len(m.unknownFields))
+		copy(r.unknownFields, m.unknownFields)
+	}
+	return r
+}
+
+func (m *SearchResponse_AggFieldValues) CloneMessageVT() proto.Message {
+	return m.CloneVT()
+}
+
+func (m *SearchResponse_AggValues) CloneVT() *SearchResponse_AggValues {
+	if m == nil {
+		return (*SearchResponse_AggValues)(nil)
+	}
+	r := new(SearchResponse_AggValues)
+	if rhs := m.Tokens; rhs != nil {
+		tmpContainer := make([][]byte, len(rhs))
+		for k, v := range rhs {
+			tmpBytes := make([]byte, len(v))
+			copy(tmpBytes, v)
+			tmpContainer[k] = tmpBytes
+		}
+		r.Tokens = tmpContainer
+	}
+	if rhs := m.Mids; rhs != nil {
+		tmpBytes := make([]byte, len(rhs))
+		copy(tmpBytes, rhs)
+		r.Mids = tmpBytes
+	}
+	if rhs := m.Fields; rhs != nil {
+		tmpContainer := make([]*SearchResponse_AggFieldValues, len(rhs))
+		for k, v := range rhs {
+			tmpContainer[k] = v.CloneVT()
+		}
+		r.Fields = tmpContainer
 	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = make([]byte, len(m.unknownFields))
@@ -1122,10 +1176,30 @@ func (this *AggQuery) EqualVT(that *AggQuery) bool {
 	if this.Interval != that.Interval {
 		return false
 	}
+	if len(this.Fields) != len(that.Fields) {
+		return false
+	}
+	for i, vx := range this.Fields {
+		vy := that.Fields[i]
+		if p, q := vx, vy; p != q {
+			if p == nil {
+				p = &AggField{}
+			}
+			if q == nil {
+				q = &AggField{}
+			}
+			if !p.EqualVT(q) {
+				return false
+			}
+		}
+	}
 	if this.Limit != that.Limit {
 		return false
 	}
 	if this.Order != that.Order {
+		return false
+	}
+	if this.OrderBy != that.OrderBy {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1133,6 +1207,37 @@ func (this *AggQuery) EqualVT(that *AggQuery) bool {
 
 func (this *AggQuery) EqualMessageVT(thatMsg proto.Message) bool {
 	that, ok := thatMsg.(*AggQuery)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+func (this *AggField) EqualVT(that *AggField) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Field != that.Field {
+		return false
+	}
+	if this.Func != that.Func {
+		return false
+	}
+	if len(this.Quantiles) != len(that.Quantiles) {
+		return false
+	}
+	for i, vx := range this.Quantiles {
+		vy := that.Quantiles[i]
+		if vx != vy {
+			return false
+		}
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *AggField) EqualMessageVT(thatMsg proto.Message) bool {
+	that, ok := thatMsg.(*AggField)
 	if !ok {
 		return false
 	}
@@ -1328,25 +1433,13 @@ func (this *SearchResponse_Bin) EqualMessageVT(thatMsg proto.Message) bool {
 	}
 	return this.EqualVT(that)
 }
-func (this *SearchResponse_AggValues) EqualVT(that *SearchResponse_AggValues) bool {
+func (this *SearchResponse_AggFieldValues) EqualVT(that *SearchResponse_AggFieldValues) bool {
 	if this == that {
 		return true
 	} else if this == nil || that == nil {
 		return false
 	}
-	if this.Func != that.Func {
-		return false
-	}
-	if len(this.Tokens) != len(that.Tokens) {
-		return false
-	}
-	for i, vx := range this.Tokens {
-		vy := that.Tokens[i]
-		if string(vx) != string(vy) {
-			return false
-		}
-	}
-	if string(this.Mids) != string(that.Mids) {
+	if this.ColumnsMask != that.ColumnsMask {
 		return false
 	}
 	if string(this.NotExists) != string(that.NotExists) {
@@ -1369,6 +1462,51 @@ func (this *SearchResponse_AggValues) EqualVT(that *SearchResponse_AggValues) bo
 	}
 	if string(this.Totals) != string(that.Totals) {
 		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SearchResponse_AggFieldValues) EqualMessageVT(thatMsg proto.Message) bool {
+	that, ok := thatMsg.(*SearchResponse_AggFieldValues)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+func (this *SearchResponse_AggValues) EqualVT(that *SearchResponse_AggValues) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if len(this.Tokens) != len(that.Tokens) {
+		return false
+	}
+	for i, vx := range this.Tokens {
+		vy := that.Tokens[i]
+		if string(vx) != string(vy) {
+			return false
+		}
+	}
+	if string(this.Mids) != string(that.Mids) {
+		return false
+	}
+	if len(this.Fields) != len(that.Fields) {
+		return false
+	}
+	for i, vx := range this.Fields {
+		vy := that.Fields[i]
+		if p, q := vx, vy; p != q {
+			if p == nil {
+				p = &SearchResponse_AggFieldValues{}
+			}
+			if q == nil {
+				q = &SearchResponse_AggFieldValues{}
+			}
+			if !p.EqualVT(q) {
+				return false
+			}
+		}
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
@@ -3141,6 +3279,11 @@ func (m *AggQuery) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
+	if m.OrderBy != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.OrderBy))
+		i--
+		dAtA[i] = 0x50
+	}
 	if m.Order != 0 {
 		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.Order))
 		i--
@@ -3150,6 +3293,18 @@ func (m *AggQuery) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.Limit))
 		i--
 		dAtA[i] = 0x40
+	}
+	if len(m.Fields) > 0 {
+		for iNdEx := len(m.Fields) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Fields[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protohelpers.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x3a
+		}
 	}
 	if m.Interval != 0 {
 		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.Interval))
@@ -3177,6 +3332,61 @@ func (m *AggQuery) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.GroupBy)))
 		i--
 		dAtA[i] = 0x1a
+	}
+	if len(m.Field) > 0 {
+		i -= len(m.Field)
+		copy(dAtA[i:], m.Field)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Field)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *AggField) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *AggField) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *AggField) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i -= len(m.unknownFields)
+		copy(dAtA[i:], m.unknownFields)
+	}
+	if len(m.Quantiles) > 0 {
+		for iNdEx := len(m.Quantiles) - 1; iNdEx >= 0; iNdEx-- {
+			f1 := math.Float64bits(float64(m.Quantiles[iNdEx]))
+			i -= 8
+			binary.LittleEndian.PutUint64(dAtA[i:], uint64(f1))
+		}
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Quantiles)*8))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.Func != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.Func))
+		i--
+		dAtA[i] = 0x10
 	}
 	if len(m.Field) > 0 {
 		i -= len(m.Field)
@@ -3560,6 +3770,93 @@ func (m *SearchResponse_Bin) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *SearchResponse_AggFieldValues) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SearchResponse_AggFieldValues) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SearchResponse_AggFieldValues) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i -= len(m.unknownFields)
+		copy(dAtA[i:], m.unknownFields)
+	}
+	if len(m.Totals) > 0 {
+		i -= len(m.Totals)
+		copy(dAtA[i:], m.Totals)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Totals)))
+		i--
+		dAtA[i] = 0x42
+	}
+	if len(m.UniqueIds) > 0 {
+		i -= len(m.UniqueIds)
+		copy(dAtA[i:], m.UniqueIds)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.UniqueIds)))
+		i--
+		dAtA[i] = 0x3a
+	}
+	if len(m.Quantiles) > 0 {
+		i -= len(m.Quantiles)
+		copy(dAtA[i:], m.Quantiles)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Quantiles)))
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.Maxs) > 0 {
+		i -= len(m.Maxs)
+		copy(dAtA[i:], m.Maxs)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Maxs)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Mins) > 0 {
+		i -= len(m.Mins)
+		copy(dAtA[i:], m.Mins)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Mins)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Sums) > 0 {
+		i -= len(m.Sums)
+		copy(dAtA[i:], m.Sums)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Sums)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.NotExists) > 0 {
+		i -= len(m.NotExists)
+		copy(dAtA[i:], m.NotExists)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.NotExists)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.ColumnsMask != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.ColumnsMask))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *SearchResponse_AggValues) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -3590,61 +3887,24 @@ func (m *SearchResponse_AggValues) MarshalToSizedBufferVT(dAtA []byte) (int, err
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
-	if len(m.Totals) > 0 {
-		i -= len(m.Totals)
-		copy(dAtA[i:], m.Totals)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Totals)))
-		i--
-		dAtA[i] = 0x52
-	}
-	if len(m.UniqueIds) > 0 {
-		i -= len(m.UniqueIds)
-		copy(dAtA[i:], m.UniqueIds)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.UniqueIds)))
-		i--
-		dAtA[i] = 0x4a
-	}
-	if len(m.Quantiles) > 0 {
-		i -= len(m.Quantiles)
-		copy(dAtA[i:], m.Quantiles)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Quantiles)))
-		i--
-		dAtA[i] = 0x42
-	}
-	if len(m.Maxs) > 0 {
-		i -= len(m.Maxs)
-		copy(dAtA[i:], m.Maxs)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Maxs)))
-		i--
-		dAtA[i] = 0x3a
-	}
-	if len(m.Mins) > 0 {
-		i -= len(m.Mins)
-		copy(dAtA[i:], m.Mins)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Mins)))
-		i--
-		dAtA[i] = 0x32
-	}
-	if len(m.Sums) > 0 {
-		i -= len(m.Sums)
-		copy(dAtA[i:], m.Sums)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Sums)))
-		i--
-		dAtA[i] = 0x2a
-	}
-	if len(m.NotExists) > 0 {
-		i -= len(m.NotExists)
-		copy(dAtA[i:], m.NotExists)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.NotExists)))
-		i--
-		dAtA[i] = 0x22
+	if len(m.Fields) > 0 {
+		for iNdEx := len(m.Fields) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Fields[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protohelpers.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x1a
+		}
 	}
 	if len(m.Mids) > 0 {
 		i -= len(m.Mids)
 		copy(dAtA[i:], m.Mids)
 		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Mids)))
 		i--
-		dAtA[i] = 0x1a
+		dAtA[i] = 0x12
 	}
 	if len(m.Tokens) > 0 {
 		for iNdEx := len(m.Tokens) - 1; iNdEx >= 0; iNdEx-- {
@@ -3652,13 +3912,8 @@ func (m *SearchResponse_AggValues) MarshalToSizedBufferVT(dAtA []byte) (int, err
 			copy(dAtA[i:], m.Tokens[iNdEx])
 			i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Tokens[iNdEx])))
 			i--
-			dAtA[i] = 0x12
+			dAtA[i] = 0xa
 		}
-	}
-	if m.Func != 0 {
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.Func))
-		i--
-		dAtA[i] = 0x8
 	}
 	return len(dAtA) - i, nil
 }
@@ -5785,6 +6040,11 @@ func (m *AggQuery) MarshalToSizedBufferVTStrict(dAtA []byte) (int, error) {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
+	if m.OrderBy != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.OrderBy))
+		i--
+		dAtA[i] = 0x50
+	}
 	if m.Order != 0 {
 		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.Order))
 		i--
@@ -5794,6 +6054,18 @@ func (m *AggQuery) MarshalToSizedBufferVTStrict(dAtA []byte) (int, error) {
 		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.Limit))
 		i--
 		dAtA[i] = 0x40
+	}
+	if len(m.Fields) > 0 {
+		for iNdEx := len(m.Fields) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Fields[iNdEx].MarshalToSizedBufferVTStrict(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protohelpers.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x3a
+		}
 	}
 	if m.Interval != 0 {
 		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.Interval))
@@ -5821,6 +6093,61 @@ func (m *AggQuery) MarshalToSizedBufferVTStrict(dAtA []byte) (int, error) {
 		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.GroupBy)))
 		i--
 		dAtA[i] = 0x1a
+	}
+	if len(m.Field) > 0 {
+		i -= len(m.Field)
+		copy(dAtA[i:], m.Field)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Field)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *AggField) MarshalVTStrict() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVTStrict(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *AggField) MarshalToVTStrict(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVTStrict(dAtA[:size])
+}
+
+func (m *AggField) MarshalToSizedBufferVTStrict(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i -= len(m.unknownFields)
+		copy(dAtA[i:], m.unknownFields)
+	}
+	if len(m.Quantiles) > 0 {
+		for iNdEx := len(m.Quantiles) - 1; iNdEx >= 0; iNdEx-- {
+			f1 := math.Float64bits(float64(m.Quantiles[iNdEx]))
+			i -= 8
+			binary.LittleEndian.PutUint64(dAtA[i:], uint64(f1))
+		}
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Quantiles)*8))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.Func != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.Func))
+		i--
+		dAtA[i] = 0x10
 	}
 	if len(m.Field) > 0 {
 		i -= len(m.Field)
@@ -6204,6 +6531,93 @@ func (m *SearchResponse_Bin) MarshalToSizedBufferVTStrict(dAtA []byte) (int, err
 	return len(dAtA) - i, nil
 }
 
+func (m *SearchResponse_AggFieldValues) MarshalVTStrict() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVTStrict(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SearchResponse_AggFieldValues) MarshalToVTStrict(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVTStrict(dAtA[:size])
+}
+
+func (m *SearchResponse_AggFieldValues) MarshalToSizedBufferVTStrict(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i -= len(m.unknownFields)
+		copy(dAtA[i:], m.unknownFields)
+	}
+	if len(m.Totals) > 0 {
+		i -= len(m.Totals)
+		copy(dAtA[i:], m.Totals)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Totals)))
+		i--
+		dAtA[i] = 0x42
+	}
+	if len(m.UniqueIds) > 0 {
+		i -= len(m.UniqueIds)
+		copy(dAtA[i:], m.UniqueIds)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.UniqueIds)))
+		i--
+		dAtA[i] = 0x3a
+	}
+	if len(m.Quantiles) > 0 {
+		i -= len(m.Quantiles)
+		copy(dAtA[i:], m.Quantiles)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Quantiles)))
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.Maxs) > 0 {
+		i -= len(m.Maxs)
+		copy(dAtA[i:], m.Maxs)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Maxs)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Mins) > 0 {
+		i -= len(m.Mins)
+		copy(dAtA[i:], m.Mins)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Mins)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Sums) > 0 {
+		i -= len(m.Sums)
+		copy(dAtA[i:], m.Sums)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Sums)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.NotExists) > 0 {
+		i -= len(m.NotExists)
+		copy(dAtA[i:], m.NotExists)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.NotExists)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.ColumnsMask != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.ColumnsMask))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *SearchResponse_AggValues) MarshalVTStrict() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -6234,61 +6648,24 @@ func (m *SearchResponse_AggValues) MarshalToSizedBufferVTStrict(dAtA []byte) (in
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
-	if len(m.Totals) > 0 {
-		i -= len(m.Totals)
-		copy(dAtA[i:], m.Totals)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Totals)))
-		i--
-		dAtA[i] = 0x52
-	}
-	if len(m.UniqueIds) > 0 {
-		i -= len(m.UniqueIds)
-		copy(dAtA[i:], m.UniqueIds)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.UniqueIds)))
-		i--
-		dAtA[i] = 0x4a
-	}
-	if len(m.Quantiles) > 0 {
-		i -= len(m.Quantiles)
-		copy(dAtA[i:], m.Quantiles)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Quantiles)))
-		i--
-		dAtA[i] = 0x42
-	}
-	if len(m.Maxs) > 0 {
-		i -= len(m.Maxs)
-		copy(dAtA[i:], m.Maxs)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Maxs)))
-		i--
-		dAtA[i] = 0x3a
-	}
-	if len(m.Mins) > 0 {
-		i -= len(m.Mins)
-		copy(dAtA[i:], m.Mins)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Mins)))
-		i--
-		dAtA[i] = 0x32
-	}
-	if len(m.Sums) > 0 {
-		i -= len(m.Sums)
-		copy(dAtA[i:], m.Sums)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Sums)))
-		i--
-		dAtA[i] = 0x2a
-	}
-	if len(m.NotExists) > 0 {
-		i -= len(m.NotExists)
-		copy(dAtA[i:], m.NotExists)
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.NotExists)))
-		i--
-		dAtA[i] = 0x22
+	if len(m.Fields) > 0 {
+		for iNdEx := len(m.Fields) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Fields[iNdEx].MarshalToSizedBufferVTStrict(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protohelpers.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x1a
+		}
 	}
 	if len(m.Mids) > 0 {
 		i -= len(m.Mids)
 		copy(dAtA[i:], m.Mids)
 		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Mids)))
 		i--
-		dAtA[i] = 0x1a
+		dAtA[i] = 0x12
 	}
 	if len(m.Tokens) > 0 {
 		for iNdEx := len(m.Tokens) - 1; iNdEx >= 0; iNdEx-- {
@@ -6296,13 +6673,8 @@ func (m *SearchResponse_AggValues) MarshalToSizedBufferVTStrict(dAtA []byte) (in
 			copy(dAtA[i:], m.Tokens[iNdEx])
 			i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Tokens[iNdEx])))
 			i--
-			dAtA[i] = 0x12
+			dAtA[i] = 0xa
 		}
-	}
-	if m.Func != 0 {
-		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.Func))
-		i--
-		dAtA[i] = 0x8
 	}
 	return len(dAtA) - i, nil
 }
@@ -8382,11 +8754,40 @@ func (m *AggQuery) SizeVT() (n int) {
 	if m.Interval != 0 {
 		n += 1 + protohelpers.SizeOfVarint(uint64(m.Interval))
 	}
+	if len(m.Fields) > 0 {
+		for _, e := range m.Fields {
+			l = e.SizeVT()
+			n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
+		}
+	}
 	if m.Limit != 0 {
 		n += 1 + protohelpers.SizeOfVarint(uint64(m.Limit))
 	}
 	if m.Order != 0 {
 		n += 1 + protohelpers.SizeOfVarint(uint64(m.Order))
+	}
+	if m.OrderBy != 0 {
+		n += 1 + protohelpers.SizeOfVarint(uint64(m.OrderBy))
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *AggField) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Field)
+	if l > 0 {
+		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
+	}
+	if m.Func != 0 {
+		n += 1 + protohelpers.SizeOfVarint(uint64(m.Func))
+	}
+	if len(m.Quantiles) > 0 {
+		n += 1 + protohelpers.SizeOfVarint(uint64(len(m.Quantiles)*8)) + len(m.Quantiles)*8
 	}
 	n += len(m.unknownFields)
 	return n
@@ -8542,24 +8943,14 @@ func (m *SearchResponse_Bin) SizeVT() (n int) {
 	return n
 }
 
-func (m *SearchResponse_AggValues) SizeVT() (n int) {
+func (m *SearchResponse_AggFieldValues) SizeVT() (n int) {
 	if m == nil {
 		return 0
 	}
 	var l int
 	_ = l
-	if m.Func != 0 {
-		n += 1 + protohelpers.SizeOfVarint(uint64(m.Func))
-	}
-	if len(m.Tokens) > 0 {
-		for _, b := range m.Tokens {
-			l = len(b)
-			n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
-		}
-	}
-	l = len(m.Mids)
-	if l > 0 {
-		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
+	if m.ColumnsMask != 0 {
+		n += 1 + protohelpers.SizeOfVarint(uint64(m.ColumnsMask))
 	}
 	l = len(m.NotExists)
 	if l > 0 {
@@ -8588,6 +8979,32 @@ func (m *SearchResponse_AggValues) SizeVT() (n int) {
 	l = len(m.Totals)
 	if l > 0 {
 		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SearchResponse_AggValues) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if len(m.Tokens) > 0 {
+		for _, b := range m.Tokens {
+			l = len(b)
+			n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
+		}
+	}
+	l = len(m.Mids)
+	if l > 0 {
+		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
+	}
+	if len(m.Fields) > 0 {
+		for _, e := range m.Fields {
+			l = e.SizeVT()
+			n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
+		}
 	}
 	n += len(m.unknownFields)
 	return n
@@ -9800,6 +10217,40 @@ func (m *AggQuery) UnmarshalVT(dAtA []byte) error {
 					break
 				}
 			}
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Fields", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Fields = append(m.Fields, &AggField{})
+			if err := m.Fields[len(m.Fields)-1].UnmarshalVT(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		case 8:
 			if wireType != 0 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Limit", wireType)
@@ -9837,6 +10288,181 @@ func (m *AggQuery) UnmarshalVT(dAtA []byte) error {
 				if b < 0x80 {
 					break
 				}
+			}
+		case 10:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OrderBy", wireType)
+			}
+			m.OrderBy = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.OrderBy |= uint32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protohelpers.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *AggField) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return protohelpers.ErrIntOverflow
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: AggField: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: AggField: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Field", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Field = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Func", wireType)
+			}
+			m.Func = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Func |= AggFunc(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 3:
+			if wireType == 1 {
+				var v uint64
+				if (iNdEx + 8) > l {
+					return io.ErrUnexpectedEOF
+				}
+				v = uint64(binary.LittleEndian.Uint64(dAtA[iNdEx:]))
+				iNdEx += 8
+				v2 := float64(math.Float64frombits(v))
+				m.Quantiles = append(m.Quantiles, v2)
+			} else if wireType == 2 {
+				var packedLen int
+				for shift := uint(0); ; shift += 7 {
+					if shift >= 64 {
+						return protohelpers.ErrIntOverflow
+					}
+					if iNdEx >= l {
+						return io.ErrUnexpectedEOF
+					}
+					b := dAtA[iNdEx]
+					iNdEx++
+					packedLen |= int(b&0x7F) << shift
+					if b < 0x80 {
+						break
+					}
+				}
+				if packedLen < 0 {
+					return protohelpers.ErrInvalidLength
+				}
+				postIndex := iNdEx + packedLen
+				if postIndex < 0 {
+					return protohelpers.ErrInvalidLength
+				}
+				if postIndex > l {
+					return io.ErrUnexpectedEOF
+				}
+				var elementCount int
+				elementCount = packedLen / 8
+				if elementCount != 0 && len(m.Quantiles) == 0 {
+					m.Quantiles = make([]float64, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v uint64
+					if (iNdEx + 8) > l {
+						return io.ErrUnexpectedEOF
+					}
+					v = uint64(binary.LittleEndian.Uint64(dAtA[iNdEx:]))
+					iNdEx += 8
+					v2 := float64(math.Float64frombits(v))
+					m.Quantiles = append(m.Quantiles, v2)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field Quantiles", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -10861,7 +11487,7 @@ func (m *SearchResponse_Bin) UnmarshalVT(dAtA []byte) error {
 	}
 	return nil
 }
-func (m *SearchResponse_AggValues) UnmarshalVT(dAtA []byte) error {
+func (m *SearchResponse_AggFieldValues) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
 	for iNdEx < l {
@@ -10884,17 +11510,17 @@ func (m *SearchResponse_AggValues) UnmarshalVT(dAtA []byte) error {
 		fieldNum := int32(wire >> 3)
 		wireType := int(wire & 0x7)
 		if wireType == 4 {
-			return fmt.Errorf("proto: SearchResponse_AggValues: wiretype end group for non-group")
+			return fmt.Errorf("proto: SearchResponse_AggFieldValues: wiretype end group for non-group")
 		}
 		if fieldNum <= 0 {
-			return fmt.Errorf("proto: SearchResponse_AggValues: illegal tag %d (wire type %d)", fieldNum, wire)
+			return fmt.Errorf("proto: SearchResponse_AggFieldValues: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
 		case 1:
 			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Func", wireType)
+				return fmt.Errorf("proto: wrong wireType = %d for field ColumnsMask", wireType)
 			}
-			m.Func = 0
+			m.ColumnsMask = 0
 			for shift := uint(0); ; shift += 7 {
 				if shift >= 64 {
 					return protohelpers.ErrIntOverflow
@@ -10904,78 +11530,12 @@ func (m *SearchResponse_AggValues) UnmarshalVT(dAtA []byte) error {
 				}
 				b := dAtA[iNdEx]
 				iNdEx++
-				m.Func |= AggFunc(b&0x7F) << shift
+				m.ColumnsMask |= uint32(b&0x7F) << shift
 				if b < 0x80 {
 					break
 				}
 			}
 		case 2:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Tokens", wireType)
-			}
-			var byteLen int
-			for shift := uint(0); ; shift += 7 {
-				if shift >= 64 {
-					return protohelpers.ErrIntOverflow
-				}
-				if iNdEx >= l {
-					return io.ErrUnexpectedEOF
-				}
-				b := dAtA[iNdEx]
-				iNdEx++
-				byteLen |= int(b&0x7F) << shift
-				if b < 0x80 {
-					break
-				}
-			}
-			if byteLen < 0 {
-				return protohelpers.ErrInvalidLength
-			}
-			postIndex := iNdEx + byteLen
-			if postIndex < 0 {
-				return protohelpers.ErrInvalidLength
-			}
-			if postIndex > l {
-				return io.ErrUnexpectedEOF
-			}
-			m.Tokens = append(m.Tokens, make([]byte, postIndex-iNdEx))
-			copy(m.Tokens[len(m.Tokens)-1], dAtA[iNdEx:postIndex])
-			iNdEx = postIndex
-		case 3:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Mids", wireType)
-			}
-			var byteLen int
-			for shift := uint(0); ; shift += 7 {
-				if shift >= 64 {
-					return protohelpers.ErrIntOverflow
-				}
-				if iNdEx >= l {
-					return io.ErrUnexpectedEOF
-				}
-				b := dAtA[iNdEx]
-				iNdEx++
-				byteLen |= int(b&0x7F) << shift
-				if b < 0x80 {
-					break
-				}
-			}
-			if byteLen < 0 {
-				return protohelpers.ErrInvalidLength
-			}
-			postIndex := iNdEx + byteLen
-			if postIndex < 0 {
-				return protohelpers.ErrInvalidLength
-			}
-			if postIndex > l {
-				return io.ErrUnexpectedEOF
-			}
-			m.Mids = append(m.Mids[:0], dAtA[iNdEx:postIndex]...)
-			if m.Mids == nil {
-				m.Mids = []byte{}
-			}
-			iNdEx = postIndex
-		case 4:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field NotExists", wireType)
 			}
@@ -11009,7 +11569,7 @@ func (m *SearchResponse_AggValues) UnmarshalVT(dAtA []byte) error {
 				m.NotExists = []byte{}
 			}
 			iNdEx = postIndex
-		case 5:
+		case 3:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Sums", wireType)
 			}
@@ -11043,7 +11603,7 @@ func (m *SearchResponse_AggValues) UnmarshalVT(dAtA []byte) error {
 				m.Sums = []byte{}
 			}
 			iNdEx = postIndex
-		case 6:
+		case 4:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Mins", wireType)
 			}
@@ -11077,7 +11637,7 @@ func (m *SearchResponse_AggValues) UnmarshalVT(dAtA []byte) error {
 				m.Mins = []byte{}
 			}
 			iNdEx = postIndex
-		case 7:
+		case 5:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Maxs", wireType)
 			}
@@ -11111,7 +11671,7 @@ func (m *SearchResponse_AggValues) UnmarshalVT(dAtA []byte) error {
 				m.Maxs = []byte{}
 			}
 			iNdEx = postIndex
-		case 8:
+		case 6:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Quantiles", wireType)
 			}
@@ -11145,7 +11705,7 @@ func (m *SearchResponse_AggValues) UnmarshalVT(dAtA []byte) error {
 				m.Quantiles = []byte{}
 			}
 			iNdEx = postIndex
-		case 9:
+		case 7:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field UniqueIds", wireType)
 			}
@@ -11179,7 +11739,7 @@ func (m *SearchResponse_AggValues) UnmarshalVT(dAtA []byte) error {
 				m.UniqueIds = []byte{}
 			}
 			iNdEx = postIndex
-		case 10:
+		case 8:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Totals", wireType)
 			}
@@ -11211,6 +11771,157 @@ func (m *SearchResponse_AggValues) UnmarshalVT(dAtA []byte) error {
 			m.Totals = append(m.Totals[:0], dAtA[iNdEx:postIndex]...)
 			if m.Totals == nil {
 				m.Totals = []byte{}
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protohelpers.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *SearchResponse_AggValues) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return protohelpers.ErrIntOverflow
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SearchResponse_AggValues: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SearchResponse_AggValues: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Tokens", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Tokens = append(m.Tokens, make([]byte, postIndex-iNdEx))
+			copy(m.Tokens[len(m.Tokens)-1], dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Mids", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Mids = append(m.Mids[:0], dAtA[iNdEx:postIndex]...)
+			if m.Mids == nil {
+				m.Mids = []byte{}
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Fields", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Fields = append(m.Fields, &SearchResponse_AggFieldValues{})
+			if err := m.Fields[len(m.Fields)-1].UnmarshalVT(dAtA[iNdEx:postIndex]); err != nil {
+				return err
 			}
 			iNdEx = postIndex
 		default:
@@ -16535,6 +17246,40 @@ func (m *AggQuery) UnmarshalVTUnsafe(dAtA []byte) error {
 					break
 				}
 			}
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Fields", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Fields = append(m.Fields, &AggField{})
+			if err := m.Fields[len(m.Fields)-1].UnmarshalVTUnsafe(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		case 8:
 			if wireType != 0 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Limit", wireType)
@@ -16572,6 +17317,185 @@ func (m *AggQuery) UnmarshalVTUnsafe(dAtA []byte) error {
 				if b < 0x80 {
 					break
 				}
+			}
+		case 10:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OrderBy", wireType)
+			}
+			m.OrderBy = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.OrderBy |= uint32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protohelpers.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *AggField) UnmarshalVTUnsafe(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return protohelpers.ErrIntOverflow
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: AggField: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: AggField: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Field", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			var stringValue string
+			if intStringLen > 0 {
+				stringValue = unsafe.String(&dAtA[iNdEx], intStringLen)
+			}
+			m.Field = stringValue
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Func", wireType)
+			}
+			m.Func = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Func |= AggFunc(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 3:
+			if wireType == 1 {
+				var v uint64
+				if (iNdEx + 8) > l {
+					return io.ErrUnexpectedEOF
+				}
+				v = uint64(binary.LittleEndian.Uint64(dAtA[iNdEx:]))
+				iNdEx += 8
+				v2 := float64(math.Float64frombits(v))
+				m.Quantiles = append(m.Quantiles, v2)
+			} else if wireType == 2 {
+				var packedLen int
+				for shift := uint(0); ; shift += 7 {
+					if shift >= 64 {
+						return protohelpers.ErrIntOverflow
+					}
+					if iNdEx >= l {
+						return io.ErrUnexpectedEOF
+					}
+					b := dAtA[iNdEx]
+					iNdEx++
+					packedLen |= int(b&0x7F) << shift
+					if b < 0x80 {
+						break
+					}
+				}
+				if packedLen < 0 {
+					return protohelpers.ErrInvalidLength
+				}
+				postIndex := iNdEx + packedLen
+				if postIndex < 0 {
+					return protohelpers.ErrInvalidLength
+				}
+				if postIndex > l {
+					return io.ErrUnexpectedEOF
+				}
+				var elementCount int
+				elementCount = packedLen / 8
+				if elementCount != 0 && len(m.Quantiles) == 0 {
+					m.Quantiles = make([]float64, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v uint64
+					if (iNdEx + 8) > l {
+						return io.ErrUnexpectedEOF
+					}
+					v = uint64(binary.LittleEndian.Uint64(dAtA[iNdEx:]))
+					iNdEx += 8
+					v2 := float64(math.Float64frombits(v))
+					m.Quantiles = append(m.Quantiles, v2)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field Quantiles", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -17620,7 +18544,7 @@ func (m *SearchResponse_Bin) UnmarshalVTUnsafe(dAtA []byte) error {
 	}
 	return nil
 }
-func (m *SearchResponse_AggValues) UnmarshalVTUnsafe(dAtA []byte) error {
+func (m *SearchResponse_AggFieldValues) UnmarshalVTUnsafe(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
 	for iNdEx < l {
@@ -17643,17 +18567,17 @@ func (m *SearchResponse_AggValues) UnmarshalVTUnsafe(dAtA []byte) error {
 		fieldNum := int32(wire >> 3)
 		wireType := int(wire & 0x7)
 		if wireType == 4 {
-			return fmt.Errorf("proto: SearchResponse_AggValues: wiretype end group for non-group")
+			return fmt.Errorf("proto: SearchResponse_AggFieldValues: wiretype end group for non-group")
 		}
 		if fieldNum <= 0 {
-			return fmt.Errorf("proto: SearchResponse_AggValues: illegal tag %d (wire type %d)", fieldNum, wire)
+			return fmt.Errorf("proto: SearchResponse_AggFieldValues: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
 		case 1:
 			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Func", wireType)
+				return fmt.Errorf("proto: wrong wireType = %d for field ColumnsMask", wireType)
 			}
-			m.Func = 0
+			m.ColumnsMask = 0
 			for shift := uint(0); ; shift += 7 {
 				if shift >= 64 {
 					return protohelpers.ErrIntOverflow
@@ -17663,74 +18587,12 @@ func (m *SearchResponse_AggValues) UnmarshalVTUnsafe(dAtA []byte) error {
 				}
 				b := dAtA[iNdEx]
 				iNdEx++
-				m.Func |= AggFunc(b&0x7F) << shift
+				m.ColumnsMask |= uint32(b&0x7F) << shift
 				if b < 0x80 {
 					break
 				}
 			}
 		case 2:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Tokens", wireType)
-			}
-			var byteLen int
-			for shift := uint(0); ; shift += 7 {
-				if shift >= 64 {
-					return protohelpers.ErrIntOverflow
-				}
-				if iNdEx >= l {
-					return io.ErrUnexpectedEOF
-				}
-				b := dAtA[iNdEx]
-				iNdEx++
-				byteLen |= int(b&0x7F) << shift
-				if b < 0x80 {
-					break
-				}
-			}
-			if byteLen < 0 {
-				return protohelpers.ErrInvalidLength
-			}
-			postIndex := iNdEx + byteLen
-			if postIndex < 0 {
-				return protohelpers.ErrInvalidLength
-			}
-			if postIndex > l {
-				return io.ErrUnexpectedEOF
-			}
-			m.Tokens = append(m.Tokens, dAtA[iNdEx:postIndex])
-			iNdEx = postIndex
-		case 3:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Mids", wireType)
-			}
-			var byteLen int
-			for shift := uint(0); ; shift += 7 {
-				if shift >= 64 {
-					return protohelpers.ErrIntOverflow
-				}
-				if iNdEx >= l {
-					return io.ErrUnexpectedEOF
-				}
-				b := dAtA[iNdEx]
-				iNdEx++
-				byteLen |= int(b&0x7F) << shift
-				if b < 0x80 {
-					break
-				}
-			}
-			if byteLen < 0 {
-				return protohelpers.ErrInvalidLength
-			}
-			postIndex := iNdEx + byteLen
-			if postIndex < 0 {
-				return protohelpers.ErrInvalidLength
-			}
-			if postIndex > l {
-				return io.ErrUnexpectedEOF
-			}
-			m.Mids = dAtA[iNdEx:postIndex]
-			iNdEx = postIndex
-		case 4:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field NotExists", wireType)
 			}
@@ -17761,7 +18623,7 @@ func (m *SearchResponse_AggValues) UnmarshalVTUnsafe(dAtA []byte) error {
 			}
 			m.NotExists = dAtA[iNdEx:postIndex]
 			iNdEx = postIndex
-		case 5:
+		case 3:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Sums", wireType)
 			}
@@ -17792,7 +18654,7 @@ func (m *SearchResponse_AggValues) UnmarshalVTUnsafe(dAtA []byte) error {
 			}
 			m.Sums = dAtA[iNdEx:postIndex]
 			iNdEx = postIndex
-		case 6:
+		case 4:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Mins", wireType)
 			}
@@ -17823,7 +18685,7 @@ func (m *SearchResponse_AggValues) UnmarshalVTUnsafe(dAtA []byte) error {
 			}
 			m.Mins = dAtA[iNdEx:postIndex]
 			iNdEx = postIndex
-		case 7:
+		case 5:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Maxs", wireType)
 			}
@@ -17854,7 +18716,7 @@ func (m *SearchResponse_AggValues) UnmarshalVTUnsafe(dAtA []byte) error {
 			}
 			m.Maxs = dAtA[iNdEx:postIndex]
 			iNdEx = postIndex
-		case 8:
+		case 6:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Quantiles", wireType)
 			}
@@ -17885,7 +18747,7 @@ func (m *SearchResponse_AggValues) UnmarshalVTUnsafe(dAtA []byte) error {
 			}
 			m.Quantiles = dAtA[iNdEx:postIndex]
 			iNdEx = postIndex
-		case 9:
+		case 7:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field UniqueIds", wireType)
 			}
@@ -17916,7 +18778,7 @@ func (m *SearchResponse_AggValues) UnmarshalVTUnsafe(dAtA []byte) error {
 			}
 			m.UniqueIds = dAtA[iNdEx:postIndex]
 			iNdEx = postIndex
-		case 10:
+		case 8:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Totals", wireType)
 			}
@@ -17946,6 +18808,153 @@ func (m *SearchResponse_AggValues) UnmarshalVTUnsafe(dAtA []byte) error {
 				return io.ErrUnexpectedEOF
 			}
 			m.Totals = dAtA[iNdEx:postIndex]
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protohelpers.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *SearchResponse_AggValues) UnmarshalVTUnsafe(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return protohelpers.ErrIntOverflow
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SearchResponse_AggValues: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SearchResponse_AggValues: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Tokens", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Tokens = append(m.Tokens, dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Mids", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Mids = dAtA[iNdEx:postIndex]
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Fields", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Fields = append(m.Fields, &SearchResponse_AggFieldValues{})
+			if err := m.Fields[len(m.Fields)-1].UnmarshalVTUnsafe(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex

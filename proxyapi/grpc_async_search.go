@@ -279,6 +279,7 @@ func makeProtoRequestAggregations(sourceAggs []search.AggQuery) []*seqproxyapi.A
 			Quantiles: a.Quantiles,
 			Limit:     a.Limit,
 			Order:     seqproxyapi.MustProtoAggOrder(a.Order),
+			OrderBy:   a.OrderBy,
 		}
 
 		if a.Interval != 0 {
@@ -286,8 +287,16 @@ func makeProtoRequestAggregations(sourceAggs []search.AggQuery) []*seqproxyapi.A
 			agg.Interval = &interval
 		}
 
+		for _, f := range a.Fields {
+			agg.Fields = append(agg.Fields, &seqproxyapi.AggField{
+				Field:     f.Field,
+				Func:      seqproxyapi.AggFunc(f.Func),
+				Quantiles: f.Quantiles,
+			})
+		}
+
 		// Support legacy format in which field means groupBy.
-		if agg.Func == seq.AggFuncCount && agg.GroupBy != "" {
+		if len(a.Fields) == 0 && agg.Func == seq.AggFuncCount && agg.GroupBy != "" {
 			agg.Field = agg.GroupBy
 			agg.GroupBy = ""
 		}

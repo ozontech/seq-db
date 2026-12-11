@@ -266,13 +266,14 @@ func TestTwoSourceAggregator(t *testing.T) {
 	r.NoError(aggregator.Next([]node.LID{node.NewAscLID(1), node.NewAscLID(2)}))
 
 	// Verify countBySource map.
+	fieldAgg := aggregator.fields[0].(*ValueFieldAggregator)
 	expectedCountBySource := map[twoSources]int64{
 		{GroupBySource: 0, FieldSource: 0}: 1,
 		{GroupBySource: 1, FieldSource: 1}: 1,
 	}
 
 	for source, count := range expectedCountBySource {
-		r.Equal(count, aggregator.countBySource[AggBin[twoSources]{
+		r.Equal(count, fieldAgg.countBySource[AggBin[twoSources]{
 			Source: source,
 		}])
 	}
@@ -298,6 +299,177 @@ func TestTwoSourceAggregator(t *testing.T) {
 	r.Equal(wantBuckets, got.Buckets)
 }
 
+func TestMultiFieldTwoSourceAggregator(t *testing.T) {
+	r := require.New(t)
+	dp := &MockTokenIndex{}
+
+	groupBy := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 1},
+		{LID: node.NewAscLID(3), Source: 1},
+	}}
+	vField := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 1},
+		{LID: node.NewAscLID(3), Source: 1},
+	}}
+	rpsField := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(3), Source: 1},
+	}}
+
+	groupIterator := NewSourcedNodeIterator(groupBy, dp, []uint32{1, 2}, "group_by", iteratorLimit{})
+	vIterator := NewSourcedNodeIterator(vField, dp, []uint32{10, 20}, "v", iteratorLimit{})
+	rpsIterator := NewSourcedNodeIterator(rpsField, dp, []uint32{5, 7}, "rps", iteratorLimit{})
+
+	fields := []FieldAggregator{
+		newValueFieldAggregator(seq.AggFunc(seq.AggFuncMax).RequiredValueColumns(), vIterator, false, false, false, AggLimits{}),
+		newValueFieldAggregator(seq.AggFunc(seq.AggFuncAvg).RequiredValueColumns(), rpsIterator, false, false, false, AggLimits{}),
+		newCountFieldAggregator(seq.AggFunc(seq.AggFuncCount).RequiredValueColumns()),
+	}
+	aggregator := NewMultiFieldAggregator(groupIterator, fields, provideExtractTimeFunc(nil, nil, 0), false)
+
+	lids := []node.LID{node.NewAscLID(1), node.NewAscLID(2), node.NewAscLID(3)}
+	r.NoError(aggregator.Next(lids))
+
+	samples, err := aggregator.Aggregate()
+	r.NoError(err)
+	r.Len(samples.Values, 3)
+
+	result := samples.Aggregate(seq.AggregateArgs{Fields: []seq.AggregateFieldArgs{
+		{Slot: 0, Func: seq.AggFuncMax},
+		{Slot: 1, Func: seq.AggFuncAvg},
+		{Slot: 2, Func: seq.AggFuncCount},
+	}})
+
+	r.Len(result.Buckets, 2)
+	r.Equal("1", result.Buckets[0].Name)
+	r.Equal(10.0, result.Buckets[0].Values[0].Value)
+	r.Equal(5.0, result.Buckets[0].Values[1].Value)
+	r.Equal(1.0, result.Buckets[0].Values[2].Value)
+	r.Equal("2", result.Buckets[1].Name)
+	r.Equal(20.0, result.Buckets[1].Values[0].Value)
+	r.Equal(7.0, result.Buckets[1].Values[1].Value)
+	r.Equal(int64(1), result.Buckets[1].Values[1].NotExists)
+	r.Equal(2.0, result.Buckets[1].Values[2].Value)
+}
+
+func TestMultiFieldNotExistsFlavors(t *testing.T) {
+	lids := []node.LID{node.NewAscLID(1), node.NewAscLID(2), node.NewAscLID(3), node.NewAscLID(4)}
+
+	aggregate := func(t *testing.T, legacy bool, grouplessDocHasField bool) int64 {
+		t.Helper()
+		dp := &MockTokenIndex{}
+		groupBy := &MockNode{Pairs: []IDSourcePair{
+			{LID: node.NewAscLID(1), Source: 0},
+			{LID: node.NewAscLID(2), Source: 1},
+			{LID: node.NewAscLID(3), Source: 1},
+		}}
+		vField := &MockNode{Pairs: []IDSourcePair{
+			{LID: node.NewAscLID(1), Source: 0},
+			{LID: node.NewAscLID(2), Source: 1},
+			{LID: node.NewAscLID(3), Source: 1},
+		}}
+		if grouplessDocHasField {
+			vField.Pairs = append(vField.Pairs, IDSourcePair{LID: node.NewAscLID(4), Source: 2})
+		}
+
+		groupIterator := NewSourcedNodeIterator(groupBy, dp, []uint32{1, 2}, "group_by", iteratorLimit{})
+		vIterator := NewSourcedNodeIterator(vField, dp, []uint32{10, 20, 30}, "v", iteratorLimit{})
+		fieldAgg := newValueFieldAggregator(seq.AggFunc(seq.AggFuncMax).RequiredValueColumns(), vIterator, legacy, false, false, AggLimits{})
+		aggregator := NewMultiFieldAggregator(groupIterator, []FieldAggregator{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), legacy)
+
+		require.NoError(t, aggregator.Next(lids))
+		samples, err := aggregator.Aggregate()
+		require.NoError(t, err)
+		result := samples.Aggregate(seq.AggregateArgs{Fields: []seq.AggregateFieldArgs{{Slot: 0, Func: seq.AggFuncMax}}})
+		return result.NotExists
+	}
+
+	t.Run("groupless doc without field", func(t *testing.T) {
+		require.Equal(t, int64(1), aggregate(t, false, false))
+		require.Zero(t, aggregate(t, true, false))
+	})
+
+	t.Run("groupless doc with field", func(t *testing.T) {
+		require.Equal(t, int64(1), aggregate(t, false, true))
+		require.Equal(t, int64(1), aggregate(t, true, true))
+	})
+}
+
+func TestMultiFieldSameFieldNumericAndUniqueCount(t *testing.T) {
+	r := require.New(t)
+	dp := &MockTokenIndex{}
+
+	groupBy := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 0},
+		{LID: node.NewAscLID(3), Source: 0},
+	}}
+	vField := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 1},
+		{LID: node.NewAscLID(3), Source: 1},
+	}}
+
+	groupIterator := NewSourcedNodeIterator(groupBy, dp, []uint32{1}, "group_by", iteratorLimit{})
+	vIterator := NewSourcedNodeIterator(vField, dp, []uint32{10, 20}, "v", iteratorLimit{})
+
+	slots, _ := seq.PlanAggValueSlots([]seq.AggFieldArg{
+		{Field: "v", Func: seq.AggFuncMax},
+		{Field: "v", Func: seq.AggFuncUniqueCount},
+	})
+	fieldAgg := newValueFieldAggregator(slots[0], vIterator, false, false, true, AggLimits{})
+	aggregator := NewMultiFieldAggregator(groupIterator, []FieldAggregator{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), false)
+
+	lids := []node.LID{node.NewAscLID(1), node.NewAscLID(2), node.NewAscLID(3)}
+	r.NoError(aggregator.Next(lids))
+
+	samples, err := aggregator.Aggregate()
+	r.NoError(err)
+	r.Len(samples.Values, 1)
+	r.Equal([]string{"10", "20"}, samples.ValuesPool)
+
+	result := samples.Aggregate(seq.AggregateArgs{Fields: []seq.AggregateFieldArgs{
+		{Slot: 0, Func: seq.AggFuncMax},
+		{Slot: 0, Func: seq.AggFuncUniqueCount},
+	}})
+
+	r.Len(result.Buckets, 1)
+	r.Equal(20.0, result.Buckets[0].Values[0].Value)
+	r.Equal(2.0, result.Buckets[0].Values[1].Value)
+}
+
+func TestMultiFieldMaxFieldValuesExceeded(t *testing.T) {
+	r := require.New(t)
+	dp := &MockTokenIndex{}
+
+	groupBy := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 0},
+	}}
+	vField := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 1},
+	}}
+
+	groupIterator := NewSourcedNodeIterator(groupBy, dp, []uint32{1}, "group_by", iteratorLimit{})
+	vIterator := NewSourcedNodeIterator(vField, dp, []uint32{10, 20}, "v", iteratorLimit{})
+
+	slots, _ := seq.PlanAggValueSlots([]seq.AggFieldArg{
+		{Field: "v", Func: seq.AggFuncMax},
+		{Field: "v", Func: seq.AggFuncUniqueCount},
+	})
+	limits := AggLimits{MaxFieldValues: 1}
+	fieldAgg := newValueFieldAggregator(slots[0], vIterator, false, false, true, limits)
+	aggregator := NewMultiFieldAggregator(groupIterator, []FieldAggregator{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), false)
+
+	r.NoError(aggregator.Next([]node.LID{node.NewAscLID(1), node.NewAscLID(2)}))
+
+	_, err := aggregator.Aggregate()
+	r.ErrorIs(err, consts.ErrTooManyFieldValues)
+}
+
 func TestSingleTreeCountAggregator(t *testing.T) {
 	r := require.New(t)
 	dp := &MockTokenIndex{}
@@ -318,7 +490,7 @@ func TestSingleTreeCountAggregator(t *testing.T) {
 	}
 
 	r.Equal(1, result.Count())
-	samples := result.Values.NewSamplesIter()
+	samples := result.Values[0].NewSamplesIter()
 	samples.Next()
 	r.Equal(int64(1), samples.Samples().Total)
 }

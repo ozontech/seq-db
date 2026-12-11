@@ -203,6 +203,7 @@ echo 'eyJrOHNfcG9kIjoic2VxLWRiIiwgInJlcXVlc3RfdGltZSI6ICIxMyJ9' | base64 -d | jq
 
 - `limit` — максимальное количество возвращаемых бакетов; `0` или отсутствие поля означает отсутствие ограничения.
 - `order` — порядок значений агрегации для топ-K: `ORDER_DESC` по умолчанию или `ORDER_ASC`.
+- `order_by` — индекс элемента `fields` с нуля; используется в агрегациях с несколькими полями при положительном `limit`. Значение по умолчанию — `0`.
 - `order` используется при положительном `limit`; агрегации без ограничения сохраняют привычный порядок для своей функции.
 - При равных значениях бакеты упорядочиваются по ключу группы в возрастающем порядке.
 - Для таймсерий ограничение применяется отдельно к каждому временному интервалу.
@@ -216,11 +217,11 @@ echo 'eyJrOHNfcG9kIjoic2VxLWRiIiwgInJlcXVlc3RfdGltZSI6ICIxMyJ9' | base64 -d | jq
 Исходные документы:
 
 ```json lines
-{"service": "svc1", "latency": 100}
-{"service": "svc1", "latency": 300}
-{"service": "svc2", "latency": 400}
-{"service": "svc2", "latency": 200}
-{"service": "svc3", "latency": 500}
+{"service": "svc1", "latency": 100, "request_size": 10}
+{"service": "svc1", "latency": 300, "request_size": 20}
+{"service": "svc2", "latency": 400, "request_size": 15}
+{"service": "svc2", "latency": 200, "request_size": 20}
+{"service": "svc3", "latency": 500, "request_size": 5}
 ```
 
 ##### Вычисление SUM, AVG, MIN, MAX
@@ -284,6 +285,91 @@ grpcurl -plaintext -d '
   ]
 }
 ```
+
+##### Несколько полей в одной агрегации
+
+Один запрос агрегации может вычислять несколько функций в одних и тех же группах. Для этого используйте список `fields`:
+
+- все элементы используют общие `group_by` и `interval` агрегации;
+- `group_by` обязателен;
+- одно и то же поле можно использовать несколько раз с разными функциями;
+- `AGG_FUNC_COUNT` указывается без поля `field`;
+- `AGG_FUNC_UNIQUE` не поддерживается в `fields`;
+- устаревшие поля верхнего уровня `field`, `func` и `quantiles` нельзя смешивать с `fields`;
+- у каждого элемента `AGG_FUNC_QUANTILE` свой список `quantiles`;
+- в ответе `bucket.values` соответствует порядку `fields` из запроса;
+- для бакетов без интервала у каждого значения в `bucket.values` есть собственный счётчик `not_exists` для документов группы без соответствующего поля; счётчик `not_exists` на уровне агрегации считает подходящие документы без поля `group_by`.
+
+**Запрос:**
+
+```sh
+grpcurl -plaintext -d '
+{
+  "query": {
+    "from": "2000-01-01T00:00:00Z",
+    "to": "2077-01-01T00:00:00Z",
+    "query": "*"
+  },
+  "aggs": [
+    {
+      "group_by": "service",
+      "fields": [
+        {
+          "field": "latency",
+          "func": "AGG_FUNC_MIN"
+        },
+        {
+          "field": "latency",
+          "func": "AGG_FUNC_MAX"
+        },
+        {
+          "field": "request_size",
+          "func": "AGG_FUNC_SUM"
+        },
+        {
+          "func": "AGG_FUNC_COUNT"
+        }
+      ],
+      "limit": 2,
+      "order": "ORDER_DESC",
+      "order_by": 2
+    }
+  ]
+}' localhost:9004 seqproxyapi.v1.SeqProxyApi/GetAggregation
+```
+
+**Ответ:**
+
+```json
+{
+  "aggs": [
+    {
+      "buckets": [
+        {
+          "key": "svc2",
+          "values": [
+            {"value": 200},
+            {"value": 400},
+            {"value": 35},
+            {"value": 2}
+          ]
+        },
+        {
+          "key": "svc1",
+          "values": [
+            {"value": 100},
+            {"value": 300},
+            {"value": 30},
+            {"value": 2}
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+Запрос ранжирует бакеты по сумме `request_size`, потому что `order_by: 2` указывает на третий элемент списка `fields`.
 
 ##### Ограничение результатов агрегации
 

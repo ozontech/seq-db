@@ -57,15 +57,23 @@ enum Order {
 }
 
 message AggQuery {
-  string field = 1;
+  string field = 1 [deprecated = true];
   reserved 2;
   string group_by = 3;
-  AggFunc func = 4;
-  repeated double quantiles = 5;
+  AggFunc func = 4 [deprecated = true];
+  repeated double quantiles = 5 [deprecated = true];
   int64 interval = 6;
+  repeated AggField fields = 7;
   // store never applies limit but need to persist these fields for async search
   uint32 limit = 8;
   Order order = 9;
+  uint32 order_by = 10;
+}
+
+message AggField {
+  string field = 1;
+  AggFunc func = 2;
+  repeated double quantiles = 3;
 }
 
 message SearchRequest {
@@ -112,30 +120,29 @@ message SearchResponse {
     Histogram hist = 3;
   }
 
+  message AggFieldValues {
+    uint32 columns_mask = 1;
+    bytes not_exists = 2;
+    bytes sums = 3;
+    bytes mins = 4;
+    bytes maxs = 5;
+    bytes quantiles = 6;
+    bytes unique_ids = 7;
+    bytes totals = 8;
+  }
+
   message AggValues {
-    AggFunc func = 1;
-    repeated bytes tokens = 2;
-    bytes mids = 3;
-    bytes not_exists = 4;
-    bytes sums = 5;
-    bytes mins = 6;
-    bytes maxs = 7;
-    bytes quantiles = 8;
-    bytes unique_ids = 9;
-    bytes totals = 10;
+    repeated bytes tokens = 1;
+    bytes mids = 2;
+    repeated AggFieldValues fields = 3;
   }
 
   message Agg {
+    // deprecated fields will be set only if proxy protocol is 1 or absent
     map<string, uint64> agg = 1 [deprecated = true];
-    map<string, Histogram> agg_histogram = 2;
-    int64 not_exists = 3;
-    // Timeseries will be presented as:
-    // [
-    //   { (foo, ts1) -> (val) },
-    //   { (bar, ts1) -> (val) },
-    //   { (foo, ts2) -> (val) }
-    // ]
-    repeated Bin timeseries = 4;
+    map<string, Histogram> agg_histogram = 2 [deprecated = true];
+    int64 not_exists = 3 [deprecated = true];
+    repeated Bin timeseries = 4 [deprecated = true];
     repeated string values_pool = 5;
     optional AggValues values = 6;
   }

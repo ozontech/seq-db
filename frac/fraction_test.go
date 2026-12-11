@@ -89,6 +89,8 @@ var testMappingYAML = []byte(`mapping-list:
     name: trace_id
   - type: keyword
     name: v
+  - type: keyword
+    name: rps
 `)
 
 type FractionTestSuite struct {
@@ -850,7 +852,7 @@ func (s *FractionTestSuite) TestBasicAggregation() {
 		s.Require().Equal(len(expected), len(qpr.Aggs))
 		for i := range expected {
 			tokens := qpr.Aggs[i].Tokens[0].NewIter()
-			samples := qpr.Aggs[i].Values.NewSamplesIter()
+			samples := qpr.Aggs[i].Values[0].NewSamplesIter()
 			for tokens.Next() {
 				samples.Next()
 				token := string(tokens.Value())
@@ -1083,8 +1085,8 @@ func (s *FractionTestSuite) TestAggLimit() {
 		}))
 
 	s.AssertAggregation(searchParams, seq.AggregateArgs{
-		Func:     seq.AggFuncMin,
-		AggLimit: seq.AggLimit{Limit: 2, Order: seq.AggOrderAsc},
+		Func:  seq.AggFuncMin,
+		Limit: seq.AggLimit{Limit: 2, Order: seq.AggOrderAsc},
 	}, []seq.AggregationBucket{
 		{Name: "srv2", Value: -10, NotExists: 0},
 		{Name: "srv1", Value: 1, NotExists: 0},
@@ -1112,24 +1114,24 @@ func (s *FractionTestSuite) TestAggLimitWithNaN() {
 		}))
 
 	s.AssertAggregation(searchParams, seq.AggregateArgs{
-		Func:     seq.AggFuncMin,
-		AggLimit: seq.AggLimit{Limit: 2, Order: seq.AggOrderAsc},
+		Func:  seq.AggFuncMin,
+		Limit: seq.AggLimit{Limit: 2, Order: seq.AggOrderAsc},
 	}, []seq.AggregationBucket{
 		{Name: "srv2", Value: -10, NotExists: 0},
 		{Name: "srv3", Value: 1, NotExists: 0},
 	})
 
 	s.AssertAggregation(searchParams, seq.AggregateArgs{
-		Func:     seq.AggFuncMin,
-		AggLimit: seq.AggLimit{Limit: 2, Order: seq.AggOrderDesc},
+		Func:  seq.AggFuncMin,
+		Limit: seq.AggLimit{Limit: 2, Order: seq.AggOrderDesc},
 	}, []seq.AggregationBucket{
 		{Name: "srv1", Value: 5, NotExists: 0},
 		{Name: "srv3", Value: 1, NotExists: 0},
 	})
 
 	s.AssertAggregation(searchParams, seq.AggregateArgs{
-		Func:     seq.AggFuncMin,
-		AggLimit: seq.AggLimit{Limit: 4, Order: seq.AggOrderAsc},
+		Func:  seq.AggFuncMin,
+		Limit: seq.AggLimit{Limit: 4, Order: seq.AggOrderAsc},
 	}, []seq.AggregationBucket{
 		{Name: "srv2", Value: -10, NotExists: 0},
 		{Name: "srv3", Value: 1, NotExists: 0},
@@ -1158,8 +1160,8 @@ func (s *FractionTestSuite) TestAggLimitAllNan() {
 		}))
 
 	s.AssertAggregation(searchParams, seq.AggregateArgs{
-		Func:     seq.AggFuncMin,
-		AggLimit: seq.AggLimit{Limit: 3, Order: seq.AggOrderAsc},
+		Func:  seq.AggFuncMin,
+		Limit: seq.AggLimit{Limit: 3, Order: seq.AggOrderAsc},
 	}, []seq.AggregationBucket{
 		{Name: "srv1", Value: math.NaN(), NotExists: 2},
 		{Name: "srv2", Value: math.NaN(), NotExists: 1},
@@ -1289,23 +1291,121 @@ func (s *FractionTestSuite) TestAggMaxWithoutGroupBy() {
 	s.AssertAggregation(searchParams, seq.AggregateArgs{Func: seq.AggFuncMax}, expectedBuckets)
 }
 
+// TestAggNotExists covers not_exists behaviour for different aggregations
 func (s *FractionTestSuite) TestAggNotExists() {
 	docs := []string{
-		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"not_exists"}`,
+		`{"timestamp":"2000-01-01T13:00:00.000Z","id": 1,"service":"srv1","rps":1,"request_took":100}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","id": 2,"service":"srv1","rps":5}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","id": 3,"service":"srv2","rps":7}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","id": 4,"service":"srv2"}`,
+		`{"timestamp":"2000-01-01T13:00:00.004Z","id": 5,"rps":9}`,
+		`{"timestamp":"2000-01-01T13:00:00.005Z","id": 6}`,
+		`{"timestamp":"2000-01-01T13:00:00.006Z","id": 7,"rps":8,"request_took":300}`,
+		`{"timestamp":"2000-01-01T13:00:00.007Z","value":"test"}`,
 	}
 
 	s.insertDocuments(docs)
 
-	searchParams := s.query(
-		`service:"not_exists"`,
-		withAggQuery(processor.AggQuery{
-			Field: aggField("v"),
-			Func:  seq.AggFuncAvg,
-		}))
-	expectedBuckets := []seq.AggregationBucket{
-		{Name: "", Value: math.NaN(), NotExists: 1},
-	}
-	s.AssertAggregation(searchParams, seq.AggregateArgs{Func: seq.AggFuncAvg}, expectedBuckets)
+	s.Run("two source max(rps) by service", func() {
+		searchParams := s.query(
+			"_exists_:id",
+			withAggQuery(processor.AggQuery{
+				Field:   aggField("rps"),
+				GroupBy: aggField("service"),
+				Func:    seq.AggFuncMax,
+			}))
+
+		qpr, err := s.fraction.Search(context.Background(), *searchParams)
+		s.Require().NoError(err)
+		result := qpr.Aggregate([]seq.AggregateArgs{{Func: seq.AggFuncMax}})[0]
+
+		s.Require().Len(result.Buckets, 2)
+
+		for _, bucket := range result.Buckets {
+			switch bucket.Name {
+			case "srv1":
+				s.Require().Equal(5.0, bucket.Value)
+				s.Require().Zero(bucket.NotExists)
+			case "srv2":
+				s.Require().Equal(7.0, bucket.Value)
+				s.Require().Equal(int64(1), bucket.NotExists)
+			default:
+				s.Require().Failf("unexpected bucket", "bucket %s", bucket.Name)
+			}
+		}
+
+		// TwoSourceAggregator doesn't account id=6 doc. result.NotExists basically answers "how many rps samples we have lost due
+		// to group by field (`service`) not existing", not how many docs doesn't have group by field (`service`)
+		s.Require().Equal(int64(2), result.NotExists)
+	})
+
+	s.Run("count by service", func() {
+		searchParams := s.query(
+			"_exists_:id",
+			withAggQuery(processor.AggQuery{
+				GroupBy: aggField("service"),
+				Func:    seq.AggFuncCount,
+			}))
+
+		qpr, err := s.fraction.Search(context.Background(), *searchParams)
+		s.Require().NoError(err)
+		result := qpr.Aggregate([]seq.AggregateArgs{{Func: seq.AggFuncCount}})[0]
+
+		s.Require().Len(result.Buckets, 3)
+		for _, bucket := range result.Buckets {
+			switch bucket.Name {
+			case "srv1":
+				s.Require().Equal(2.0, bucket.Value)
+			case "srv2":
+				s.Require().Equal(2.0, bucket.Value)
+			case "_not_exists":
+				s.Require().Equal(3.0, bucket.Value)
+			default:
+				s.Require().Failf("unexpected bucket", "bucket %s", bucket.Name)
+			}
+		}
+
+		// id=6 is accounted for count agg. Count agg reports how many docs are missing group by field (`service`)
+		s.Require().Equal(int64(3), result.NotExists)
+	})
+
+	s.Run("fields max(rps), max(request_took) by service", func() {
+		searchParams := s.query(
+			"_exists_:id",
+			withAggQuery(processor.AggQuery{
+				GroupBy: aggField("service"),
+				Fields: []processor.AggField{
+					multiFieldArg("rps", seq.AggFuncMax),
+					multiFieldArg("request_took", seq.AggFuncMax),
+				},
+			}))
+
+		qpr, err := s.fraction.Search(context.Background(), *searchParams)
+		s.Require().NoError(err)
+		result := qpr.Aggregate([]seq.AggregateArgs{multiFieldAggregateArgs(searchParams.AggQ[0])})[0]
+
+		s.Require().Len(result.Buckets, 2)
+		for _, bucket := range result.Buckets {
+			switch bucket.Name {
+			case "srv1":
+				s.Require().Equal(5.0, bucket.Values[0].Value)
+				s.Require().Zero(bucket.Values[0].NotExists)
+				s.Require().Equal(100.0, bucket.Values[1].Value)
+				s.Require().Equal(int64(1), bucket.Values[1].NotExists)
+			case "srv2":
+				s.Require().Equal(7.0, bucket.Values[0].Value)
+				s.Require().Equal(int64(1), bucket.Values[0].NotExists)
+				s.Require().True(math.IsNaN(bucket.Values[1].Value))
+				s.Require().Equal(int64(2), bucket.Values[1].NotExists)
+			default:
+				s.Require().Failf("unexpected bucket", "bucket %s", bucket.Name)
+			}
+		}
+
+		// Counts each doc which is missing group by field (`service`). The semantics are closer to count aggregator.
+		// At the same time, each bucket.Values[i] has proper not_exists set
+		s.Require().Equal(int64(3), result.NotExists)
+	})
 }
 
 func (s *FractionTestSuite) TestAggAvgWithoutGroupBy() {
@@ -1390,6 +1490,489 @@ func (s *FractionTestSuite) TestAggUniqueCount() {
 		{Name: "service4", Value: 2, NotExists: 1},
 	}
 	s.AssertAggregation(searchParams, seq.AggregateArgs{Func: seq.AggFuncUniqueCount}, expectedBuckets)
+}
+
+func (s *FractionTestSuite) TestAggMultiField() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"mf1","v":1,"request_took":10}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"mf1","v":5,"request_took":30}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"mf2","v":7}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"mf2","request_took":2}`,
+		`{"timestamp":"2000-01-01T13:00:00.004Z","service":"mf3"}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:mf*",
+		withAggQuery(processor.AggQuery{
+			GroupBy: aggField("service"),
+			Fields: []processor.AggField{
+				multiFieldArg("v", seq.AggFuncMax),
+				multiFieldArg("request_took", seq.AggFuncAvg),
+			},
+		}))
+
+	expectedBuckets := []seq.AggregationBucket{
+		{Name: "mf1", Values: []seq.AggregationBucketValue{{Value: 5}, {Value: 20}}},
+		{Name: "mf2", Values: []seq.AggregationBucketValue{{Value: 7, NotExists: 1}, {Value: 2, NotExists: 1}}},
+		{Name: "mf3", Values: []seq.AggregationBucketValue{
+			{Value: math.NaN(), NotExists: 1},
+			{Value: math.NaN(), NotExists: 1},
+		}},
+	}
+	s.AssertMultiFieldAggregation(searchParams, 0, expectedBuckets)
+
+	qpr, err := s.fraction.Search(context.Background(), *searchParams)
+	s.Require().NoError(err)
+	s.Require().Len(qpr.Aggs[0].Values, 2, "expected one slot per unique field")
+}
+
+func (s *FractionTestSuite) TestAggMultiFieldSameField() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"same1","v":1}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"same1","v":2}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"same1","v":10}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"same2","v":-4}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:same*",
+		withAggQuery(processor.AggQuery{
+			GroupBy: aggField("service"),
+			Fields: []processor.AggField{
+				multiFieldArg("v", seq.AggFuncMin),
+				multiFieldArg("v", seq.AggFuncMax),
+				multiFieldArg("v", seq.AggFuncAvg),
+				multiFieldArg("v", seq.AggFuncQuantile, 0.5, 0, 1),
+			},
+		}))
+
+	expectedBuckets := []seq.AggregationBucket{
+		{Name: "same1", Values: []seq.AggregationBucketValue{
+			{Value: 1},
+			{Value: 10},
+			{Value: 13.0 / 3.0},
+			{Value: 2, Quantiles: []float64{2, 1, 10}},
+		}},
+		{Name: "same2", Values: []seq.AggregationBucketValue{
+			{Value: -4},
+			{Value: -4},
+			{Value: -4},
+			{Value: -4, Quantiles: []float64{-4, -4, -4}},
+		}},
+	}
+	s.AssertMultiFieldAggregation(searchParams, 0, expectedBuckets)
+}
+
+func (s *FractionTestSuite) TestAggMultiFieldWithCount() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"cnt1","v":1}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"cnt1","v":2}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"cnt1"}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"cnt2"}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:cnt*",
+		withAggQuery(processor.AggQuery{
+			GroupBy: aggField("service"),
+			Fields: []processor.AggField{
+				multiFieldArg("", seq.AggFuncCount),
+				multiFieldArg("v", seq.AggFuncMax),
+			},
+		}))
+
+	expectedBuckets := []seq.AggregationBucket{
+		{Name: "cnt1", Values: []seq.AggregationBucketValue{{Value: 3}, {Value: 2, NotExists: 1}}},
+		{Name: "cnt2", Values: []seq.AggregationBucketValue{{Value: 1}, {Value: math.NaN(), NotExists: 1}}},
+	}
+	s.AssertMultiFieldAggregation(searchParams, 0, expectedBuckets)
+}
+
+func (s *FractionTestSuite) TestAggMultiFieldUniqueCount() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"uc1","pod":"p1","v":3}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"uc1","pod":"p2","v":9}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"uc1","pod":"p1","v":5}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"uc2","pod":"p3"}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:uc*",
+		withAggQuery(processor.AggQuery{
+			GroupBy: aggField("service"),
+			Fields: []processor.AggField{
+				multiFieldArg("v", seq.AggFuncMax),
+				multiFieldArg("pod", seq.AggFuncUniqueCount),
+			},
+		}))
+
+	expectedBuckets := []seq.AggregationBucket{
+		{Name: "uc1", Values: []seq.AggregationBucketValue{{Value: 9}, {Value: 2}}},
+		{Name: "uc2", Values: []seq.AggregationBucketValue{{Value: math.NaN(), NotExists: 1}, {Value: 1}}},
+	}
+	s.AssertMultiFieldAggregation(searchParams, 0, expectedBuckets)
+
+	qpr, err := s.fraction.Search(context.Background(), *searchParams)
+	s.Require().NoError(err)
+	pool := slices.Clone(qpr.Aggs[0].ValuesPool)
+	slices.Sort(pool)
+	s.Require().Equal([]string{"p1", "p2", "p3"}, pool)
+}
+
+func (s *FractionTestSuite) TestAggMultiFieldNotExists() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","source":"multi","service":"ne1","v":1}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","source":"multi","service":"ne1"}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","source":"multi","v":9}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","source":"multi"}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"source:multi",
+		withAggQuery(processor.AggQuery{
+			GroupBy: aggField("service"),
+			Fields: []processor.AggField{
+				multiFieldArg("v", seq.AggFuncMax),
+				multiFieldArg("", seq.AggFuncCount),
+			},
+		}))
+
+	// The fields API counts every matching document missing group_by once,
+	// no matter how many fields are requested.
+	expectedBuckets := []seq.AggregationBucket{
+		{Name: "ne1", Values: []seq.AggregationBucketValue{{Value: 1, NotExists: 1}, {Value: 2}}},
+	}
+	s.AssertMultiFieldAggregation(searchParams, 2, expectedBuckets)
+}
+
+func (s *FractionTestSuite) TestAggMultiFieldTimeSeries() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"ts1","v":1}`,
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"ts1","v":3}`,
+		`{"timestamp":"2000-01-01T13:00:00.500Z","service":"ts1"}`,
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"ts2","v":7}`,
+		`{"timestamp":"2000-01-01T13:00:01.000Z","service":"ts1","v":9}`,
+		`{"timestamp":"2000-01-01T13:00:01.500Z","v":2}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:ts* OR v:2",
+		withAggQuery(processor.AggQuery{
+			GroupBy:  aggField("service"),
+			Interval: 1000,
+			Fields: []processor.AggField{
+				multiFieldArg("v", seq.AggFuncMax),
+				multiFieldArg("", seq.AggFuncCount),
+			},
+		}))
+
+	firstBin := seq.TimeToMID(mustParseTime("2000-01-01T13:00:00.000Z"))
+	secondBin := seq.TimeToMID(mustParseTime("2000-01-01T13:00:01.000Z"))
+	expectedBuckets := []seq.AggregationBucket{
+		{Name: "ts1", MID: seq.MID(0), Values: []seq.AggregationBucketValue{
+			{Value: math.NaN(), NotExists: 1},
+			{Value: 0},
+		}},
+		{Name: "ts1", MID: firstBin, Values: []seq.AggregationBucketValue{{Value: 3}, {Value: 3}}},
+		{Name: "ts1", MID: secondBin, Values: []seq.AggregationBucketValue{{Value: 9}, {Value: 1}}},
+		{Name: "ts2", MID: firstBin, Values: []seq.AggregationBucketValue{{Value: 7}, {Value: 1}}},
+	}
+	s.AssertMultiFieldAggregation(searchParams, 1, expectedBuckets)
+}
+
+func (s *FractionTestSuite) TestAggMultiFieldLimit() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"lim1","v":1,"request_took":10}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"lim2","v":2,"request_took":30}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"lim3","v":3,"request_took":20}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"lim4","v":4,"request_took":5}`,
+		`{"timestamp":"2000-01-01T13:00:00.004Z","service":"lim5","v":5}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:lim*",
+		withAggQuery(processor.AggQuery{
+			GroupBy: aggField("service"),
+			Limit:   3,
+			Order:   seq.AggOrderDesc,
+			OrderBy: 1,
+			Fields: []processor.AggField{
+				multiFieldArg("v", seq.AggFuncMax),
+				multiFieldArg("request_took", seq.AggFuncAvg),
+			},
+		}))
+
+	expectedBuckets := []seq.AggregationBucket{
+		{Name: "lim2", Values: []seq.AggregationBucketValue{{Value: 2}, {Value: 30}}},
+		{Name: "lim3", Values: []seq.AggregationBucketValue{{Value: 3}, {Value: 20}}},
+		{Name: "lim1", Values: []seq.AggregationBucketValue{{Value: 1}, {Value: 10}}},
+	}
+	s.AssertMultiFieldAggregationOrder(searchParams, 0, expectedBuckets)
+}
+
+func (s *FractionTestSuite) TestAggMultiFieldLimitWithNaN() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"lim1","v":1,"request_took":10}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"lim2","v":2,"request_took":30}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"lim3","v":3,"request_took":20}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"lim4","v":4,"request_took":5}`,
+		`{"timestamp":"2000-01-01T13:00:00.004Z","service":"lim5","v":5}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:lim*",
+		withAggQuery(processor.AggQuery{
+			GroupBy: aggField("service"),
+			Limit:   4,
+			Order:   seq.AggOrderAsc,
+			OrderBy: 1,
+			Fields: []processor.AggField{
+				multiFieldArg("v", seq.AggFuncMax),
+				multiFieldArg("request_took", seq.AggFuncAvg),
+			},
+		}))
+
+	// lim5 has NaN avg(rps) and loses to every real value even in asc order.
+	expectedBuckets := []seq.AggregationBucket{
+		{Name: "lim4", Values: []seq.AggregationBucketValue{{Value: 4}, {Value: 5}}},
+		{Name: "lim1", Values: []seq.AggregationBucketValue{{Value: 1}, {Value: 10}}},
+		{Name: "lim3", Values: []seq.AggregationBucketValue{{Value: 3}, {Value: 20}}},
+		{Name: "lim2", Values: []seq.AggregationBucketValue{{Value: 2}, {Value: 30}}},
+	}
+	s.AssertMultiFieldAggregationOrder(searchParams, 0, expectedBuckets)
+}
+
+func (s *FractionTestSuite) TestAggMultiFieldLimitQuantile() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"q1","v":1}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"q1","v":9}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"q2","v":2}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"q3","v":7}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:q*",
+		withAggQuery(processor.AggQuery{
+			GroupBy: aggField("service"),
+			Limit:   2,
+			Order:   seq.AggOrderDesc,
+			Fields: []processor.AggField{
+				multiFieldArg("v", seq.AggFuncQuantile, 0.5),
+				multiFieldArg("", seq.AggFuncCount),
+			},
+		}))
+
+	expectedBuckets := []seq.AggregationBucket{
+		{Name: "q1", Values: []seq.AggregationBucketValue{{Value: 9, Quantiles: []float64{9}}, {Value: 2}}},
+		{Name: "q3", Values: []seq.AggregationBucketValue{{Value: 7, Quantiles: []float64{7}}, {Value: 1}}},
+	}
+	s.AssertMultiFieldAggregationOrder(searchParams, 0, expectedBuckets)
+}
+
+func (s *FractionTestSuite) TestAggMultiFieldNoLimitUnsorted() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"lim1","v":1,"request_took":10}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"lim2","v":2,"request_took":30}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"lim3","v":3,"request_took":20}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","service":"lim4","v":4,"request_took":5}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:lim*",
+		withAggQuery(processor.AggQuery{
+			GroupBy: aggField("service"),
+			Order:   seq.AggOrderDesc,
+			OrderBy: 1,
+			Fields: []processor.AggField{
+				multiFieldArg("v", seq.AggFuncMax),
+				multiFieldArg("request_took", seq.AggFuncAvg),
+			},
+		}))
+
+	// Without a limit neither sorting nor top-k is applied:
+	// the raw columnar order (MID desc, token asc) is returned.
+	expectedBuckets := []seq.AggregationBucket{
+		{Name: "lim1", Values: []seq.AggregationBucketValue{{Value: 1}, {Value: 10}}},
+		{Name: "lim2", Values: []seq.AggregationBucketValue{{Value: 2}, {Value: 30}}},
+		{Name: "lim3", Values: []seq.AggregationBucketValue{{Value: 3}, {Value: 20}}},
+		{Name: "lim4", Values: []seq.AggregationBucketValue{{Value: 4}, {Value: 5}}},
+	}
+	s.AssertMultiFieldAggregationOrder(searchParams, 0, expectedBuckets)
+}
+
+func (s *FractionTestSuite) TestAggMultiFieldEmptyResult() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"er1","v":1}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:nonexistent*",
+		withAggQuery(processor.AggQuery{
+			GroupBy: aggField("service"),
+			Fields: []processor.AggField{
+				multiFieldArg("v", seq.AggFuncMax),
+				multiFieldArg("v", seq.AggFuncMin),
+				multiFieldArg("", seq.AggFuncCount),
+			},
+		}))
+
+	s.AssertMultiFieldAggregation(searchParams, 0, nil)
+
+	qpr, err := s.fraction.Search(context.Background(), *searchParams)
+	s.Require().NoError(err)
+	s.Require().Zero(qpr.Aggs[0].Count())
+	s.Require().Len(qpr.Aggs[0].Values, 2, "zero-row aggregation must retain the deduplicated slot shape")
+}
+
+func (s *FractionTestSuite) TestAggMultiFieldMixedAggQueries() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"mx1","v":1,"request_took":10}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"mx1","request_took":30}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","service":"mx2","v":4}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:mx*",
+		withAggQuery(processor.AggQuery{
+			Field:   aggField("request_took"),
+			GroupBy: aggField("service"),
+			Func:    seq.AggFuncAvg,
+		}),
+		withAggQuery(processor.AggQuery{
+			GroupBy: aggField("service"),
+			Fields: []processor.AggField{
+				multiFieldArg("", seq.AggFuncCount),
+				multiFieldArg("v", seq.AggFuncMax),
+			},
+		}))
+
+	qpr, err := s.fraction.Search(context.Background(), *searchParams)
+	s.Require().NoError(err)
+
+	aggResults := qpr.Aggregate([]seq.AggregateArgs{
+		{Func: seq.AggFuncAvg},
+		multiFieldAggregateArgs(searchParams.AggQ[1]),
+	})
+	s.Require().Len(aggResults, 2)
+
+	legacy := aggResults[0]
+	s.Require().Len(legacy.Buckets, 2)
+	for _, bucket := range legacy.Buckets {
+		switch bucket.Name {
+		case "mx1":
+			s.Require().Equal(20.0, bucket.Value)
+			s.Require().Equal(int64(0), bucket.NotExists)
+		case "mx2":
+			s.Require().True(math.IsNaN(bucket.Value))
+			s.Require().Equal(int64(1), bucket.NotExists)
+		default:
+			s.Require().Failf("unexpected bucket", "bucket %s", bucket.Name)
+		}
+	}
+
+	multi := aggResults[1]
+	s.Require().Len(multi.Buckets, 2)
+	for _, bucket := range multi.Buckets {
+		switch bucket.Name {
+		case "mx1":
+			s.Require().Equal([]seq.AggregationBucketValue{{Value: 2}, {Value: 1, NotExists: 1}}, bucket.Values)
+		case "mx2":
+			s.Require().Len(bucket.Values, 2)
+			s.Require().Equal(1.0, bucket.Values[0].Value)
+			s.Require().Equal(4.0, bucket.Values[1].Value)
+		default:
+			s.Require().Failf("unexpected bucket", "bucket %s", bucket.Name)
+		}
+	}
+}
+
+func (s *FractionTestSuite) TestAggMultiFieldParseError() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","service":"pe1","v":1}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","service":"pe1","v":"oops"}`,
+	}
+
+	s.insertDocuments(docs)
+
+	searchParams := s.query(
+		"service:pe*",
+		withAggQuery(processor.AggQuery{
+			GroupBy: aggField("service"),
+			Fields: []processor.AggField{
+				multiFieldArg("v", seq.AggFuncMax),
+				multiFieldArg("", seq.AggFuncCount),
+			},
+		}))
+
+	_, err := s.fraction.Search(context.Background(), *searchParams)
+	s.Require().ErrorContains(err, "parse errors reached")
+}
+
+func (s *FractionTestSuite) TestAggMultiFieldLegacyEquivalence() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:00.000Z","source":"multi","service":"ne1","v":1}`,
+		`{"timestamp":"2000-01-01T13:00:00.001Z","source":"multi","service":"ne1"}`,
+		`{"timestamp":"2000-01-01T13:00:00.002Z","source":"multi","v":9}`,
+		`{"timestamp":"2000-01-01T13:00:00.003Z","source":"multi"}`,
+	}
+
+	s.insertDocuments(docs)
+
+	multiParams := s.query(
+		"source:multi",
+		withAggQuery(processor.AggQuery{
+			GroupBy: aggField("service"),
+			Fields:  []processor.AggField{multiFieldArg("v", seq.AggFuncMax)},
+		}))
+	legacyParams := s.query(
+		"source:multi",
+		withAggQuery(processor.AggQuery{
+			Field:   aggField("v"),
+			GroupBy: aggField("service"),
+			Func:    seq.AggFuncMax,
+		}))
+
+	multiQPR, err := s.fraction.Search(context.Background(), *multiParams)
+	s.Require().NoError(err)
+	legacyQPR, err := s.fraction.Search(context.Background(), *legacyParams)
+	s.Require().NoError(err)
+
+	multiRes := multiQPR.Aggregate([]seq.AggregateArgs{multiFieldAggregateArgs(multiParams.AggQ[0])})
+	legacyRes := legacyQPR.Aggregate([]seq.AggregateArgs{{Func: seq.AggFuncMax}})
+
+	s.Require().Len(multiRes[0].Buckets, 1)
+	s.Require().Len(legacyRes[0].Buckets, 1)
+	s.Require().Equal(legacyRes[0].Buckets[0].Value, multiRes[0].Buckets[0].Values[0].Value)
+	s.Require().Equal(legacyRes[0].Buckets[0].NotExists, multiRes[0].Buckets[0].Values[0].NotExists)
+
+	// The legacy rule counts only group-less documents with the field present.
+	s.Require().Equal(int64(1), legacyRes[0].NotExists)
+	// The fields rule counts every matching document missing the group.
+	s.Require().Equal(int64(2), multiRes[0].NotExists)
 }
 
 func (s *FractionTestSuite) TestSearchMultipleBulks() {
@@ -2000,7 +2583,7 @@ func (s *FractionTestSuite) runLargeFracTestCases(nestedIndexes bool) {
 
 		aggregateArgs := seq.AggregateArgs{
 			Func: seq.AggFuncUniqueCount,
-			AggLimit: seq.AggLimit{
+			Limit: seq.AggLimit{
 				Limit: 10,
 				Order: seq.AggOrderDesc,
 			},
@@ -2717,7 +3300,7 @@ func assertTotalScaled(s *FractionTestSuite, expTotal, actTotal uint64, ds uint3
 func samplesToMap(agg seq.AggregatableSamples) map[string]uint64 {
 	res := make(map[string]uint64, agg.Count())
 	tokens := agg.Tokens[0].NewIter()
-	samples := agg.Values.NewSamplesIter()
+	samples := agg.Values[0].NewSamplesIter()
 	for tokens.Next() {
 		samples.Next()
 		res[string(tokens.Value())] = uint64(samples.Samples().Total)
@@ -2806,6 +3389,25 @@ func aggField(field string) *parser.Literal {
 	}
 }
 
+func multiFieldArg(field string, fn seq.AggFunc, quantiles ...float64) processor.AggField {
+	var literal *parser.Literal
+	if field != "" {
+		literal = aggField(field)
+	}
+	return processor.AggField{Field: literal, Func: fn, Quantiles: quantiles}
+}
+
+func multiFieldAggregateArgs(aggQuery processor.AggQuery) seq.AggregateArgs {
+	return seq.AggregateArgs{
+		Fields: seq.FieldsArgs(aggQuery.FieldArgs()),
+		Limit: seq.AggLimit{
+			Limit:   aggQuery.Limit,
+			Order:   aggQuery.Order,
+			OrderBy: aggQuery.OrderBy,
+		},
+	}
+}
+
 func withAggQuery(aggQuery processor.AggQuery) searchOption {
 	return func(sp *processor.SearchParams) error {
 		sp.AggQ = append(sp.AggQ, aggQuery)
@@ -2888,14 +3490,7 @@ func (s *FractionTestSuite) AssertAggregation(
 	aggregate seq.AggregateArgs,
 	expectedBuckets []seq.AggregationBucket,
 ) {
-	qpr, err := s.fraction.Search(context.Background(), *searchParams)
-	s.Require().NoError(err, "search failed")
-
-	if aggregate.AggLimit.Limit > 0 {
-		dst := &seq.QPR{}
-		seq.MergeQPRs(dst, []*seq.QPR{qpr}, 0, 0, seq.DocsOrderDesc, []seq.AggregateArgs{aggregate})
-		qpr = dst
-	}
+	qpr := s.searchAndLimit(searchParams, aggregate)
 
 	aggResults := qpr.Aggregate([]seq.AggregateArgs{aggregate})
 	s.Require().Equal(1, len(aggResults))
@@ -2905,19 +3500,94 @@ func (s *FractionTestSuite) AssertAggregation(
 		found := false
 		for _, gotBucket := range aggResults[0].Buckets {
 			if gotBucket.Name == expectedBucket.Name && gotBucket.MID == expectedBucket.MID {
-				if math.IsNaN(expectedBucket.Value) || math.IsNaN(gotBucket.Value) {
-					s.Require().Truef(math.IsNaN(expectedBucket.Value) && math.IsNaN(gotBucket.Value),
-						"wrong value for bucket %s: expected NaN=%v, got NaN=%v",
-						expectedBucket.Name, math.IsNaN(expectedBucket.Value), math.IsNaN(gotBucket.Value))
-				} else {
-					s.Require().Equal(expectedBucket.Value, gotBucket.Value, "wrong value for bucket %s-%s", expectedBucket.Name, expectedBucket.MID)
-				}
-				s.Require().Equal(expectedBucket.NotExists, gotBucket.NotExists, "wrong NotExists for bucket %s-%s", expectedBucket.Name, expectedBucket.MID)
+				s.assertAggregationBucket(expectedBucket, gotBucket)
 				found = true
 				break
 			}
 		}
 		s.Require().True(found, "bucket %s-%s not found in results", expectedBucket.Name, expectedBucket.MID)
+	}
+}
+
+func (s *FractionTestSuite) AssertMultiFieldAggregation(
+	searchParams *processor.SearchParams,
+	expectedNotExists int64,
+	expectedBuckets []seq.AggregationBucket,
+) {
+	aggResults := s.aggregateMultiField(searchParams)
+
+	s.Require().Equal(expectedNotExists, aggResults[0].NotExists, "wrong result NotExists")
+	s.Require().Equal(len(expectedBuckets), len(aggResults[0].Buckets), "bucket count doesn't match")
+
+	for _, expectedBucket := range expectedBuckets {
+		found := false
+		for _, gotBucket := range aggResults[0].Buckets {
+			if gotBucket.Name == expectedBucket.Name && gotBucket.MID == expectedBucket.MID {
+				s.assertAggregationBucket(expectedBucket, gotBucket)
+				found = true
+				break
+			}
+		}
+		s.Require().True(found, "bucket %s-%s not found in results", expectedBucket.Name, expectedBucket.MID)
+	}
+}
+
+func (s *FractionTestSuite) AssertMultiFieldAggregationOrder(
+	searchParams *processor.SearchParams,
+	expectedNotExists int64,
+	expectedBuckets []seq.AggregationBucket,
+) {
+	aggResults := s.aggregateMultiField(searchParams)
+
+	s.Require().Equal(expectedNotExists, aggResults[0].NotExists, "wrong result NotExists")
+	s.Require().Equal(len(expectedBuckets), len(aggResults[0].Buckets), "bucket count doesn't match")
+
+	for i, expectedBucket := range expectedBuckets {
+		gotBucket := aggResults[0].Buckets[i]
+		s.Require().Equalf(expectedBucket.Name, gotBucket.Name, "wrong bucket at position %d", i)
+		s.Require().Equalf(expectedBucket.MID, gotBucket.MID, "wrong bucket MID at position %d", i)
+		s.assertAggregationBucket(expectedBucket, gotBucket)
+	}
+}
+
+func (s *FractionTestSuite) aggregateMultiField(searchParams *processor.SearchParams) []seq.AggregationResult {
+	args := multiFieldAggregateArgs(searchParams.AggQ[0])
+	qpr := s.searchAndLimit(searchParams, args)
+	return qpr.Aggregate([]seq.AggregateArgs{args})
+}
+
+func (s *FractionTestSuite) searchAndLimit(searchParams *processor.SearchParams, aggregate seq.AggregateArgs) *seq.QPR {
+	qpr, err := s.fraction.Search(context.Background(), *searchParams)
+	s.Require().NoError(err, "search failed")
+
+	if aggregate.Limit.Limit > 0 {
+		dst := &seq.QPR{}
+		seq.MergeQPRs(dst, []*seq.QPR{qpr}, 0, 0, seq.DocsOrderDesc, []seq.AggregateArgs{aggregate})
+		return dst
+	}
+	return qpr
+}
+
+func (s *FractionTestSuite) assertAggregationBucket(expected, got seq.AggregationBucket) {
+	assertFloat := func(expectedValue, gotValue float64, msg string) {
+		if math.IsNaN(expectedValue) || math.IsNaN(gotValue) {
+			s.Require().Truef(math.IsNaN(expectedValue) && math.IsNaN(gotValue),
+				"wrong %s for bucket %s-%s: expected NaN=%v, got NaN=%v",
+				msg, expected.Name, expected.MID, math.IsNaN(expectedValue), math.IsNaN(gotValue))
+		} else {
+			s.Require().Equal(expectedValue, gotValue, "wrong %s for bucket %s-%s", msg, expected.Name, expected.MID)
+		}
+	}
+
+	assertFloat(expected.Value, got.Value, "value")
+	s.Require().Equal(expected.NotExists, got.NotExists, "wrong NotExists for bucket %s-%s", expected.Name, expected.MID)
+
+	s.Require().Equal(len(expected.Values), len(got.Values), "wrong per-field values count for bucket %s-%s", expected.Name, expected.MID)
+	for i := range expected.Values {
+		expectedValue, gotValue := expected.Values[i], got.Values[i]
+		assertFloat(expectedValue.Value, gotValue.Value, fmt.Sprintf("field %d value", i))
+		s.Require().Equal(expectedValue.NotExists, gotValue.NotExists, "wrong field %d NotExists for bucket %s-%s", i, expected.Name, expected.MID)
+		s.Require().Equal(expectedValue.Quantiles, gotValue.Quantiles, "wrong field %d quantiles for bucket %s-%s", i, expected.Name, expected.MID)
 	}
 }
 

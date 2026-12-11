@@ -156,6 +156,7 @@ func convertAggQueriesToProto(query []processor.AggQuery) []*storeapi.AggQuery {
 			Quantiles: q.Quantiles,
 			Limit:     q.Limit,
 			Order:     storeapi.MustProtoAggOrder(q.Order),
+			OrderBy:   q.OrderBy,
 		}
 		if q.Field != nil {
 			pq.Field = q.Field.Field
@@ -165,6 +166,17 @@ func convertAggQueriesToProto(query []processor.AggQuery) []*storeapi.AggQuery {
 		}
 		if q.Interval != 0 {
 			pq.Interval = q.Interval
+		}
+		for _, f := range q.Fields {
+			field := ""
+			if f.Field != nil {
+				field = f.Field.Field
+			}
+			pq.Fields = append(pq.Fields, &storeapi.AggField{
+				Field:     field,
+				Func:      storeapi.MustProtoAggFunc(f.Func),
+				Quantiles: f.Quantiles,
+			})
 		}
 		res = append(res, pq)
 	}

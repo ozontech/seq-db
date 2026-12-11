@@ -175,7 +175,7 @@ func (si *Ingestor) Search(
 	t := time.Now()
 	aggs := make([]seq.AggregatableSamples, len(sr.AggQ))
 	for i, aggQ := range sr.AggQ {
-		aggs[i] = *seq.NewAggregatableSamples(aggQ.Func, 1, 0)
+		aggs[i] = *seq.NewAggregatableSamplesSlots(aggQ.ValueColumns(), 1, 0)
 	}
 	qpr = &seq.QPR{
 		Histogram: make(map[seq.MID]uint64),
@@ -234,11 +234,14 @@ func aggregateArgsFromAggQ(aggs []AggQuery) []seq.AggregateArgs {
 	args := make([]seq.AggregateArgs, len(aggs))
 	for i, agg := range aggs {
 		args[i] = seq.AggregateArgs{
-			Func:      agg.Func,
-			Quantiles: agg.Quantiles,
-			AggLimit: seq.AggLimit{
-				Limit: agg.Limit,
-				Order: agg.Order,
+			Func:                 agg.Func,
+			Quantiles:            agg.Quantiles,
+			SkipWithoutTimestamp: agg.Interval != 0,
+			Fields:               seq.FieldsArgs(agg.FieldArgs()),
+			Limit: seq.AggLimit{
+				Limit:   agg.Limit,
+				Order:   agg.Order,
+				OrderBy: agg.OrderBy,
 			},
 		}
 	}
@@ -534,8 +537,6 @@ func (si *Ingestor) searchStores(
 		close(respChan)
 	}()
 
-	aggFuncs := sr.aggFuncs()
-
 	qprs := make([]*seq.QPR, 0, len(s.Shards))
 	var errs []error
 	for resp := range respChan {
@@ -551,7 +552,7 @@ func (si *Ingestor) searchStores(
 			continue
 		}
 
-		qpr, err := responseToQPR(resp.Data, resp.Source, sr.Explain, aggFuncs)
+		qpr, err := responseToQPR(resp.Data, resp.Source, sr.Explain, sr.AggQ)
 		if err != nil {
 			return nil, fmt.Errorf("decode response from source %d: %w", resp.Source, err)
 		}
@@ -570,9 +571,9 @@ func (si *Ingestor) searchStores(
 }
 
 // responseToQPR builds a QPR from proto search response
-//   - aggFuncs agg functions of the corresponding search request. It's a required parameter to build QPR from legacy
+//   - reqAggs agg queries of the corresponding search request. They are required to build QPR from legacy
 //     store responses (we can't derive an agg func from legacy samples)
-func responseToQPR(resp *storeapi.SearchResponse, source uint64, explain bool, aggFuncs []seq.AggFunc) (*seq.QPR, error) {
+func responseToQPR(resp *storeapi.SearchResponse, source uint64, explain bool, reqAggs []AggQuery) (*seq.QPR, error) {
 	if explain {
 		logger.Info("received from seq-db",
 			zap.Int("len_ids", len(resp.IdSources)),
@@ -606,10 +607,10 @@ func responseToQPR(resp *storeapi.SearchResponse, source uint64, explain bool, a
 			}
 			aggs[i] = to
 		} else {
-			if i >= len(aggFuncs) {
-				return nil, fmt.Errorf("no agg func for legacy aggregation %d", i)
+			if i >= len(reqAggs) || len(reqAggs[i].Fields) > 0 {
+				return nil, fmt.Errorf("aggregation %d is answered in the legacy format by a store that does not support multi-field aggregations", i)
 			}
-			aggs[i] = legacyBinsToQPR(agg.Timeseries, aggFuncs[i])
+			aggs[i] = legacyBinsToQPR(agg.Timeseries, reqAggs[i].Func)
 		}
 
 		aggs[i].NotExists = agg.NotExists
@@ -650,11 +651,14 @@ func aggValuesToQPR(from *storeapi.SearchResponse_AggValues) (seq.AggregatableSa
 		tokenRows = column.Len()
 		tokens[i] = column
 	}
-	fn, err := from.Func.ToAggFunc()
-	if err != nil {
-		return seq.AggregatableSamples{}, fmt.Errorf("invalid aggregation func: %w", err)
+	if len(from.Fields) == 0 {
+		return seq.AggregatableSamples{}, fmt.Errorf("field slots are missing")
 	}
-	agg := seq.NewAggregatableSamplesFromColumns(fn, tokens)
+	columns := make([]seq.AggValueColumns, len(from.Fields))
+	for i, f := range from.Fields {
+		columns[i] = seq.AggValueColumnsFromMask(f.ColumnsMask)
+	}
+	agg := seq.NewAggregatableSamplesFromColumns(columns, tokens)
 	if len(from.Mids) > 0 {
 		mids, err := seq.UnpackInt64Column(from.Mids)
 		if err != nil {
@@ -666,56 +670,61 @@ func aggValuesToQPR(from *storeapi.SearchResponse_AggValues) (seq.AggregatableSa
 		agg.MIDs = mids
 	}
 
-	values := &agg.Values
-	columns := fn.RequiredValueColumns()
-	if columns.Totals {
-		totals, err := seq.UnpackInt64Column(from.Totals)
-		if err != nil {
-			return seq.AggregatableSamples{}, err
+	for i, f := range from.Fields {
+		values := &agg.Values[i]
+		slotColumns := columns[i]
+		if slotColumns.Totals {
+			totals, err := seq.UnpackInt64Column(f.Totals)
+			if err != nil {
+				return seq.AggregatableSamples{}, fmt.Errorf("decode slot %d totals: %w", i, err)
+			}
+			if totals.Len() != tokenRows {
+				return seq.AggregatableSamples{}, fmt.Errorf("invalid slot %d totals length %d; want %d", i, totals.Len(), tokenRows)
+			}
+			values.Totals = totals
 		}
-		values.Totals = totals
-	}
-	if columns.NotExists {
-		notExists, err := seq.UnpackInt64Column(from.NotExists)
-		if err != nil {
-			return seq.AggregatableSamples{}, err
+		if slotColumns.NotExists {
+			notExists, err := seq.UnpackInt64Column(f.NotExists)
+			if err != nil {
+				return seq.AggregatableSamples{}, fmt.Errorf("decode slot %d not exists: %w", i, err)
+			}
+			values.NotExists = notExists
 		}
-		values.NotExists = notExists
-	}
-	if columns.Sums {
-		sums, err := seq.UnpackFloat64Column(from.Sums)
-		if err != nil {
-			return seq.AggregatableSamples{}, err
+		if slotColumns.Sums {
+			sums, err := seq.UnpackFloat64Column(f.Sums)
+			if err != nil {
+				return seq.AggregatableSamples{}, fmt.Errorf("decode slot %d sums: %w", i, err)
+			}
+			values.Sums = sums
 		}
-		values.Sums = sums
-	}
-	if columns.Mins {
-		mins, err := seq.UnpackFloat64Column(from.Mins)
-		if err != nil {
-			return seq.AggregatableSamples{}, err
+		if slotColumns.Mins {
+			mins, err := seq.UnpackFloat64Column(f.Mins)
+			if err != nil {
+				return seq.AggregatableSamples{}, fmt.Errorf("decode slot %d mins: %w", i, err)
+			}
+			values.Mins = mins
 		}
-		values.Mins = mins
-	}
-	if columns.Maxs {
-		maxs, err := seq.UnpackFloat64Column(from.Maxs)
-		if err != nil {
-			return seq.AggregatableSamples{}, err
+		if slotColumns.Maxs {
+			maxs, err := seq.UnpackFloat64Column(f.Maxs)
+			if err != nil {
+				return seq.AggregatableSamples{}, fmt.Errorf("decode slot %d maxs: %w", i, err)
+			}
+			values.Maxs = maxs
 		}
-		values.Maxs = maxs
-	}
-	if columns.Quantiles {
-		quantiles, err := seq.UnpackArraysColumn[float64](from.Quantiles)
-		if err != nil {
-			return seq.AggregatableSamples{}, err
+		if slotColumns.Quantiles {
+			quantiles, err := seq.UnpackArraysColumn[float64](f.Quantiles)
+			if err != nil {
+				return seq.AggregatableSamples{}, fmt.Errorf("decode slot %d quantiles: %w", i, err)
+			}
+			values.Quantiles = quantiles
 		}
-		values.Quantiles = quantiles
-	}
-	if columns.UniqueIDs {
-		uniqueIDs, err := seq.UnpackArraysColumn[uint32](from.UniqueIds)
-		if err != nil {
-			return seq.AggregatableSamples{}, err
+		if slotColumns.UniqueIDs {
+			uniqueIDs, err := seq.UnpackArraysColumn[uint32](f.UniqueIds)
+			if err != nil {
+				return seq.AggregatableSamples{}, fmt.Errorf("decode slot %d unique ids: %w", i, err)
+			}
+			values.UniqueIDs = uniqueIDs
 		}
-		values.UniqueIDs = uniqueIDs
 	}
 	return *agg, nil
 }
@@ -736,7 +745,7 @@ func legacyBinsToQPR(from []*storeapi.SearchResponse_Bin, fn seq.AggFunc) seq.Ag
 
 	to := seq.NewAggregatableSamples(fn, 1, len(bins))
 	for i := range bins {
-		to.AppendSamples([]string{bins[i].Bin.Token}, bins[i].Bin.MID, bins[i].Samples)
+		to.AppendSamples([]string{bins[i].Bin.Token}, bins[i].Bin.MID, []seq.SamplesContainer{bins[i].Samples})
 	}
 	return *to
 }

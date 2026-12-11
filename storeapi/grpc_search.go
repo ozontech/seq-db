@@ -323,7 +323,7 @@ func aggValuesToLegacyProto(dst *storeapi.SearchResponse_Agg, fromAgg *seq.Aggre
 		mids = fromAgg.MIDs.NewIter()
 		mids.Next()
 	}
-	samples := fromAgg.Values.NewSamplesIter()
+	samples := fromAgg.Values[0].NewSamplesIter()
 	samples.Next()
 	for ; tokens != nil && tokens.Next(); samples.Next() {
 		token := string(tokens.Value())
@@ -369,34 +369,41 @@ func legacyHistogramProto(hist *seq.SamplesContainer) *storeapi.SearchResponse_H
 }
 
 func aggValuesToProto(from *seq.AggregatableSamples) *storeapi.SearchResponse_AggValues {
-	values := &from.Values
-	encoded := &storeapi.SearchResponse_AggValues{Func: storeapi.MustProtoAggFunc(values.Func)}
+	encoded := &storeapi.SearchResponse_AggValues{}
 	for i := range from.Tokens {
 		encoded.Tokens = append(encoded.Tokens, from.Tokens[i].Pack())
 	}
 	if from.MIDs != nil {
 		encoded.Mids = from.MIDs.Pack()
 	}
-	columns := values.Func.RequiredValueColumns()
-	if columns.Totals {
+	for i := range from.Values {
+		values := &from.Values[i]
+		encoded.Fields = append(encoded.Fields, aggFieldValuesToProto(values))
+	}
+	return encoded
+}
+
+func aggFieldValuesToProto(values *seq.AggValues) *storeapi.SearchResponse_AggFieldValues {
+	encoded := &storeapi.SearchResponse_AggFieldValues{ColumnsMask: values.Columns.Mask()}
+	if values.Columns.Totals {
 		encoded.Totals = values.Totals.Pack()
 	}
-	if columns.NotExists {
+	if values.Columns.NotExists {
 		encoded.NotExists = values.NotExists.Pack()
 	}
-	if columns.Sums {
+	if values.Columns.Sums {
 		encoded.Sums = values.Sums.Pack()
 	}
-	if columns.Mins {
+	if values.Columns.Mins {
 		encoded.Mins = values.Mins.Pack()
 	}
-	if columns.Maxs {
+	if values.Columns.Maxs {
 		encoded.Maxs = values.Maxs.Pack()
 	}
-	if columns.Quantiles {
+	if values.Columns.Quantiles {
 		encoded.Quantiles = values.Quantiles.Pack()
 	}
-	if columns.UniqueIDs {
+	if values.Columns.UniqueIDs {
 		encoded.UniqueIds = values.UniqueIDs.Pack()
 	}
 	return encoded
@@ -415,6 +422,10 @@ func aggQueriesFromProto(aggs []*storeapi.AggQuery) ([]processor.AggQuery, error
 }
 
 func aggQueryFromProto(aggQuery *storeapi.AggQuery) (processor.AggQuery, error) {
+	if len(aggQuery.Fields) > 0 {
+		return multiFieldAggQueryFromProto(aggQuery)
+	}
+
 	// 'groupBy' is required for Count and Unique.
 	if aggQuery.GroupBy == "" && (aggQuery.Func == storeapi.AggFunc_AGG_FUNC_COUNT || aggQuery.Func == storeapi.AggFunc_AGG_FUNC_UNIQUE) {
 		return processor.AggQuery{}, fmt.Errorf("%w: groupBy is required for %s func", consts.ErrInvalidAggQuery, aggQuery.Func)
@@ -467,6 +478,53 @@ func aggQueryFromProto(aggQuery *storeapi.AggQuery) (processor.AggQuery, error) 
 	}, nil
 }
 
+func multiFieldAggQueryFromProto(aggQuery *storeapi.AggQuery) (processor.AggQuery, error) {
+	// 'groupBy' is required for multi-field aggregations.
+	if aggQuery.GroupBy == "" {
+		return processor.AggQuery{}, fmt.Errorf("%w: groupBy is required for multi-field aggregation", consts.ErrInvalidAggQuery)
+	}
+
+	fields := make([]processor.AggField, 0, len(aggQuery.Fields))
+	for _, f := range aggQuery.Fields {
+		aggFunc, err := f.Func.ToAggFunc()
+		if err != nil {
+			return processor.AggQuery{}, err
+		}
+		if len(f.Quantiles) == 0 && aggFunc == seq.AggFuncQuantile {
+			return processor.AggQuery{}, fmt.Errorf("%w: expect an argument for Quantile func", consts.ErrInvalidAggQuery)
+		}
+		var field *parser.Literal
+		if f.Field != "" {
+			field = &parser.Literal{
+				Field: f.Field,
+				Terms: searchAll,
+			}
+		}
+		fields = append(fields, processor.AggField{
+			Field:     field,
+			Func:      aggFunc,
+			Quantiles: f.Quantiles,
+		})
+	}
+
+	aggOrder, err := aggQuery.Order.ToAggOrder()
+	if err != nil {
+		return processor.AggQuery{}, err
+	}
+
+	return processor.AggQuery{
+		GroupBy: &parser.Literal{
+			Field: aggQuery.GroupBy,
+			Terms: searchAll,
+		},
+		Interval: aggQuery.Interval,
+		Limit:    aggQuery.Limit,
+		Order:    aggOrder,
+		OrderBy:  aggQuery.OrderBy,
+		Fields:   fields,
+	}, nil
+}
+
 var searchAll = []parser.Term{{
 	Kind: parser.TermSymbol, Data: aggAsteriskFilter,
 }}
@@ -478,6 +536,10 @@ func (s *aggQueryMarshaler) MarshalLogObject(enc zapcore.ObjectEncoder) error {
 	enc.AddString("groupBy", s.GroupBy)
 	enc.AddString("func", s.Func.String())
 	enc.AddInt("quantiles_count", len(s.Quantiles))
+	for i, f := range s.Fields {
+		enc.AddString(fmt.Sprintf("field_%d", i), f.Field)
+		enc.AddString(fmt.Sprintf("field_%d_func", i), f.Func.String())
+	}
 	return nil
 }
 
