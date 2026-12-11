@@ -177,8 +177,12 @@ func (fm *FracManager) AcquireFractionsInRange(from, to seq.MID) (List, func()) 
 	return fm.lc.registry.acquireFractionsInRange(from, to)
 }
 
-func (fm *FracManager) AcquireFractionsFunc(pred func(frac.Fraction) bool) (List, []func()) {
-	return fm.lc.registry.acquireFractionsFunc(pred)
+func (fm *FracManager) Epochs() map[uint64]uint64 {
+	return fm.lc.registry.epochs()
+}
+
+func (fm *FracManager) AcquireEpoch(epoch uint64) ([]*sealed.Sealed, func(), bool) {
+	return fm.lc.registry.acquireEpoch(epoch)
 }
 
 func (fm *FracManager) OldestOpenEpoch() uint64 {
