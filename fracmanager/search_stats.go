@@ -24,6 +24,9 @@ type searchStats struct {
 	total         time.Duration
 	semaphoreWait time.Duration
 
+	skipped   int
+	skipCheck time.Duration
+
 	min     time.Duration
 	fastest string
 
@@ -103,6 +106,17 @@ func (s *searchStats) addToTracer(tr *querytracer.Tracer) {
 	})
 }
 
+func (s *searchStats) addSkipIndexToTracer(tr *querytracer.Tracer) {
+	if !tr.Enabled() {
+		return
+	}
+
+	tr.AddChildWithSpan(&querytracer.Span{
+		Message:  fmt.Sprintf("skip index check: %d fractions skipped", s.skipped),
+		Duration: s.skipCheck,
+	})
+}
+
 func (s *searchStats) zapFields() []zap.Field {
 	return []zap.Field{
 		zap.Int("search_iterations", s.iterations),
@@ -111,6 +125,8 @@ func (s *searchStats) zapFields() []zap.Field {
 		zap.Strings("fracs_matched_sample", s.matchedNames),
 		zap.Int("fracs_unmatched", s.unmatched),
 		zap.Strings("fracs_unmatched_sample", s.unmatchedNames),
+		zap.Int("fracs_skipped", s.skipped),
+		zap.Int64("skip_check_ms", s.skipCheck.Milliseconds()),
 		zap.Int64("semaphore_wait_ms", s.semaphoreWait.Milliseconds()),
 		zap.Int64("frac_search_total_ms", s.total.Milliseconds()),
 		zap.Int64("frac_search_min_ms", s.min.Milliseconds()),

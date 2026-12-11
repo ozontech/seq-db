@@ -32,6 +32,7 @@ type SearchConfig struct {
 	MaxQprMemory          int // max heap memory a single QPR can use (bytes). 0 if no limit set.
 	RequestsLimit         uint64
 	LogThreshold          time.Duration
+	SkipIndex             bool
 	Async                 asyncsearcher.AsyncSearcherConfig
 }
 
@@ -98,7 +99,12 @@ type GrpcV1 struct {
 	inflightBulks atomic.Int64
 }
 
-func NewGrpcV1(cfg APIConfig, fracManager *fracmanager.FracManager, mappingProvider MappingProvider) *GrpcV1 {
+func NewGrpcV1(
+	cfg APIConfig,
+	fracManager *fracmanager.FracManager,
+	mappingProvider MappingProvider,
+	skipper fracmanager.Skipper,
+) *GrpcV1 {
 	g := &GrpcV1{
 		config:          cfg,
 		fracManager:     fracManager,
@@ -109,6 +115,7 @@ func NewGrpcV1(cfg APIConfig, fracManager *fracmanager.FracManager, mappingProvi
 				FractionsPerIteration: cfg.Search.FractionsPerIteration,
 				SlowLogThreshold:      cfg.Search.LogThreshold,
 				MaxQprMemory:          cfg.Search.MaxQprMemory,
+				Skipper:               skipper,
 			}),
 		},
 		fetchData: fetchData{

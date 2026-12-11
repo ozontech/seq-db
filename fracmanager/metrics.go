@@ -154,6 +154,13 @@ var (
 		Help:      "Number of sub-searches executed per search query",
 	})
 
+	skipIndexFractions = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "seq_db_store",
+		Subsystem: "search",
+		Name:      "skip_index_fractions_total",
+		Help:      "Fractions of queries checked against skip indexes by result (skipped, searched)",
+	}, []string{"result"})
+
 	// fraction lifecycle metrics
 	sealsTotal = promauto.NewCounter(prometheus.CounterOpts{
 		Namespace: "seq_db",

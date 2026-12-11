@@ -24,6 +24,7 @@ type SearcherCfg struct {
 	FractionsPerIteration int
 	SlowLogThreshold      time.Duration
 	MaxQprMemory          int // max heap memory a single QPR can use. 0 if no limit set
+	Skipper               Skipper
 }
 
 type Searcher struct {
@@ -34,6 +35,9 @@ type Searcher struct {
 func NewSearcher(maxWorkersNum int, cfg SearcherCfg) *Searcher {
 	if maxWorkersNum <= 0 {
 		logger.Panic("invalid workers value")
+	}
+	if cfg.Skipper == nil {
+		cfg.Skipper = NoSkipper{}
 	}
 	return &Searcher{
 		sem: make(chan struct{}, maxWorkersNum),
@@ -48,6 +52,14 @@ func (s *Searcher) SearchDocs(ctx context.Context, fracs []frac.Fraction, params
 		return nil, err
 	}
 
+	var (
+		stats       searchStats
+		qprMemUsage int
+	)
+
+	plan := s.cfg.Skipper.Plan(params.AST)
+	remainingFracs = s.skipFracs(plan, remainingFracs, &stats)
+
 	origLimit := params.Limit
 	scanAll := params.IsScanAllRequest()
 
@@ -60,11 +72,6 @@ func (s *Searcher) SearchDocs(ctx context.Context, fracs []frac.Fraction, params
 	if fracsChunkSize == 0 {
 		fracsChunkSize = len(remainingFracs)
 	}
-
-	var (
-		stats       searchStats
-		qprMemUsage int
-	)
 
 	for len(remainingFracs) > 0 && (scanAll || params.Limit > 0) {
 		chunk := remainingFracs.Shift(fracsChunkSize)
@@ -91,6 +98,12 @@ func (s *Searcher) SearchDocs(ctx context.Context, fracs []frac.Fraction, params
 
 	stats.addToTracer(tr)
 	searchSubSearches.Observe(float64(stats.iterations))
+
+	if _, noop := plan.(NoSkipPlan); !noop {
+		stats.addSkipIndexToTracer(tr)
+		skipIndexFractions.WithLabelValues("skipped").Add(float64(stats.skipped))
+		skipIndexFractions.WithLabelValues("searched").Add(float64(stats.fracs()))
+	}
 
 	took := time.Since(start)
 	if s.cfg.SlowLogThreshold != 0 && took >= s.cfg.SlowLogThreshold {
@@ -205,4 +218,49 @@ func (s *Searcher) fracSearch(ctx context.Context, params processor.SearchParams
 		}
 	}()
 	return f.Search(ctx, params)
+}
+
+func (s *Searcher) skipFracs(plan SkipPlan, fracs List, stats *searchStats) List {
+	if _, noop := plan.(NoSkipPlan); noop {
+		return fracs
+	}
+
+	start := time.Now()
+
+	index := make(map[uint64]int)
+	var epochs []uint64
+	for _, f := range fracs {
+		epoch := f.Info().Epoch
+		if _, ok := index[epoch]; !ok {
+			index[epoch] = len(epochs)
+			epochs = append(epochs, epoch)
+		}
+	}
+
+	var (
+		wg   sync.WaitGroup
+		sem  = make(chan struct{}, cap(s.sem))
+		skip = make([]bool, len(epochs))
+	)
+
+	for i, epoch := range epochs {
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			skip[i] = plan.Check(epoch)
+		})
+	}
+	wg.Wait()
+
+	kept := make(List, 0, len(fracs))
+	for _, f := range fracs {
+		if !skip[index[f.Info().Epoch]] {
+			kept = append(kept, f)
+		}
+	}
+
+	stats.skipped = len(fracs) - len(kept)
+	stats.skipCheck = time.Since(start)
+
+	return kept
 }
