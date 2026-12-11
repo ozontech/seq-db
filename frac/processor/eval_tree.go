@@ -266,11 +266,11 @@ func evalMultiFieldAgg(
 			return nil, err
 		}
 		fieldAggs[slot] = newValueFieldAggregator(
-			columns[slot], fieldIterator, false, collectSamples[slot], columns[slot].UniqueIDs,
+			columns[slot], fieldIterator, false, collectSamples[slot], columns[slot].UniqueIDs, limits,
 		)
 	}
 
-	return NewMultiFieldAggregator(groupIterator, fieldAggs, extractMID, limits, false), nil
+	return NewMultiFieldAggregator(groupIterator, fieldAggs, extractMID, false), nil
 }
 
 func releaseFieldAggs(fieldAggs []FieldAggregator) {

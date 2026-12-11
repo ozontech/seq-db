@@ -49,8 +49,6 @@ type TwoSourceAggregator struct {
 	// extractMID will be used for building time series.
 	extractMID ExtractMIDFunc
 	midsBuf    []seq.MID
-	// limits enforces upper bound constraints on how many unique values we parse and hold in memory
-	limits AggLimits
 }
 
 func NewGroupAndFieldAggregator(
@@ -58,20 +56,19 @@ func NewGroupAndFieldAggregator(
 	fn ExtractMIDFunc, collectSamples bool, collectValues bool,
 	limits AggLimits,
 ) *TwoSourceAggregator {
-	fieldAgg := newValueFieldAggregator(aggFunc.RequiredValueColumns(), fieldIterator, true, collectSamples, collectValues)
-	return NewMultiFieldAggregator(groupByIterator, []FieldAggregator{fieldAgg}, fn, limits, true)
+	fieldAgg := newValueFieldAggregator(aggFunc.RequiredValueColumns(), fieldIterator, true, collectSamples, collectValues, limits)
+	return NewMultiFieldAggregator(groupByIterator, []FieldAggregator{fieldAgg}, fn, true)
 }
 
 func NewMultiFieldAggregator(
 	groupByIterator *SourcedNodeIterator, fields []FieldAggregator,
-	fn ExtractMIDFunc, limits AggLimits, legacyNotExists bool,
+	fn ExtractMIDFunc, legacyNotExists bool,
 ) *TwoSourceAggregator {
 	return &TwoSourceAggregator{
 		groupBy:         NewTokenCachingSourcedNodeIterator(groupByIterator),
 		fields:          fields,
 		legacyNotExists: legacyNotExists,
 		extractMID:      fn,
-		limits:          limits,
 	}
 }
 
@@ -115,21 +112,20 @@ func (n *TwoSourceAggregator) Aggregate() (seq.AggregatableSamples, error) {
 
 	slotCnt := len(n.fields)
 	bins := make(map[seq.AggBin][]*seq.SamplesContainer, n.groupBy.UniqueSources())
-	getContainers := func(bin seq.AggBin) []*seq.SamplesContainer {
-		containers, ok := bins[bin]
-		if !ok {
-			containers = make([]*seq.SamplesContainer, slotCnt)
-			for i := range containers {
-				containers[i] = seq.NewSamplesContainers()
-			}
-			bins[bin] = containers
-		}
-		return containers
-	}
-
 	pool := newValuePoolBuilder(slotCnt)
 	for slot, f := range n.fields {
-		err := f.populate(n.groupBy, slot, getContainers, &pool, n.limits.MaxFieldValues)
+		getContainers := func(bin seq.AggBin) *seq.SamplesContainer {
+			containers, ok := bins[bin]
+			if !ok {
+				containers = make([]*seq.SamplesContainer, slotCnt)
+				for i := range containers {
+					containers[i] = seq.NewSamplesContainers()
+				}
+				bins[bin] = containers
+			}
+			return containers[slot]
+		}
+		err := f.populate(n.groupBy, getContainers, pool.forSlot(slot))
 		if err != nil {
 			return seq.AggregatableSamples{}, err
 		}
@@ -171,13 +167,13 @@ func (n *TwoSourceAggregator) Release() {
 type FieldAggregator interface {
 	next(lids []node.LID, groupSources []int, mids []seq.MID) (int64, error)
 	populate(
-		groupBy *TokenCachingSourcedNodeIterator, slot int,
-		getContainers func(seq.AggBin) []*seq.SamplesContainer,
-		pool *valuePoolBuilder, maxFieldValues int,
+		groupBy *TokenCachingSourcedNodeIterator,
+		getContainers func(seq.AggBin) *seq.SamplesContainer,
+		pool *slotValuePool,
 	) error
 	prefetchTokenValues()
-	release()
 	valueColumns() seq.AggValueColumns
+	release()
 }
 
 // ValueFieldAggregator computes the aggregation state of a single field slot. If we compute a few aggregates for a single field,
@@ -186,6 +182,7 @@ type FieldAggregator interface {
 type ValueFieldAggregator struct {
 	columns        seq.AggValueColumns
 	field          *TokenCachingSourcedNodeIterator
+	limits         AggLimits
 	collectNumeric bool
 	collectSamples bool
 	collectValues  bool
@@ -199,11 +196,12 @@ type ValueFieldAggregator struct {
 
 func newValueFieldAggregator(
 	columns seq.AggValueColumns, fieldIterator *SourcedNodeIterator,
-	legacy bool, collectSamples bool, collectValues bool,
+	legacy bool, collectSamples bool, collectValues bool, limits AggLimits,
 ) *ValueFieldAggregator {
 	return &ValueFieldAggregator{
 		columns:          columns,
 		field:            NewTokenCachingSourcedNodeIterator(fieldIterator),
+		limits:           limits,
 		legacyNotExists:  legacy,
 		collectNumeric:   columns.Sums || columns.Mins || columns.Maxs,
 		collectSamples:   collectSamples,
@@ -265,13 +263,13 @@ func (f *ValueFieldAggregator) prefetchTokenValues() {
 }
 
 func (f *ValueFieldAggregator) populate(
-	groupBy *TokenCachingSourcedNodeIterator, slot int,
-	getContainers func(seq.AggBin) []*seq.SamplesContainer,
-	pool *valuePoolBuilder, maxFieldValues int,
+	groupBy *TokenCachingSourcedNodeIterator,
+	getContainers func(seq.AggBin) *seq.SamplesContainer,
+	pool *slotValuePool,
 ) error {
 	for groupBySource, cnt := range f.groupByNotExists {
 		container := getContainers(seq.AggBin{Token: groupBy.ValueBySource(groupBySource)})
-		container[slot].NotExists = cnt
+		container.NotExists = cnt
 	}
 
 	for bin, cnt := range f.countBySource {
@@ -289,22 +287,22 @@ func (f *ValueFieldAggregator) populate(
 
 			// The same token can appear multiple times,
 			// so we need to insert the num cnt times.
-			container[slot].InsertNTimes(num, cnt)
+			container.InsertNTimes(num, cnt)
 			if f.collectSamples {
-				container[slot].InsertSampleNTimes(num, cnt)
+				container.InsertSampleNTimes(num, cnt)
 			}
 		}
 
 		if f.collectValues {
-			poolIdx, err := pool.intern(slot, value, maxFieldValues)
+			poolIdx, err := pool.intern(value, f.limits.MaxFieldValues)
 			if err != nil {
 				return err
 			}
 			if f.collectNumeric {
 				// The numeric part owns Total, record the value without contributing to it.
-				container[slot].AddValueIndex(poolIdx)
+				container.AddValueIndex(poolIdx)
 			} else {
-				container[slot].InsertValueIndex(poolIdx, cnt)
+				container.InsertValueIndex(poolIdx, cnt)
 			}
 		}
 	}
@@ -352,13 +350,13 @@ func (f *CountFieldAggregator) next(lids []node.LID, groupSources []int, mids []
 func (f *CountFieldAggregator) prefetchTokenValues() {}
 
 func (f *CountFieldAggregator) populate(
-	groupBy *TokenCachingSourcedNodeIterator, slot int,
-	getContainers func(seq.AggBin) []*seq.SamplesContainer,
-	_ *valuePoolBuilder, _ int,
+	groupBy *TokenCachingSourcedNodeIterator,
+	getContainers func(seq.AggBin) *seq.SamplesContainer,
+	_ *slotValuePool,
 ) error {
 	for bin, cnt := range f.counts {
 		container := getContainers(seq.AggBin{MID: bin.MID, Token: groupBy.ValueBySource(bin.Source)})
-		container[slot].Total = cnt
+		container.Total = cnt
 	}
 	return nil
 }
@@ -380,17 +378,28 @@ func newValuePoolBuilder(slots int) valuePoolBuilder {
 	return valuePoolBuilder{indexes: make([]map[string]uint32, slots)}
 }
 
-func (b *valuePoolBuilder) intern(slot int, value string, maxValues int) (uint32, error) {
-	index := b.indexes[slot]
+func (b *valuePoolBuilder) forSlot(slot int) *slotValuePool {
+	return &slotValuePool{builder: b, slot: slot}
+}
+
+type slotValuePool struct {
+	builder *valuePoolBuilder
+	slot    int
+}
+
+func (p *slotValuePool) intern(value string, maxValues int) (uint32, error) {
+	slot := p.slot
+	builder := p.builder
+	index := builder.indexes[slot]
 	if index == nil {
 		index = make(map[string]uint32)
-		b.indexes[slot] = index
+		builder.indexes[slot] = index
 	}
 	if poolIdx, exists := index[value]; exists {
 		return poolIdx, nil
 	}
-	poolIdx := uint32(len(b.values))
-	b.values = append(b.values, value)
+	poolIdx := uint32(len(builder.values))
+	builder.values = append(builder.values, value)
 	index[value] = poolIdx
 	if maxValues > 0 && len(index) > maxValues {
 		return 0, consts.ErrTooManyFieldValues
