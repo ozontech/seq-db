@@ -168,7 +168,7 @@ type FieldAggregator interface {
 	next(lids []node.LID, groupSources []int, mids []seq.MID) (int64, error)
 	populate(
 		groupBy *TokenCachingSourcedNodeIterator,
-		getContainers func(seq.AggBin) *seq.SamplesContainer,
+		getContainer func(seq.AggBin) *seq.SamplesContainer,
 		pool *slotValuePool,
 	) error
 	prefetchTokenValues()
@@ -264,17 +264,17 @@ func (f *ValueFieldAggregator) prefetchTokenValues() {
 
 func (f *ValueFieldAggregator) populate(
 	groupBy *TokenCachingSourcedNodeIterator,
-	getContainers func(seq.AggBin) *seq.SamplesContainer,
+	getContainer func(seq.AggBin) *seq.SamplesContainer,
 	pool *slotValuePool,
 ) error {
 	for groupBySource, cnt := range f.groupByNotExists {
-		container := getContainers(seq.AggBin{Token: groupBy.ValueBySource(groupBySource)})
+		container := getContainer(seq.AggBin{Token: groupBy.ValueBySource(groupBySource)})
 		container.NotExists = cnt
 	}
 
 	for bin, cnt := range f.countBySource {
 		// Name of the group, for example, it can be service name.
-		container := getContainers(seq.AggBin{MID: bin.MID, Token: groupBy.ValueBySource(bin.Source.GroupBySource)})
+		container := getContainer(seq.AggBin{MID: bin.MID, Token: groupBy.ValueBySource(bin.Source.GroupBySource)})
 
 		// For example, for a value named "request_duration" it can be "42.13"
 		value := f.field.ValueBySource(bin.Source.FieldSource)
@@ -351,11 +351,11 @@ func (f *CountFieldAggregator) prefetchTokenValues() {}
 
 func (f *CountFieldAggregator) populate(
 	groupBy *TokenCachingSourcedNodeIterator,
-	getContainers func(seq.AggBin) *seq.SamplesContainer,
+	getContainer func(seq.AggBin) *seq.SamplesContainer,
 	_ *slotValuePool,
 ) error {
 	for bin, cnt := range f.counts {
-		container := getContainers(seq.AggBin{MID: bin.MID, Token: groupBy.ValueBySource(bin.Source)})
+		container := getContainer(seq.AggBin{MID: bin.MID, Token: groupBy.ValueBySource(bin.Source)})
 		container.Total = cnt
 	}
 	return nil
