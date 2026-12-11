@@ -413,7 +413,6 @@ func (src *ActiveSealingSource) saveDocs(docs iter.Seq2[Document, error]) error 
 	if err != nil {
 		return err
 	}
-	defer sdocsFile.Close()
 
 	bw := bytespool.AcquireWriterSize(sdocsFile, int(units.MiB))
 	defer bytespool.ReleaseWriter(bw)

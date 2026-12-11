@@ -98,7 +98,7 @@ Resource allocation settings.
 | `resources.reader_workers` | int | runtime.GOMAXPROCS | Number of workers for readers pool. By default this setting is equal to runtime.GOMAXPROCS |
 | `resources.search_workers` | int | runtime.GOMAXPROCS | Number of workers for searchers pool. By default this setting is equal to runtime.GOMAXPROCS |
 | `resources.cache_size` | Bytes | 30% of available RAM | Maxium size of cache. By default this setting is equal to 30% of available RAM |
-| `resources.sort_docs_cache_size` | Bytes | - | Size of the sorted documents cache. When `docs_sorting.field` is set, the cache is not used and this value is the total size of raw documents that fractions being sorted may load into memory at once; required in that case |
+| `resources.sort_docs_cache_size` | Bytes | - | Size of the sorted documents cache. When `docs_sorting.field` is set, the cache is not used and this value is the total size of raw documents that fractions being sorted may load into memory at once; required in that case. All uncompressed documents of the sortable fraction must fit within this limit, otherwise sealing fails |
 | `resources.skip_fsync` | bool | `false` | Whether to skip fsync operations |
 
 ## Compression Configuration
