@@ -165,14 +165,17 @@ func (n *TwoSourceAggregator) Release() {
 	n.groupBy.Release()
 }
 
+// FieldAggregator is used multi-field aggregations in TwoSourceAggregator. Each field slot has a single field aggregator.
+// For example, consider the query max(rps), avg(request_ms), min(rps), count() by service. We will create 3 FieldAggregator
+// structs: ValueFieldAggregator for rps, ValueFieldAggregator for request_ms and CountFieldAggregator.
 type FieldAggregator interface {
 	next(lids []node.LID, groupSources []int, mids []seq.MID) (int64, error)
-	prefetchTokenValues()
 	populate(
 		groupBy *TokenCachingSourcedNodeIterator, slot int,
 		getContainers func(seq.AggBin) []*seq.SamplesContainer,
 		pool *valuePoolBuilder, maxFieldValues int,
 	) error
+	prefetchTokenValues()
 	release()
 	valueColumns() seq.AggValueColumns
 }
@@ -181,13 +184,13 @@ type FieldAggregator interface {
 // then a single ValueFieldAggregator is created for both computes, i.e. a single ValueFieldAggregator can compute both
 // avg(f) and min(f).
 type ValueFieldAggregator struct {
-	columns seq.AggValueColumns
-	field   *TokenCachingSourcedNodeIterator
+	columns        seq.AggValueColumns
+	field          *TokenCachingSourcedNodeIterator
+	collectNumeric bool
+	collectSamples bool
+	collectValues  bool
 	// legacyNotExists calculates top-level not_exists same as TwoSourceAggregator did for single-field agg - docs which do not have both group and field are not counted in not_exists
 	legacyNotExists bool
-	collectNumeric  bool
-	collectSamples  bool
-	collectValues   bool
 	// groupByNotExists is the map to count non-existent groups by source.
 	groupByNotExists map[uint32]int64
 	// countBySource map to count occurrences by histogram source.
@@ -208,27 +211,6 @@ func newValueFieldAggregator(
 		groupByNotExists: make(map[uint32]int64),
 		countBySource:    make(map[AggBin[twoSources]]int64),
 	}
-}
-
-type CountFieldAggregator struct {
-	columns seq.AggValueColumns
-	// counts keeps per group source (and time bin) document counts for the count slot.
-	counts map[AggBin[uint32]]int64
-}
-
-func newCountFieldAggregator(columns seq.AggValueColumns) *CountFieldAggregator {
-	return &CountFieldAggregator{
-		columns: columns,
-		counts:  make(map[AggBin[uint32]]int64),
-	}
-}
-
-func (f *ValueFieldAggregator) valueColumns() seq.AggValueColumns {
-	return f.columns
-}
-
-func (f *CountFieldAggregator) valueColumns() seq.AggValueColumns {
-	return f.columns
 }
 
 // next consumes a batch of lids. It returns the number of documents without a
@@ -329,8 +311,27 @@ func (f *ValueFieldAggregator) populate(
 	return nil
 }
 
+func (f *ValueFieldAggregator) valueColumns() seq.AggValueColumns {
+	return f.columns
+}
+
 func (f *ValueFieldAggregator) release() {
 	f.field.Release()
+}
+
+// CountFieldAggregator used as a FieldAggregator in multi-field aggs if the corresponding field slot is count func.
+// Example: max(rps), count() by service. We create a CountFieldAggregator for count() expression.
+type CountFieldAggregator struct {
+	columns seq.AggValueColumns
+	// counts keeps per group source (and time bin) document counts for the count slot.
+	counts map[AggBin[uint32]]int64
+}
+
+func newCountFieldAggregator(columns seq.AggValueColumns) *CountFieldAggregator {
+	return &CountFieldAggregator{
+		columns: columns,
+		counts:  make(map[AggBin[uint32]]int64),
+	}
 }
 
 func (f *CountFieldAggregator) next(lids []node.LID, groupSources []int, mids []seq.MID) (int64, error) {
@@ -360,6 +361,10 @@ func (f *CountFieldAggregator) populate(
 		container[slot].Total = cnt
 	}
 	return nil
+}
+
+func (f *CountFieldAggregator) valueColumns() seq.AggValueColumns {
+	return f.columns
 }
 
 func (f *CountFieldAggregator) release() {}
