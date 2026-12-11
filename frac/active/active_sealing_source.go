@@ -102,6 +102,7 @@ func NewActiveSealingSource(active *Active, params frac.SealParams, memoryLimite
 		if err != nil {
 			return nil, err
 		}
+		src.info.Sorting = &frac.SortingInfo{Enabled: true, Field: active.Config.SortDocsField}
 	}
 
 	return &src, nil
