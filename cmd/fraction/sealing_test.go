@@ -32,7 +32,7 @@ func sealAndDecode(
 	fracName := filepath.Join(t.TempDir(), "frac_000001")
 	r := strings.NewReader(strings.Join(docs, "\n"))
 
-	err := sealFraction(fracName, mappingPath, r, docsPerDocBlock)
+	err := sealFraction(fracName, mappingPath, r, docsPerDocBlock, frac.Config{SkipSortDocs: true})
 	require.NoError(t, err)
 
 	for _, suffix := range []string{
@@ -203,7 +203,7 @@ func TestSealFailures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fracName := filepath.Join(t.TempDir(), "frac_000001")
 
-			err := sealFraction(fracName, "", strings.NewReader(tt.in), defaultDocsPerDocBlock)
+			err := sealFraction(fracName, "", strings.NewReader(tt.in), defaultDocsPerDocBlock, frac.Config{SkipSortDocs: true})
 			assert.Error(t, err)
 		})
 	}
@@ -229,7 +229,7 @@ func TestSealCustomMapping(t *testing.T) {
 func TestSealMissingMapping(t *testing.T) {
 	fracName := filepath.Join(t.TempDir(), "frac_000001")
 
-	err := sealFraction(fracName, filepath.Join(t.TempDir(), "no_such_mapping.yaml"), strings.NewReader(`{}`), defaultDocsPerDocBlock)
+	err := sealFraction(fracName, filepath.Join(t.TempDir(), "no_such_mapping.yaml"), strings.NewReader(`{}`), defaultDocsPerDocBlock, frac.Config{SkipSortDocs: true})
 	assert.Error(t, err)
 }
 
@@ -240,8 +240,38 @@ func TestSealInvalidMapping(t *testing.T) {
 
 	fracName := filepath.Join(t.TempDir(), "frac_000001")
 
-	err = sealFraction(fracName, mapping, strings.NewReader(`{}`), defaultDocsPerDocBlock)
+	err = sealFraction(fracName, mapping, strings.NewReader(`{}`), defaultDocsPerDocBlock, frac.Config{SkipSortDocs: true})
 	assert.Error(t, err)
+}
+
+func TestSealSorted(t *testing.T) {
+	aOld := `{"timestamp":"2024-01-01T10:00:01.000Z","service":"a"}`
+	b := `{"timestamp":"2024-01-01T10:00:02.000Z","service":"b"}`
+	aNew := `{"timestamp":"2024-01-01T10:00:03.000Z","service":"a"}`
+
+	for _, tc := range []struct {
+		name     string
+		cfg      frac.Config
+		expected []string
+	}{
+		{name: "no sorting", cfg: frac.Config{SkipSortDocs: true}, expected: []string{aOld, b, aNew}},
+		{name: "by timestamp", expected: []string{aNew, b, aOld}},
+		{name: "by field", cfg: frac.Config{SortDocsField: "service"}, expected: []string{aNew, aOld, b}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fracName := filepath.Join(t.TempDir(), "frac_000001")
+			err := sealFraction(fracName, "", strings.NewReader(strings.Join([]string{aOld, b, aNew}, "\n")), defaultDocsPerDocBlock, tc.cfg)
+			require.NoError(t, err)
+
+			content := &collectedContent{t: t}
+			require.NoError(t, decodeFraction(fracName, kindDoc, content))
+			docs := make([]string, 0, len(content.Docs))
+			for _, d := range content.Docs {
+				docs = append(docs, d.Doc)
+			}
+			assert.Equal(t, tc.expected, docs)
+		})
+	}
 }
 
 func generateDocs(n int) []string {

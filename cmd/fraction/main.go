@@ -5,6 +5,8 @@ import (
 	"os"
 
 	"gopkg.in/alecthomas/kingpin.v2"
+
+	"github.com/ozontech/seq-db/frac"
 )
 
 var decodableSections = decodableKinds
@@ -19,8 +21,10 @@ func (c *cmdDecode) run() error {
 }
 
 type cmdSeal struct {
-	frac    string
-	mapping string
+	frac      string
+	mapping   string
+	sort      bool
+	sortField string
 }
 
 func (c *cmdSeal) run() error {
@@ -29,6 +33,7 @@ func (c *cmdSeal) run() error {
 		c.mapping,
 		os.Stdin,
 		defaultDocsPerDocBlock,
+		frac.Config{SkipSortDocs: !c.sort && c.sortField == "", SortDocsField: c.sortField},
 	)
 }
 
@@ -53,6 +58,7 @@ func (c *cmdSeal) run() error {
 //
 // > cat docs.jsonl | go run ./cmd/fraction/... seal <frac>
 // > cat docs.jsonl | go run ./cmd/fraction/... seal --mapping=mapping.yaml <frac>
+// > cat docs.jsonl | go run ./cmd/fraction/... seal --sort-field=service <frac>
 func main() {
 	app := kingpin.New("fraction", "seals and decodes seq-db fractions")
 
@@ -68,6 +74,8 @@ func main() {
 	seal.Arg("frac", "base file name of a fraction (without file suffix)").Required().StringVar(&sealCmd.frac)
 	seal.Flag("mapping", "path to mapping YAML to use instead of the built-in default").
 		ExistingFileVar(&sealCmd.mapping)
+	seal.Flag("sort", "sort documents by timestamp").BoolVar(&sealCmd.sort)
+	seal.Flag("sort-field", "sort documents by keyword field, then by timestamp; implies --sort").StringVar(&sealCmd.sortField)
 
 	switch kingpin.MustParse(app.Parse(os.Args[1:])) {
 	case decode.FullCommand():
