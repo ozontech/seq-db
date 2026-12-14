@@ -57,6 +57,10 @@ func parseSeqQLFieldFilter(lex *lexer, mapping seq.Mapping) (*ASTNode, error) {
 		return nil, fmt.Errorf("missing filter value for field %q", fieldName)
 	}
 
+	if t == seq.TokenizerTypeExists {
+		return parseExistsSearchFilter(lex, fieldName)
+	}
+
 	caseSensitive := config.CaseSensitive
 	if fieldName == seq.TokenExists {
 		caseSensitive = true
@@ -112,6 +116,21 @@ func parseSeqQLFieldFilter(lex *lexer, mapping seq.Mapping) (*ASTNode, error) {
 		return nil, err
 	}
 	return ast, nil
+}
+
+func parseExistsSearchFilter(lex *lexer, fieldName string) (*ASTNode, error) {
+	value, err := parseCompositeToken(lex)
+	if err != nil {
+		return nil, fmt.Errorf("parsing filter value for field %q: %s", fieldName, err)
+	}
+	if value != string(wildcardRune) {
+		return nil, fmt.Errorf("field %q is indexed only by existence, only \"*\" is supported", fieldName)
+	}
+
+	return &ASTNode{Value: &Literal{
+		Field: seq.TokenExists,
+		Terms: []Term{newTextTerm(fieldName)},
+	}}, nil
 }
 
 func parseFulltextSearchFilter(lex *lexer, fieldName string, t seq.TokenizerType, caseSensitive bool) (*ASTNode, error) {

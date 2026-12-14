@@ -267,6 +267,42 @@ func TestParseSeqQLNotIndexed(t *testing.T) {
 	require.Equal(t, `field "not_indexed_field" is not indexed`, err.Error())
 }
 
+func TestSeqQLExistsMapping(t *testing.T) {
+	t.Parallel()
+
+	mapping := seq.Mapping{
+		"exists_field": seq.NewSingleType(seq.TokenizerTypeExists, "", 0),
+	}
+
+	test := func(query, expected string) {
+		t.Helper()
+		seqql, err := ParseSeqQL(query, mapping)
+		require.NoError(t, err)
+		require.Equal(t, expected, seqql.SeqQLString())
+	}
+
+	test(`exists_field:*`, `_exists_:exists_field`)
+	test(`exists_field:"*"`, `_exists_:exists_field`)
+	test(`_exists_:exists_field`, `_exists_:exists_field`)
+}
+
+func TestSeqQLExistsMappingValueError(t *testing.T) {
+	t.Parallel()
+
+	mapping := seq.Mapping{
+		"exists_field": seq.NewSingleType(seq.TokenizerTypeExists, "", 0),
+	}
+
+	for _, query := range []string{
+		`exists_field:""`,
+		`exists_field:value`,
+		`exists_field:in(*, value)`,
+	} {
+		_, err := ParseSeqQL(query, mapping)
+		require.EqualError(t, err, `field "exists_field" is indexed only by existence, only "*" is supported`)
+	}
+}
+
 func TestParseSeqQLError(t *testing.T) {
 	t.Parallel()
 
