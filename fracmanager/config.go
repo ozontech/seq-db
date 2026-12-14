@@ -3,12 +3,8 @@ package fracmanager
 import (
 	"time"
 
-	"go.uber.org/zap"
-
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
-	"github.com/ozontech/seq-db/logger"
-	"github.com/ozontech/seq-db/util"
 )
 
 type Config struct {
@@ -91,25 +87,9 @@ func FillConfigWithDefault(config *Config) *Config {
 		config.ReplayWorkers = consts.DefaultReplayWorkers
 	}
 
-	if config.Fraction.SortDocsField == "" && !config.Fraction.SkipSortDocs {
-		const (
-			SdocsCacheSizeMultiplier = 8
-			SdocsCacheSizeMaxRatio   = 0.8
-		)
-
-		if config.SortCacheSize > config.CacheSize {
-			logger.Fatal("cache size misconfiguration",
-				zap.Float64("total_cache_size_mb", util.SizeToUnit(config.CacheSize, "mb")),
-				zap.Float64("sort_cache_size_mb", util.SizeToUnit(config.SortCacheSize, "mb")))
-		}
-
-		// Set defaults.
-		if config.SortCacheSize == 0 {
-			config.SortCacheSize = config.FracSize * SdocsCacheSizeMultiplier
-			if config.SortCacheSize > config.CacheSize {
-				config.SortCacheSize = uint64(float64(config.CacheSize) * 0.8)
-			}
-		}
+	if !config.Fraction.SkipSortDocs && config.SortCacheSize == 0 {
+		const SdocsCacheSizeMultiplier = 8
+		config.SortCacheSize = config.FracSize * SdocsCacheSizeMultiplier
 	}
 
 	return config

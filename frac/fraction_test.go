@@ -2778,7 +2778,6 @@ func (s *FractionTestSuite) newActive(bulks ...[]string) *active.Active {
 		s.activeIndexer,
 		storage.NewReadLimiter(1, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
-		cache.NewConcurrentCache[[]byte](nil, nil),
 		s.config,
 		testSkipMaskProvider{},
 	)
@@ -2910,7 +2909,6 @@ func (s *ActiveReplayedFractionTestSuite) Replay(f *active.Active) frac.Fraction
 		fracFileName,
 		s.activeIndexer,
 		storage.NewReadLimiter(1, nil),
-		cache.NewConcurrentCache[[]byte](nil, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		&frac.Config{},
 		testSkipMaskProvider{},

@@ -110,7 +110,6 @@ func BenchmarkIndexer(b *testing.B) {
 		idx,
 		storage.NewReadLimiter(1, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
-		cache.NewConcurrentCache[[]byte](nil, nil),
 		&frac.Config{},
 		testSkipMaskProvider{},
 	)
@@ -143,7 +142,6 @@ func TestIndexerDuplicateIDWithinBulk(t *testing.T) {
 		filepath.Join(t.TempDir(), "test"),
 		idx,
 		storage.NewReadLimiter(1, nil),
-		cache.NewConcurrentCache[[]byte](nil, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		&frac.Config{},
 		testSkipMaskProvider{},
