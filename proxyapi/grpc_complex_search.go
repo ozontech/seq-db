@@ -80,13 +80,23 @@ func (g *grpcV1) ComplexSearch(
 func aggregationArgsFromProto(aggs []*seqproxyapi.AggQuery) []seq.AggregateArgs {
 	args := make([]seq.AggregateArgs, len(aggs))
 	for i, agg := range aggs {
+		var fields []seq.AggFieldArg
+		for _, f := range agg.Fields {
+			fields = append(fields, seq.AggFieldArg{
+				Field:     f.Field,
+				Func:      f.Func.MustAggFunc(),
+				Quantiles: f.Quantiles,
+			})
+		}
 		args[i] = seq.AggregateArgs{
 			Func:                 agg.Func.MustAggFunc(),
 			Quantiles:            agg.Quantiles,
 			SkipWithoutTimestamp: agg.Interval != nil,
-			AggLimit: seq.AggLimit{
-				Limit: agg.Limit,
-				Order: agg.Order.MustAggOrder(),
+			Fields:               seq.FieldsArgs(fields),
+			Limit: seq.AggLimit{
+				Limit:   agg.Limit,
+				Order:   agg.Order.MustAggOrder(),
+				OrderBy: agg.OrderBy,
 			},
 		}
 	}
@@ -205,10 +215,22 @@ func shouldUseStreamSearch(useStreamSearch bool, req *seqproxyapi.ComplexSearchR
 	if hasAggLimit(req.Aggs) {
 		return false
 	}
+	if hasMultiFieldAggs(req.Aggs) {
+		return false
+	}
 	if (req.Hist != nil && req.Hist.Interval != "") || len(req.Aggs) > 1 {
 		return false
 	}
 	return true
+}
+
+func hasMultiFieldAggs(aggs []*seqproxyapi.AggQuery) bool {
+	for _, agg := range aggs {
+		if len(agg.Fields) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func buildStreamSearchReqFromComplexSearchReq(

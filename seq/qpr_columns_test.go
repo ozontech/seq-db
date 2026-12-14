@@ -777,8 +777,8 @@ func TestEmptyAggregatableSamplesPerFunc(t *testing.T) {
 	} {
 		agg := NewAggregatableSamples(fn, 1, 0)
 		require.Len(t, agg.Tokens, 1)
-		require.NotNil(t, agg.Values.Totals)
-		require.NotNil(t, agg.Values.NotExists)
+		require.NotNil(t, agg.Values[0].Totals)
+		require.NotNil(t, agg.Values[0].NotExists)
 
 		result := agg.Aggregate(AggregateArgs{Func: fn, Quantiles: []float64{0.5}})
 		require.Emptyf(t, result.Buckets, "func %d", fn)

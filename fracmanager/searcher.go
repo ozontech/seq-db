@@ -56,7 +56,7 @@ func (s *Searcher) SearchDocs(ctx context.Context, fracs []frac.Fraction, params
 		Aggs:      make([]seq.AggregatableSamples, len(params.AggQ)),
 	}
 	for i, query := range params.AggQ {
-		total.Aggs[i] = *seq.NewAggregatableSamples(query.Func, 1, 0)
+		total.Aggs[i] = *seq.NewAggregatableSamplesSlots(query.ValueColumns(), 1, 0)
 	}
 
 	fracsChunkSize := s.cfg.FractionsPerIteration

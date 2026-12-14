@@ -277,7 +277,7 @@ func TestSearcher_MergeAggregations(t *testing.T) {
 	assert.Equal(t, 2, qpr.Aggs[0].Count())
 
 	agg := qpr.Aggs[0]
-	samples := agg.Values.NewSamplesIter()
+	samples := agg.Values[0].NewSamplesIter()
 	samples.Next()
 	assert.Equal(t, int64(7), samples.Samples().Total)
 	assert.Equal(t, float64(107), samples.Samples().Sum)
@@ -359,11 +359,11 @@ func newFakeQPRWithAgg(rows ...fakeAggRow) *seq.QPR {
 	agg := seq.NewAggregatableSamples(seq.AggFuncSum, 1, len(rows))
 	for _, row := range rows {
 		agg.Tokens[0].Append([]byte(row.token))
-		agg.Values.Totals.Append(row.total)
-		agg.Values.NotExists.Append(0)
-		agg.Values.Sums.Append(row.sum)
-		agg.Values.Mins.Append(row.min)
-		agg.Values.Maxs.Append(row.max)
+		agg.Values[0].Totals.Append(row.total)
+		agg.Values[0].NotExists.Append(0)
+		agg.Values[0].Sums.Append(row.sum)
+		agg.Values[0].Mins.Append(row.min)
+		agg.Values[0].Maxs.Append(row.max)
 	}
 	return &seq.QPR{
 		Aggs: []seq.AggregatableSamples{*agg},
