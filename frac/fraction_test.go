@@ -67,6 +67,13 @@ var testMappingYAML = []byte(`mapping-list:
     name: level
   - type: text
     name: message
+  - type: object
+    name: object_field
+    mapping-list:
+      - type: keyword
+        name: level
+      - type: keyword
+        name: service
   - type: keyword
     name: pod
   - type: keyword
@@ -77,6 +84,12 @@ var testMappingYAML = []byte(`mapping-list:
     name: service
   - type: keyword
     name: source
+  - type: tags
+    name: tags_field
+  - type: keyword
+    name: tags_field.level
+  - type: keyword
+    name: tags_field.service
   - type: nested
     name: spans
     mapping-list:
@@ -232,6 +245,38 @@ func (s *FractionTestSuite) TestSearchMatchAll() {
 		// Documents 2 and 3 have no level token in their metas at all.
 		{Name: "_not_exists", Value: 2},
 	})
+}
+
+func (s *FractionTestSuite) TestSearchObject() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:25Z","object_field":{"level":"info","service":"api"}}`,
+		`{"timestamp":"2000-01-01T13:00:32Z","object_field":{"level":"error","service":"backend"}}`,
+		`{"timestamp":"2000-01-01T13:00:43Z","message":"no object field"}`,
+	}
+
+	s.insertDocuments(docs)
+
+	s.AssertSearch("object_field.level:info", docs, []int{0})
+	s.AssertSearch("object_field.service:api", docs, []int{0})
+	s.AssertSearch("object_field.level:error", docs, []int{1})
+	s.AssertSearch("_exists_:object_field.level", docs, []int{1, 0})
+	s.AssertSearch("NOT object_field.level:*", docs, []int{2})
+}
+
+func (s *FractionTestSuite) TestSearchTags() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:25Z","tags_field":[{"key":"level","value":"info"},{"key":"service","value":"api"}]}`,
+		`{"timestamp":"2000-01-01T13:00:32Z","tags_field":[{"key":"level","value":"error"},{"key":"service","value":"backend"}]}`,
+		`{"timestamp":"2000-01-01T13:00:43Z","tags_field":[{"key":"other","value":"value"}]}`,
+	}
+
+	s.insertDocuments(docs)
+
+	s.AssertSearch("tags_field.level:info", docs, []int{0})
+	s.AssertSearch("tags_field.service:api", docs, []int{0})
+	s.AssertSearch("tags_field.level:error", docs, []int{1})
+	s.AssertSearch("_exists_:tags_field.level", docs, []int{1, 0})
+	s.AssertSearch("NOT tags_field.level:*", docs, []int{2})
 }
 
 func (s *FractionTestSuite) TestSearchMatchAllDegenerateWindows() {
