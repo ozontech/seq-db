@@ -42,6 +42,12 @@ type Info struct {
 	SealingTime  uint64                `json:"sealing_time"`
 	Epoch        uint64                `json:"epoch,omitempty"`
 	Distribution *seq.MIDsDistribution `json:"distribution"`
+	Sorting      *SortingInfo          `json:"sorting,omitempty"`
+}
+
+type SortingInfo struct {
+	Enabled bool   `json:"enabled"`
+	Field   string `json:"field,omitempty"`
 }
 
 func NewInfo(filename string, docsOnDisk, metaOnDisk uint64) *Info {

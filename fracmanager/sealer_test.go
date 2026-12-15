@@ -93,7 +93,7 @@ func defaultSealingParams() frac.SealParams {
 }
 
 func BenchmarkSealing_NoSort(b *testing.B) {
-	runSealingBench(b, &frac.Config{SkipSortDocs: true})
+	runSealingBench(b, &frac.Config{})
 }
 
 func BenchmarkSealing_WithSort(b *testing.B) {

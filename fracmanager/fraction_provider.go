@@ -54,7 +54,7 @@ func newFractionProvider(
 	skipMaskProvider skipMaskProvider,
 ) *fractionProvider {
 	var sortDocsLimiter *frac.MemoryLimiter
-	if cfg != nil && !cfg.Fraction.SkipSortDocs && cfg.SortCacheSize > 0 {
+	if cfg != nil && cfg.Fraction.EnableSortDocs && cfg.SortCacheSize > 0 {
 		sortDocsLimiter = frac.NewMemoryLimiter(cfg.SortCacheSize)
 	}
 	return &fractionProvider{
@@ -134,7 +134,7 @@ func (fp *fractionProvider) nextFractionID() string {
 	return ulid.MustNew(ulid.Timestamp(time.Now()), fp.ulidEntropy).String()
 }
 
-func (fp *fractionProvider) fractionName() string {
+func (fp *fractionProvider) generateFractionName() string {
 	filePath := fileBasePattern + fp.nextFractionID()
 	return filepath.Join(fp.config.DataDir, filePath)
 }
@@ -142,7 +142,7 @@ func (fp *fractionProvider) fractionName() string {
 // CreateActive creates a new active fraction with auto-generated filename
 // Filename pattern: base_pattern + ULID
 func (fp *fractionProvider) CreateActive() *active.Active {
-	return fp.NewActive(fp.fractionName())
+	return fp.NewActive(fp.generateFractionName())
 }
 
 // Seal converts an active fraction to a sealed one
