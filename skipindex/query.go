@@ -8,18 +8,18 @@ import (
 	"github.com/ozontech/seq-db/util/blockedbloom"
 )
 
-type Plan struct {
+type queryPlan struct {
 	root     *parser.ASTNode
 	literals map[string][]*parser.Literal
 }
 
-type Verdict struct {
-	Skip   bool
+type verdict struct {
+	skip   bool
 	absent map[parser.Token]struct{}
 }
 
-func NewPlan(root *parser.ASTNode) *Plan {
-	p := Plan{
+func newQueryPlan(root *parser.ASTNode) *queryPlan {
+	p := queryPlan{
 		root:     root,
 		literals: make(map[string][]*parser.Literal),
 	}
@@ -32,13 +32,13 @@ func NewPlan(root *parser.ASTNode) *Plan {
 	return &p
 }
 
-func (p *Plan) Check(index *EpochFile) (Verdict, error) {
-	v := Verdict{absent: make(map[parser.Token]struct{})}
+func (p *queryPlan) check(index *EpochFile) (verdict, error) {
+	v := verdict{absent: make(map[parser.Token]struct{})}
 
 	for name, literals := range p.literals {
 		field, reader, err := index.Filter(name)
 		if err != nil {
-			return Verdict{}, err
+			return verdict{}, err
 		}
 
 		if reader == nil {
@@ -48,7 +48,7 @@ func (p *Plan) Check(index *EpochFile) (Verdict, error) {
 		for _, literal := range literals {
 			ok, err := mayContain(field, reader, literal)
 			if err != nil {
-				return Verdict{}, fmt.Errorf("check field %q: %w", name, err)
+				return verdict{}, fmt.Errorf("check field %q: %w", name, err)
 			}
 
 			if !ok {
@@ -57,11 +57,11 @@ func (p *Plan) Check(index *EpochFile) (Verdict, error) {
 		}
 	}
 
-	v.Skip = v.empty(p.root)
+	v.skip = v.empty(p.root)
 	return v, nil
 }
 
-func (p *Plan) collect(node *parser.ASTNode) {
+func (p *queryPlan) collect(node *parser.ASTNode) {
 	for _, child := range node.Children {
 		p.collect(child)
 	}
@@ -72,7 +72,7 @@ func (p *Plan) collect(node *parser.ASTNode) {
 	}
 }
 
-func (v Verdict) empty(node *parser.ASTNode) bool {
+func (v verdict) empty(node *parser.ASTNode) bool {
 	switch token := node.Value.(type) {
 	case *parser.Literal:
 		_, ok := v.absent[token]
@@ -86,7 +86,7 @@ func (v Verdict) empty(node *parser.ASTNode) bool {
 	}
 }
 
-func (v Verdict) emptyLogical(logical *parser.Logical, children []*parser.ASTNode) bool {
+func (v verdict) emptyLogical(logical *parser.Logical, children []*parser.ASTNode) bool {
 	switch logical.Operator {
 	case parser.LogicalAnd:
 		return v.empty(children[0]) || v.empty(children[1])
