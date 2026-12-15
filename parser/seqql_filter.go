@@ -156,7 +156,7 @@ func parseFulltextSearchFilter(lex *lexer, fieldName string, t seq.TokenizerType
 		return buildAndTree(tokens), nil
 
 	default:
-		panic(fmt.Errorf("BUG: unexpected index type: %d", t))
+		return nil, fmt.Errorf("field %q has unsupported index type %q", fieldName, seq.TokenTypesToNames[t])
 	}
 }
 

@@ -429,8 +429,8 @@ func TestParseSeqQLError(t *testing.T) {
 	test(`keyword:ip_range(192.168.1.2,,192.168.1.3)`, `parsing 'ip_range' filter: unexpected symbol ","`)
 
 	// Test filter `re`.
-	test(`keyword:re()`, "parsing `re` filter: invalid syntax")
-	test(`keyword:re(")`, "parsing `re` filter: invalid syntax")
+	test(`keyword:re()`, "parsing `re` filter: expected double-quoted regular expression")
+	test(`keyword:re(")`, "parsing `re` filter: expected double-quoted regular expression")
 	test(`keyword:re(""invalid)`, "parsing `re` filter: expected ')', got \"invalid\"")
 	test(`keyword:re("[invalid")`, "parsing `re` filter: invalid expression for `re` filter: error parsing regexp: missing closing ]: `[invalid`")
 	test(`keyword:re("invalid)")`, "parsing `re` filter: invalid expression for `re` filter: error parsing regexp: unexpected ): `invalid)`")
