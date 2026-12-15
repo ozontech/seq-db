@@ -124,7 +124,7 @@ func parseExistsSearchFilter(lex *lexer, fieldName string) (*ASTNode, error) {
 		return nil, fmt.Errorf("parsing filter value for field %q: %s", fieldName, err)
 	}
 	if value != string(wildcardRune) {
-		return nil, fmt.Errorf("field %q is indexed only by existence, only \"*\" is supported: %q:*", fieldName, fieldName)
+		return nil, fmt.Errorf(`field %q is indexed only by existence, the following queries are supported: %q:*, _exists_:%s`, fieldName, fieldName, fieldName)
 	}
 
 	return &ASTNode{Value: &Literal{

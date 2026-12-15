@@ -299,7 +299,7 @@ func TestSeqQLExistsMappingValueError(t *testing.T) {
 		`exists_field:in(*, value)`,
 	} {
 		_, err := ParseSeqQL(query, mapping)
-		require.EqualError(t, err, `field "exists_field" is indexed only by existence, only "*" is supported: "exists_field":*`)
+		require.EqualError(t, err, `field "exists_field" is indexed only by existence, the following queries are supported: "exists_field":*, _exists_:exists_field`)
 	}
 }
 
