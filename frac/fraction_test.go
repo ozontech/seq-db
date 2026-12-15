@@ -129,7 +129,7 @@ func (s *FractionTestSuite) TearDownSuiteCommon() {
 }
 
 func (s *FractionTestSuite) SetupTestCommon() {
-	s.config = &frac.Config{SortDocsField: s.sortDocsField}
+	s.config = &frac.Config{EnableSortDocs: s.sortDocsField != "", SortDocsField: s.sortDocsField}
 	s.config.Search.QueryOptimization = frac.QueryOptimizationConfig{
 		BatchExecution: frac.BatchExecutionConfig{
 			Enabled:       true,
@@ -2936,7 +2936,6 @@ func (s *ActiveReplayedFractionTestSuite) SetupSuite() {
 func (s *ActiveReplayedFractionTestSuite) SetupTest() {
 	s.SetupTestCommon()
 	// Setting this flags allows to keep meta and docs files on disk after Active.Release() is called
-	s.config.SkipSortDocs = true
 	s.config.KeepWalFile = true
 
 	s.insertDocuments = func(bulks ...[]string) {
