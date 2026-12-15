@@ -13,6 +13,7 @@ import (
 	"github.com/ozontech/seq-db/fracmanager"
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/metric"
+	"github.com/ozontech/seq-db/skipindex"
 	"github.com/ozontech/seq-db/skipmaskmanager"
 	"github.com/ozontech/seq-db/storage/s3"
 )
@@ -33,6 +34,7 @@ type Store struct {
 
 	SkipMaskManager    *skipmaskmanager.SkipMaskManager
 	CompactionExecutor *compaction.Executor
+	SkipIndexBuilder   *skipindex.Builder
 
 	isStopped atomic.Bool
 }
@@ -42,6 +44,7 @@ type StoreConfig struct {
 	FracManager           fracmanager.Config
 	SkipMaskManagerConfig skipmaskmanager.Config
 	Compaction            compaction.Config
+	SkipIndex             skipindex.Config
 }
 
 func (c *StoreConfig) setDefaults() error {
@@ -53,6 +56,9 @@ func (c *StoreConfig) setDefaults() error {
 	}
 	if c.SkipMaskManagerConfig.DataDir == "" {
 		c.SkipMaskManagerConfig.DataDir = path.Join(c.FracManager.DataDir, "skipmasks")
+	}
+	if c.SkipIndex.DataDir == "" {
+		c.SkipIndex.DataDir = path.Join(c.FracManager.DataDir, "skipindexes")
 	}
 	return nil
 }
@@ -68,10 +74,22 @@ func NewStore(
 		return nil, err
 	}
 
+	lastEpoch, err := skipindex.LastEpoch(c.SkipIndex.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("loading skip indexes error: %w", err)
+	}
+	c.FracManager.EpochLowerBound = max(c.FracManager.EpochLowerBound, lastEpoch)
+
 	skipMaskManager := skipmaskmanager.New(ctx, c.SkipMaskManagerConfig, skipMaskParams, mappingProvider)
 	fracManager, stop, err := fracmanager.New(ctx, &c.FracManager, s3cli, skipMaskManager)
 	if err != nil {
 		return nil, fmt.Errorf("loading fractions error: %w", err)
+	}
+
+	skipIndexBuilder, err := skipindex.NewBuilder(ctx, fracManager, c.SkipIndex)
+	if err != nil {
+		stop()
+		return nil, fmt.Errorf("loading skip indexes error: %w", err)
 	}
 
 	planner := compaction.NewPlanner(ctx, fracManager, c.Compaction)
@@ -88,6 +106,7 @@ func NewStore(
 		fracManagerStop:    stop,
 		SkipMaskManager:    skipMaskManager,
 		CompactionExecutor: executor,
+		SkipIndexBuilder:   skipIndexBuilder,
 		isStopped:          atomic.Bool{},
 	}, nil
 }
@@ -111,6 +130,7 @@ func (s *Store) Stop() {
 	defer cancel()
 
 	s.grpcServer.Stop(ctx)
+	s.SkipIndexBuilder.Stop()
 	s.fracManagerStop()
 	s.SkipMaskManager.Stop()
 	s.CompactionExecutor.Stop()
