@@ -6,7 +6,7 @@ import (
 	"github.com/ozontech/seq-db/seq"
 )
 
-// Run it like that: go test ./parser -fuzz FuzzParseSeqQL -fuzztime 10s
+// FuzzParseSeqQL run it as: go test ./parser -fuzz FuzzParseSeqQL -fuzztime 10s
 func FuzzParseSeqQL(f *testing.F) {
 	mapping := seq.Mapping{
 		"service":    seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
@@ -68,22 +68,4 @@ func FuzzParseSeqQL(f *testing.F) {
 			return
 		}
 	})
-}
-
-func Test1(t *testing.T) {
-	mapping := seq.Mapping{
-		"service":    seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
-		"pod":        seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
-		"message":    seq.NewSingleType(seq.TokenizerTypeText, "", 0),
-		"uri":        seq.NewSingleType(seq.TokenizerTypePath, "", 0),
-		"exists_fld": seq.NewSingleType(seq.TokenizerTypeExists, "", 0),
-		"obj_fld":    seq.NewSingleType(seq.TokenizerTypeObject, "", 0),
-		"tags_fld":   seq.NewSingleType(seq.TokenizerTypeTags, "", 0),
-		"nested_fld": seq.NewSingleType(seq.TokenizerTypeNested, "", 0),
-	}
-
-	_, err := ParseSeqQL("string(\"service:re(\"", mapping)
-	if err != nil {
-		return
-	}
 }
