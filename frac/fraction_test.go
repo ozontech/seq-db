@@ -209,7 +209,7 @@ func (s *FractionTestSuite) TestSearchExists() {
 
 	s.insertDocuments(docs)
 
-	s.AssertSearch("pod(\"service:re(\")", docs, []int{2, 0})
+	s.AssertSearch("exists_field:*", docs, []int{2, 0})
 	s.AssertSearch("_exists_:exists_field", docs, []int{2, 0})
 	s.AssertSearch("NOT exists_field:*", docs, []int{1})
 }
