@@ -303,7 +303,8 @@ type Config struct {
 	SkipIndex struct {
 		// Mode specifies how skip indexes are used:
 		// "off" disables them, "build" builds and rotates them
-		// without using them in search.
+		// without using them in search, "on" also skips fractions
+		// of epochs that cannot match a search query.
 		Mode SkipIndexMode `config:"mode" default:"off"`
 		// BuildDelay specifies how long to wait after the newest fraction
 		// of a closed epoch was created before building its skip index.
@@ -450,6 +451,7 @@ type SkipIndexMode string
 const (
 	SkipIndexModeOff   SkipIndexMode = "off"
 	SkipIndexModeBuild SkipIndexMode = "build"
+	SkipIndexModeOn    SkipIndexMode = "on"
 )
 
 type SkipIndexField struct {

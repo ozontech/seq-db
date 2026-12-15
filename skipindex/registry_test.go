@@ -96,11 +96,10 @@ func TestSkipper(t *testing.T) {
 	r.publish(testEpochFile(t, 1, testFields{"service": {"api"}}))
 	t.Cleanup(r.removeAll)
 
-	// There is no literal text to look up, so there is no plan.
-	assert.Nil(t, r.Plan(testQuery(t, `*`)))
+	// There is no literal text to look up, so nothing is skipped.
+	assert.False(t, r.Plan(testQuery(t, `*`)).Check(1))
 
 	plan := r.Plan(testQuery(t, `service:store`))
-	require.NotNil(t, plan)
 
 	// The skip index of epoch 1 rejects the query.
 	assert.True(t, plan.Check(1))

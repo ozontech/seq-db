@@ -92,6 +92,11 @@ func NewStore(
 		return nil, fmt.Errorf("loading skip indexes error: %w", err)
 	}
 
+	var skipper fracmanager.Skipper
+	if c.API.Search.SkipIndex {
+		skipper = skipIndexBuilder.Skipper()
+	}
+
 	planner := compaction.NewPlanner(ctx, fracManager, c.Compaction)
 	executor := compaction.NewExecutor(c.Compaction.Workers, c.FracManager.SealParams, planner)
 
@@ -101,7 +106,7 @@ func NewStore(
 		Config: c,
 		// We will set grpcAddr later in Start()
 		grpcAddr:           "",
-		grpcServer:         newGRPCServer(c.API, fracManager, mappingProvider),
+		grpcServer:         newGRPCServer(c.API, fracManager, mappingProvider, skipper),
 		FracManager:        fracManager,
 		fracManagerStop:    stop,
 		SkipMaskManager:    skipMaskManager,
