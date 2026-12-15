@@ -129,7 +129,7 @@ func setupPlannerManager(t *testing.T) (*fracmanager.FracManager, frac.SealParam
 		FracSize:  uint64(units.MiB),
 		TotalSize: uint64(10 * units.MiB),
 		CacheSize: uint64(units.MiB),
-		Fraction:  frac.Config{SkipSortDocs: true},
+		Fraction:  frac.Config{},
 	}
 	fm, stop, err := fracmanager.New(t.Context(), cfg, nil, testSkipMaskProvider{})
 	require.NoError(t, err)
