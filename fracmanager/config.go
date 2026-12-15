@@ -91,7 +91,7 @@ func FillConfigWithDefault(config *Config) *Config {
 		config.ReplayWorkers = consts.DefaultReplayWorkers
 	}
 
-	if config.Fraction.SortDocsField == "" && !config.Fraction.SkipSortDocs {
+	if config.Fraction.EnableSortDocs && config.Fraction.SortDocsField == "" {
 		const (
 			SdocsCacheSizeMultiplier = 8
 			SdocsCacheSizeMaxRatio   = 0.8

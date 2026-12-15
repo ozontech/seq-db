@@ -13,6 +13,7 @@ import (
 
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
+	"github.com/ozontech/seq-db/frac/sealed"
 )
 
 // sealAndDecode seals docs (one JSON document per element, empty elements
@@ -32,7 +33,7 @@ func sealAndDecode(
 	fracName := filepath.Join(t.TempDir(), "frac_000001")
 	r := strings.NewReader(strings.Join(docs, "\n"))
 
-	err := sealFraction(fracName, mappingPath, r, docsPerDocBlock, frac.Config{SkipSortDocs: true})
+	err := sealFraction(fracName, mappingPath, r, docsPerDocBlock, frac.Config{})
 	require.NoError(t, err)
 
 	for _, suffix := range []string{
@@ -203,7 +204,7 @@ func TestSealFailures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fracName := filepath.Join(t.TempDir(), "frac_000001")
 
-			err := sealFraction(fracName, "", strings.NewReader(tt.in), defaultDocsPerDocBlock, frac.Config{SkipSortDocs: true})
+			err := sealFraction(fracName, "", strings.NewReader(tt.in), defaultDocsPerDocBlock, frac.Config{})
 			assert.Error(t, err)
 		})
 	}
@@ -229,7 +230,7 @@ func TestSealCustomMapping(t *testing.T) {
 func TestSealMissingMapping(t *testing.T) {
 	fracName := filepath.Join(t.TempDir(), "frac_000001")
 
-	err := sealFraction(fracName, filepath.Join(t.TempDir(), "no_such_mapping.yaml"), strings.NewReader(`{}`), defaultDocsPerDocBlock, frac.Config{SkipSortDocs: true})
+	err := sealFraction(fracName, filepath.Join(t.TempDir(), "no_such_mapping.yaml"), strings.NewReader(`{}`), defaultDocsPerDocBlock, frac.Config{})
 	assert.Error(t, err)
 }
 
@@ -240,7 +241,7 @@ func TestSealInvalidMapping(t *testing.T) {
 
 	fracName := filepath.Join(t.TempDir(), "frac_000001")
 
-	err = sealFraction(fracName, mapping, strings.NewReader(`{}`), defaultDocsPerDocBlock, frac.Config{SkipSortDocs: true})
+	err = sealFraction(fracName, mapping, strings.NewReader(`{}`), defaultDocsPerDocBlock, frac.Config{})
 	assert.Error(t, err)
 }
 
@@ -253,10 +254,11 @@ func TestSealSorted(t *testing.T) {
 		name     string
 		cfg      frac.Config
 		expected []string
+		sorting  *frac.SortingInfo
 	}{
-		{name: "no sorting", cfg: frac.Config{SkipSortDocs: true}, expected: []string{aOld, b, aNew}},
-		{name: "by timestamp", expected: []string{aNew, b, aOld}},
-		{name: "by field", cfg: frac.Config{SortDocsField: "service"}, expected: []string{aNew, aOld, b}},
+		{name: "no sorting", cfg: frac.Config{}, expected: []string{aOld, b, aNew}},
+		{name: "by timestamp", cfg: frac.Config{EnableSortDocs: true}, expected: []string{aNew, b, aOld}, sorting: &frac.SortingInfo{Enabled: true}},
+		{name: "by field", cfg: frac.Config{EnableSortDocs: true, SortDocsField: "service"}, expected: []string{aNew, aOld, b}, sorting: &frac.SortingInfo{Enabled: true, Field: "service"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fracName := filepath.Join(t.TempDir(), "frac_000001")
@@ -270,6 +272,12 @@ func TestSealSorted(t *testing.T) {
 				docs = append(docs, d.Doc)
 			}
 			assert.Equal(t, tc.expected, docs)
+
+			raw, err := os.ReadFile(fracName + consts.InfoFileSuffix)
+			require.NoError(t, err)
+			var bi sealed.BlockInfo
+			require.NoError(t, bi.Unpack(raw))
+			assert.Equal(t, tc.sorting, bi.Info.Sorting)
 		})
 	}
 }
