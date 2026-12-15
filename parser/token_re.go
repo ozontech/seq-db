@@ -42,7 +42,7 @@ func parseReFilter(lex *lexer, fieldName string) (*Re, error) {
 	}
 
 	if err := lex.rawStringLiteral(); err != nil {
-		return nil, fmt.Errorf("expected double-quoted regular expression")
+		return nil, err
 	}
 
 	// TODO(dkharms): Split logic between lexer and parser.
