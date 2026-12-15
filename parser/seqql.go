@@ -312,9 +312,9 @@ again:
 // It does not unquote symbols, does not substitute wildcards.
 // It is used in `re` filter which works with user provided expression.
 func (l *lexer) rawStringLiteral() error {
-	//if len(l.q) == 0 {
-	//	return strconv.ErrSyntax
-	//}
+	if len(l.q) == 0 {
+		return strconv.ErrSyntax
+	}
 	if rune(l.q[0]) != '"' {
 		return strconv.ErrSyntax
 	}
