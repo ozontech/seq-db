@@ -13,6 +13,7 @@ import (
 	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/fracmanager"
 	"github.com/ozontech/seq-db/logger"
+	"github.com/ozontech/seq-db/metric"
 	"github.com/ozontech/seq-db/network/grpcutil"
 	"github.com/ozontech/seq-db/pkg/storeapi"
 	"github.com/ozontech/seq-db/tracing"
@@ -39,10 +40,12 @@ func newGRPCServer(cfg APIConfig, fracManager *fracmanager.FracManager, mappingP
 func initServer() *grpc.Server {
 	interceptors := []grpc.UnaryServerInterceptor{
 		grpcutil.StoreProtocolHeaderUnaryServerInterceptor(config.StoreProtocolVersion2),
+		grpcutil.RecoverUnaryInterceptor(metric.StorePanics),
 		grpcutil.ReturnToVTPoolUnaryServerInterceptor(),
 	}
 	streamInterceptors := []grpc.StreamServerInterceptor{
 		grpcutil.StoreProtocolHeaderStreamServerInterceptor(config.StoreProtocolVersion2),
+		grpcutil.RecoverStreamInterceptor(metric.StorePanics),
 	}
 	opts := []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(interceptors...),
