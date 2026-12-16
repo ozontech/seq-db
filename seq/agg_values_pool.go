@@ -301,6 +301,7 @@ func compactValuesPool(pool Column[[]byte], usedIDs map[uint32]struct{}) (Column
 	return builder.Column(), remap
 }
 
+// NormalizeValuesPool sorts the value pool and remaps unique IDs to the new ordinal positions.
 func NormalizeValuesPool(values *AggValues) {
 	if !values.Columns.UniqueIDs {
 		return
