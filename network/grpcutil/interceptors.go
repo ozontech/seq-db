@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"go.opencensus.io/trace"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -16,7 +17,6 @@ import (
 	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/logger"
-	"github.com/ozontech/seq-db/metric"
 	"github.com/ozontech/seq-db/tracing"
 	"github.com/ozontech/seq-db/util"
 )
@@ -44,7 +44,7 @@ func TraceUnaryInterceptor() grpc.UnaryServerInterceptor {
 	}
 }
 
-func RecoverUnaryInterceptor() grpc.UnaryServerInterceptor {
+func RecoverUnaryInterceptor(panicMetric prometheus.Counter) grpc.UnaryServerInterceptor {
 	return func(
 		ctx context.Context, req interface{}, info *grpc.UnaryServerInfo,
 		h grpc.UnaryHandler,
@@ -56,7 +56,7 @@ func RecoverUnaryInterceptor() grpc.UnaryServerInterceptor {
 					info.FullMethod,
 					r,
 				)
-				util.Recover(metric.IngestorPanics, recErr)
+				util.Recover(panicMetric, recErr)
 				err = status.Error(codes.Internal, recErr.Error())
 			}
 		}()
@@ -65,7 +65,7 @@ func RecoverUnaryInterceptor() grpc.UnaryServerInterceptor {
 	}
 }
 
-func RecoverStreamInterceptor() grpc.StreamServerInterceptor {
+func RecoverStreamInterceptor(panicMetric prometheus.Counter) grpc.StreamServerInterceptor {
 	return func(
 		srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo,
 		h grpc.StreamHandler,
@@ -77,7 +77,7 @@ func RecoverStreamInterceptor() grpc.StreamServerInterceptor {
 					info.FullMethod,
 					r,
 				)
-				util.Recover(metric.IngestorPanics, recErr)
+				util.Recover(panicMetric, recErr)
 				err = status.Error(codes.Internal, recErr.Error())
 			}
 		}()
