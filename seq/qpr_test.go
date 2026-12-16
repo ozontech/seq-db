@@ -19,7 +19,7 @@ func assertAggsEqual(t *testing.T, actual, expected []AggregatableSamples) {
 	for i := range actual {
 		require.Equal(t, aggRows(expected[i]), aggRows(actual[i]), "agg %d rows", i)
 		for slot := range expected[i].Values {
-			require.Equal(t, expected[i].Values[slot].ValuesPool, actual[i].Values[slot].ValuesPool, "agg %d slot %d values pool", i, slot)
+			require.Equal(t, expected[i].Values[slot].ValuesPoolStrings(), actual[i].Values[slot].ValuesPoolStrings(), "agg %d slot %d values pool", i, slot)
 		}
 		require.Equal(t, expected[i].NotExists, actual[i].NotExists, "agg %d not exists", i)
 	}
@@ -701,7 +701,7 @@ func aggSamplesFromMap(other map[string]uint64) AggregatableSamples {
 
 func pooledAgg(pool []string, rows ...testAggRow) AggregatableSamples {
 	result := testAgg(AggFuncUniqueCount, rows...)
-	result.Values[0].ValuesPool = pool
+	result.Values[0].ValuesPool = NewValuesPool(pool)
 	return result
 }
 
@@ -852,7 +852,7 @@ func TestMergeQPRsWithValuesPool(t *testing.T) {
 			for i, expAgg := range tc.exp.Aggs {
 				actualAgg := result.Aggs[i]
 
-				a.Equal(expAgg.Values[0].ValuesPool, actualAgg.Values[0].ValuesPool, "value pools do not match")
+				a.Equal(expAgg.Values[0].ValuesPoolStrings(), actualAgg.Values[0].ValuesPoolStrings(), "value pools do not match")
 				a.Equal(expAgg.NotExists, actualAgg.NotExists, "NotExists do not match")
 				a.Equal(columnRows(expAgg.MIDs), columnRows(actualAgg.MIDs), "bins count does not match")
 				a.True(slices.IsSortedFunc(aggRows(actualAgg), func(left, right testAggRow) int {
@@ -862,6 +862,31 @@ func TestMergeQPRsWithValuesPool(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestToCompressedSortsValuesPool(t *testing.T) {
+	qpr := &QPR{Aggs: []AggregatableSamples{
+		pooledAgg([]string{"c", "a", "b"}, uniqueRow("pod", 3, 0, 1, 2)),
+	}}
+
+	qpr.ToCompressed()
+
+	require.True(t, isCompressedValuesPool(qpr.Aggs[0].Values[0].ValuesPool))
+	require.Equal(t, []string{"a", "b", "c"}, qpr.Aggs[0].Values[0].ValuesPoolStrings())
+	require.Equal(t, [][]uint32{{0, 1, 2}}, uniqueIDsValues(qpr.Aggs[0].Values[0].UniqueIDs))
+}
+
+func TestMergeCompressedValuesPools(t *testing.T) {
+	left := pooledAgg([]string{"error", "info"}, uniqueRow("pod", 2, 0, 1))
+	right := pooledAgg([]string{"debug", "info"}, uniqueRow("pod", 2, 0, 1))
+	left.Values[0].ValuesPool = compressValuesPool(left.Values[0].ValuesPool)
+	right.Values[0].ValuesPool = compressValuesPool(right.Values[0].ValuesPool)
+
+	left.Merge([]AggregatableSamples{right}, AggregateArgs{Func: AggFuncUniqueCount})
+
+	require.True(t, isCompressedValuesPool(left.Values[0].ValuesPool))
+	require.Equal(t, []string{"debug", "error", "info"}, left.Values[0].ValuesPoolStrings())
+	require.Equal(t, [][]uint32{{0, 1, 2}}, uniqueIDsValues(left.Values[0].UniqueIDs))
 }
 
 func TestMergeAggregatableSamplesOrder(t *testing.T) {
@@ -1091,7 +1116,7 @@ func TestMergeLimitUniqueCountValuesPool(t *testing.T) {
 	agg.Merge([]AggregatableSamples{testAgg(AggFuncUniqueCount)}, AggregateArgs{Limit: AggLimit{Limit: 1}})
 
 	require.Equal(t, []AggBin{{Token: "a"}}, aggBins(agg))
-	require.Equal(t, []string{"a", "b"}, agg.Values[0].ValuesPool)
+	require.Equal(t, []string{"a", "b"}, agg.Values[0].ValuesPoolStrings())
 	require.Equal(t, [][]uint32{{0, 1}}, uniqueIDsValues(agg.Values[0].UniqueIDs))
 }
 
@@ -1106,7 +1131,7 @@ func TestMergeLimitTsUniqueCountValuesPool(t *testing.T) {
 		{Token: "a", MID: 2},
 		{Token: "b", MID: 1},
 	}, aggBins(agg))
-	require.Equal(t, []string{"a", "b", "c"}, agg.Values[0].ValuesPool)
+	require.Equal(t, []string{"a", "b", "c"}, agg.Values[0].ValuesPoolStrings())
 	require.Equal(t, [][]uint32{{0, 1}, {2}}, uniqueIDsValues(agg.Values[0].UniqueIDs))
 }
 
@@ -1406,7 +1431,7 @@ func TestMultiFieldMergeLimitSameFieldSlot(t *testing.T) {
 			Values: map[uint32]struct{}{2: {}},
 		}}},
 	)
-	agg.Values[0].ValuesPool = []string{"va", "vb", "vc"}
+	agg.Values[0].ValuesPool = NewValuesPool([]string{"va", "vb", "vc"})
 
 	args := multiFieldArgs(fields...)
 	args.Limit = AggLimit{Limit: 2, Order: AggOrderDesc, OrderBy: 2}
@@ -1419,7 +1444,7 @@ func TestMultiFieldMergeLimitSameFieldSlot(t *testing.T) {
 	require.Equal(t, 8.5, result.Buckets[0].Values[2].Value)
 	require.Equal(t, 9.0, result.Buckets[0].Values[3].Value)
 	require.Equal(t, 1.0, result.Buckets[0].Values[4].Value)
-	require.Equal(t, []string{"vb", "vc"}, agg.Values[0].ValuesPool)
+	require.Equal(t, []string{"vb", "vc"}, agg.Values[0].ValuesPoolStrings())
 }
 
 func TestMultiFieldMergePerSlotValuesPool(t *testing.T) {
@@ -1441,15 +1466,15 @@ func TestMultiFieldMergePerSlotValuesPool(t *testing.T) {
 			{Total: 2, Values: map[uint32]struct{}{0: {}, 1: {}}},
 		},
 	})
-	left.Values[1].ValuesPool = []string{"pod-a", "pod-b"}
-	right.Values[1].ValuesPool = []string{"host-a", "host-b"}
+	left.Values[1].ValuesPool = NewValuesPool([]string{"pod-a", "pod-b"})
+	right.Values[1].ValuesPool = NewValuesPool([]string{"host-a", "host-b"})
 
 	left.Merge([]AggregatableSamples{right}, multiFieldArgs(fields...))
 
 	maxs := left.Values[0].Maxs.NewIter()
 	require.True(t, maxs.Next())
 	require.Equal(t, 2.0, maxs.Value())
-	require.Equal(t, []string{"pod-a", "pod-b", "host-a", "host-b"}, left.Values[1].ValuesPool)
+	require.Equal(t, []string{"pod-a", "pod-b", "host-a", "host-b"}, left.Values[1].ValuesPoolStrings())
 	require.Equal(t, [][]uint32{{0, 1, 2, 3}}, uniqueIDsValues(left.Values[1].UniqueIDs))
 }
 
@@ -1622,7 +1647,7 @@ func TestMergeQPRsKWay(t *testing.T) {
 	MergeQPRs(dst, qprs, 10, 0, DocsOrderDesc, nil)
 
 	agg := dst.Aggs[0]
-	assert.Equal(t, []string{"error", "info", "debug"}, agg.Values[0].ValuesPool)
+	assert.Equal(t, []string{"error", "info", "debug"}, agg.Values[0].ValuesPoolStrings())
 	assert.Equal(t, int64(7), agg.NotExists)
 	assert.Equal(t, []AggBin{
 		{Token: "a", MID: 2},

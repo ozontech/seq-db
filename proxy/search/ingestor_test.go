@@ -294,7 +294,7 @@ func TestAggValuesToQPRAllColumns(t *testing.T) {
 			require.Equal(t, values.Maxs.Len(), agg.Values[0].Maxs.Len())
 			require.Equal(t, values.Quantiles.Len(), agg.Values[0].Quantiles.Len())
 			require.Equal(t, values.UniqueIDs.Len(), agg.Values[0].UniqueIDs.Len())
-			require.Equal(t, []string{"value"}, agg.Values[0].ValuesPool)
+			require.Equal(t, []string{"value"}, agg.Values[0].ValuesPoolStrings())
 		})
 	}
 }
@@ -338,8 +338,72 @@ func TestAggValuesToQPRPerSlotValuesPool(t *testing.T) {
 	agg, err := aggValuesToQPR(encoded)
 	require.NoError(t, err)
 	require.Len(t, agg.Values, 2)
-	require.Equal(t, []string{"pod-a"}, agg.Values[0].ValuesPool)
-	require.Equal(t, []string{"host-a"}, agg.Values[1].ValuesPool)
+	require.Equal(t, []string{"pod-a"}, agg.Values[0].ValuesPoolStrings())
+	require.Equal(t, []string{"host-a"}, agg.Values[1].ValuesPoolStrings())
+}
+
+func TestAggValuesToQPRCompressedValuesPool(t *testing.T) {
+	tokens := seq.NewStringColumn(1)
+	tokens.Append([]byte("svc"))
+	agg := seq.NewAggregatableSamples(seq.AggFuncUniqueCount, 1, 1)
+	agg.AppendSamples([]string{"svc"}, consts.DummyMID, []seq.SamplesContainer{{
+		Total:  2,
+		Values: map[uint32]struct{}{0: {}, 1: {}},
+	}})
+	agg.Values[0].ValuesPool = seq.NewValuesPool([]string{"pod-b", "pod-a"})
+	qpr := &seq.QPR{Aggs: []seq.AggregatableSamples{*agg}}
+	qpr.ToCompressed()
+
+	encoded := &storeapi.SearchResponse_AggValues{
+		Tokens: [][]byte{tokens.Pack()},
+		Fields: []*storeapi.SearchResponse_AggFieldValues{{
+			ColumnsMask:      seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns().Mask(),
+			Totals:           qpr.Aggs[0].Values[0].Totals.Pack(),
+			NotExists:        qpr.Aggs[0].Values[0].NotExists.Pack(),
+			UniqueIds:        qpr.Aggs[0].Values[0].UniqueIDs.Pack(),
+			ValuesPoolColumn: qpr.Aggs[0].Values[0].ValuesPool.Pack(),
+		}},
+	}
+
+	actual, err := aggValuesToQPR(encoded)
+	require.NoError(t, err)
+	require.Equal(t, []string{"pod-a", "pod-b"}, actual.Values[0].ValuesPoolStrings())
+	require.Equal(t, [][]uint32{{0, 1}}, uniqueIDsColumnValues(actual.Values[0].UniqueIDs))
+}
+
+func uniqueIDsColumnValues(col seq.Column[[]uint32]) [][]uint32 {
+	values := make([][]uint32, 0, col.Len())
+	it := col.NewIter()
+	for it.Next() {
+		values = append(values, it.Value())
+	}
+	return values
+}
+
+func TestAggValuesToQPRNormalizesLegacyValuesPool(t *testing.T) {
+	tokens := seq.NewStringColumn(1)
+	tokens.Append([]byte("svc"))
+	totals := seq.NewInt64Column(1)
+	totals.Append(2)
+	notExists := seq.NewInt64Column(1)
+	notExists.Append(0)
+	uniqueIDs := seq.NewArraysColumn[uint32](0)
+	uniqueIDs.Append([]uint32{1, 0})
+	encoded := &storeapi.SearchResponse_AggValues{
+		Tokens: [][]byte{tokens.Pack()},
+		Fields: []*storeapi.SearchResponse_AggFieldValues{{
+			ColumnsMask: seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns().Mask(),
+			Totals:      totals.Pack(),
+			NotExists:   notExists.Pack(),
+			UniqueIds:   uniqueIDs.Pack(),
+			ValuesPool:  []string{"pod-b", "pod-a"},
+		}},
+	}
+
+	actual, err := aggValuesToQPR(encoded)
+	require.NoError(t, err)
+	require.Equal(t, []string{"pod-a", "pod-b"}, actual.Values[0].ValuesPoolStrings())
+	require.Equal(t, [][]uint32{{0, 1}}, uniqueIDsColumnValues(actual.Values[0].UniqueIDs))
 }
 
 func TestResponseToQPRLegacyAggregation(t *testing.T) {
@@ -385,7 +449,7 @@ func TestResponseToQPRLegacyAggregation(t *testing.T) {
 	agg := qpr.Aggs[0]
 	require.Equal(t, seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns(), agg.Values[0].Columns)
 	require.Equal(t, int64(7), agg.NotExists)
-	require.Equal(t, []string{"value"}, agg.Values[0].ValuesPool)
+	require.Equal(t, []string{"value"}, agg.Values[0].ValuesPoolStrings())
 
 	var tokens []string
 	it := agg.Tokens[0].NewIter()

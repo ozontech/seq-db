@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-
-	"github.com/ozontech/seq-db/util"
 )
 
 // AggValues contains aggregation result columns. Columns defines which columns
@@ -20,7 +18,7 @@ type AggValues struct {
 	Maxs       Column[float64]
 	Quantiles  Column[[]float64]
 	UniqueIDs  Column[[]uint32]
-	ValuesPool []string
+	ValuesPool Column[[]byte]
 }
 
 func newAggValues(fn AggFunc, capacity int) AggValues {
@@ -58,6 +56,27 @@ func NewAggValues(columns AggValueColumns, capacity int) AggValues {
 	}
 	if columns.UniqueIDs {
 		values.UniqueIDs = NewArraysColumn[uint32](capacity)
+		values.ValuesPool = NewStringColumn(capacity)
+	}
+	return values
+}
+
+func NewValuesPool(values []string) Column[[]byte] {
+	pool := NewStringColumn(len(values))
+	for _, value := range values {
+		pool.AppendString(value)
+	}
+	return pool
+}
+
+func (v *AggValues) ValuesPoolStrings() []string {
+	if v.ValuesPool == nil {
+		return nil
+	}
+	values := make([]string, 0, v.ValuesPool.Len())
+	it := v.ValuesPool.NewIter()
+	for it.Next() {
+		values = append(values, string(it.Value()))
 	}
 	return values
 }
@@ -205,9 +224,9 @@ func quantile(samples *SamplesContainer, q float64) float64 {
 }
 
 func (v *AggValues) memUsage() int {
-	total := util.SizeOfString * cap(v.ValuesPool)
-	for _, value := range v.ValuesPool {
-		total += len(value)
+	total := 0
+	if v.ValuesPool != nil {
+		total += v.ValuesPool.MemUsage()
 	}
 
 	return total +
