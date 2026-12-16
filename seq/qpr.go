@@ -604,14 +604,6 @@ func (q *AggregatableSamples) Merge(aggs []AggregatableSamples, args AggregateAr
 		}
 	}
 
-	poolIndexes := make([]map[string]uint32, len(q.Values))
-	for i := range q.Values {
-		poolIndexes[i] = make(map[string]uint32, len(q.Values[i].ValuesPool))
-		for idx, value := range q.Values[i].ValuesPool {
-			poolIndexes[i][value] = uint32(idx)
-		}
-	}
-
 	tokenCnt := len(q.Tokens)
 	for i := range aggs {
 		tokenCnt = max(tokenCnt, len(aggs[i].Tokens))
@@ -625,14 +617,28 @@ func (q *AggregatableSamples) Merge(aggs []AggregatableSamples, args AggregateAr
 	for i := range out.Tokens {
 		out.Tokens[i] = NewStringColumn(0)
 	}
+
+	poolRemaps := make([][][]uint32, len(q.Values))
+	compressPools := hasCompressedValuesPool(q, aggs)
 	for i := range out.Values {
 		out.Values[i] = NewAggValues(q.Values[i].Columns, 0)
-		out.Values[i].ValuesPool = q.Values[i].ValuesPool
+		if !out.Values[i].Columns.UniqueIDs {
+			continue
+		}
+		if compressPools {
+			out.Values[i].ValuesPool, poolRemaps[i] = mergeSortedValuesPools(q, aggs, i)
+		} else {
+			out.Values[i].ValuesPool, poolRemaps[i] = appendValuesPools(q, aggs, i)
+		}
 	}
 
 	cursors := make([]mergeCursor, 0, len(aggs)+1)
 	if q.Count() > 0 {
-		cursors = append(cursors, mergeCursor{aggs: q, remaps: make([][]uint32, len(q.Values))})
+		qRemaps := make([][]uint32, len(q.Values))
+		for slot := range q.Values {
+			qRemaps[slot] = poolRemapsForSource(poolRemaps[slot], 0)
+		}
+		cursors = append(cursors, mergeCursor{aggs: q, remaps: qRemaps})
 	}
 	haveRows := q.Count() > 0
 	for i := range aggs {
@@ -640,7 +646,7 @@ func (q *AggregatableSamples) Merge(aggs []AggregatableSamples, args AggregateAr
 
 		remaps := make([][]uint32, len(aggs[i].Values))
 		for slot := range aggs[i].Values {
-			remaps[slot] = appendValuesPool(&out.Values[slot].ValuesPool, poolIndexes[slot], aggs[i].Values[slot].ValuesPool)
+			remaps[slot] = poolRemapsForSource(poolRemaps[slot], i+1)
 		}
 		if aggs[i].Count() == 0 {
 			continue
@@ -674,23 +680,6 @@ func checkSlotsCompatible(dst, src []AggValues) error {
 		}
 	}
 	return nil
-}
-
-func appendValuesPool(pool *[]string, index map[string]uint32, src []string) []uint32 {
-	if len(src) == 0 {
-		return nil
-	}
-	oldToNew := make([]uint32, len(src))
-	for oldIdx, v := range src {
-		newIdx, ok := index[v]
-		if !ok {
-			newIdx = uint32(len(*pool))
-			*pool = append(*pool, v)
-			index[v] = newIdx
-		}
-		oldToNew[oldIdx] = newIdx
-	}
-	return oldToNew
 }
 
 type mergeCursor struct {
@@ -1025,6 +1014,9 @@ func (p *aggLimitProcessor) flush(dst *AggregatableSamples) {
 func (p *aggLimitProcessor) finish(dst *AggregatableSamples) {
 	p.flush(dst)
 	for i := range dst.Values {
+		if !dst.Values[i].Columns.UniqueIDs {
+			continue
+		}
 		var selectedIDs map[uint32]struct{}
 		if i < len(p.selectedIDs) {
 			selectedIDs = p.selectedIDs[i]
@@ -1053,22 +1045,6 @@ func (p *aggLimitProcessor) appendItems(dst *AggregatableSamples) {
 			maps.Copy(p.selectedIDs[k], item.samples[k].Values)
 		}
 	}
-}
-
-func compactValuesPool(pool []string, usedIDs map[uint32]struct{}) ([]string, map[uint32]uint32) {
-	if len(pool) == 0 {
-		return nil, nil
-	}
-	usedPool := make([]string, 0, len(usedIDs))
-	remap := make(map[uint32]uint32, len(usedIDs))
-	for id, value := range pool {
-		if _, ok := usedIDs[uint32(id)]; !ok {
-			continue
-		}
-		remap[uint32(id)] = uint32(len(usedPool))
-		usedPool = append(usedPool, value)
-	}
-	return usedPool, remap
 }
 
 func remapUniqueIDs(ids Column[[]uint32], remap map[uint32]uint32) Column[[]uint32] {
@@ -1446,7 +1422,13 @@ func (q *QPR) ToCompressed() {
 			values.Mins = compressSegmented(values.Mins, zstdCodec[float64]{})
 			values.Maxs = compressSegmented(values.Maxs, zstdCodec[float64]{})
 			values.Quantiles = compressSegmented(values.Quantiles, zstdCodec[[]float64]{})
+			if values.Columns.UniqueIDs {
+				NormalizeValuesPool(values)
+			}
 			values.UniqueIDs = compressSegmented(values.UniqueIDs, zstdCodec[[]uint32]{})
+			if values.Columns.UniqueIDs {
+				values.ValuesPool = compressValuesPool(values.ValuesPool)
+			}
 		}
 	}
 }

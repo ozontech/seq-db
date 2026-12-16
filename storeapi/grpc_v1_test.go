@@ -251,14 +251,14 @@ func TestAggValuesToProtoPerSlotValuesPool(t *testing.T) {
 		{Total: 1, Min: 1, Max: 1},
 		{Total: 1, Values: map[uint32]struct{}{0: {}}},
 	})
-	agg.Values[0].ValuesPool = []string{"unused"}
-	agg.Values[1].ValuesPool = []string{"pod-a"}
+	agg.Values[0].ValuesPool = seq.NewValuesPool([]string{"unused"})
+	agg.Values[1].ValuesPool = seq.NewValuesPool([]string{"pod-a"})
 
 	encoded := aggValuesToProto(agg)
 
 	require.Len(t, encoded.Fields, 2)
-	assert.Equal(t, []string{"unused"}, encoded.Fields[0].ValuesPool)
-	assert.Equal(t, []string{"pod-a"}, encoded.Fields[1].ValuesPool)
+	assert.Empty(t, encoded.Fields[0].ValuesPoolColumn)
+	assert.NotEmpty(t, encoded.Fields[1].ValuesPoolColumn)
 
 	resp := buildSearchResponseVersion(&seq.QPR{Aggs: []seq.AggregatableSamples{*agg}}, config.CurrentProxyProtocolVersion)
 	assert.Empty(t, resp.Aggs[0].ValuesPool)

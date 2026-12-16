@@ -462,7 +462,7 @@ func TestQPRVersion3MultiFieldAggregations(t *testing.T) {
 		token := string(rune('a' + i))
 		expected.AppendSamples([]string{token}, consts.DummyMID, values)
 	}
-	expected.Values[1].ValuesPool = []string{"10", "20"}
+	expected.Values[1].ValuesPool = seq.NewValuesPool([]string{"10", "20"})
 	expected.NotExists = 3
 
 	qpr := seq.QPR{
@@ -488,7 +488,7 @@ func requireAggsEqual(t *testing.T, expected, actual seq.AggregatableSamples) {
 	}
 	require.Equal(t, expected.NotExists, actual.NotExists)
 	for slot := range expected.Values {
-		require.Equal(t, expected.Values[slot].ValuesPool, actual.Values[slot].ValuesPool)
+		require.Equal(t, expected.Values[slot].ValuesPoolStrings(), actual.Values[slot].ValuesPoolStrings())
 	}
 	for slot := range expected.Values {
 		require.Equal(t, testAggSlotRows(expected, slot), testAggSlotRows(actual, slot))

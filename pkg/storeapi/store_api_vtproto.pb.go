@@ -305,6 +305,11 @@ func (m *SearchResponse_AggFieldValues) CloneVT() *SearchResponse_AggFieldValues
 		copy(tmpContainer, rhs)
 		r.ValuesPool = tmpContainer
 	}
+	if rhs := m.ValuesPoolColumn; rhs != nil {
+		tmpBytes := make([]byte, len(rhs))
+		copy(tmpBytes, rhs)
+		r.ValuesPoolColumn = tmpBytes
+	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = make([]byte, len(m.unknownFields))
 		copy(r.unknownFields, m.unknownFields)
@@ -1476,6 +1481,9 @@ func (this *SearchResponse_AggFieldValues) EqualVT(that *SearchResponse_AggField
 		if vx != vy {
 			return false
 		}
+	}
+	if string(this.ValuesPoolColumn) != string(that.ValuesPoolColumn) {
+		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
@@ -3813,6 +3821,13 @@ func (m *SearchResponse_AggFieldValues) MarshalToSizedBufferVT(dAtA []byte) (int
 	if m.unknownFields != nil {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
+	}
+	if len(m.ValuesPoolColumn) > 0 {
+		i -= len(m.ValuesPoolColumn)
+		copy(dAtA[i:], m.ValuesPoolColumn)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.ValuesPoolColumn)))
+		i--
+		dAtA[i] = 0x52
 	}
 	if len(m.ValuesPool) > 0 {
 		for iNdEx := len(m.ValuesPool) - 1; iNdEx >= 0; iNdEx-- {
@@ -6584,6 +6599,13 @@ func (m *SearchResponse_AggFieldValues) MarshalToSizedBufferVTStrict(dAtA []byte
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
+	if len(m.ValuesPoolColumn) > 0 {
+		i -= len(m.ValuesPoolColumn)
+		copy(dAtA[i:], m.ValuesPoolColumn)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.ValuesPoolColumn)))
+		i--
+		dAtA[i] = 0x52
+	}
 	if len(m.ValuesPool) > 0 {
 		for iNdEx := len(m.ValuesPool) - 1; iNdEx >= 0; iNdEx-- {
 			i -= len(m.ValuesPool[iNdEx])
@@ -9017,6 +9039,10 @@ func (m *SearchResponse_AggFieldValues) SizeVT() (n int) {
 			l = len(s)
 			n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
 		}
+	}
+	l = len(m.ValuesPoolColumn)
+	if l > 0 {
+		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
 	}
 	n += len(m.unknownFields)
 	return n
@@ -11842,6 +11868,40 @@ func (m *SearchResponse_AggFieldValues) UnmarshalVT(dAtA []byte) error {
 				return io.ErrUnexpectedEOF
 			}
 			m.ValuesPool = append(m.ValuesPool, string(dAtA[iNdEx:postIndex]))
+			iNdEx = postIndex
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ValuesPoolColumn", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.ValuesPoolColumn = append(m.ValuesPoolColumn[:0], dAtA[iNdEx:postIndex]...)
+			if m.ValuesPoolColumn == nil {
+				m.ValuesPoolColumn = []byte{}
+			}
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -18914,6 +18974,37 @@ func (m *SearchResponse_AggFieldValues) UnmarshalVTUnsafe(dAtA []byte) error {
 				stringValue = unsafe.String(&dAtA[iNdEx], intStringLen)
 			}
 			m.ValuesPool = append(m.ValuesPool, stringValue)
+			iNdEx = postIndex
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ValuesPoolColumn", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.ValuesPoolColumn = dAtA[iNdEx:postIndex]
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
