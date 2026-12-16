@@ -1,6 +1,9 @@
 package fracmanager
 
 import (
+	"math"
+	"slices"
+
 	"github.com/prometheus/client_golang/prometheus"
 	"go.uber.org/zap"
 
@@ -63,11 +66,28 @@ func (s *fracsStats) Log(stage string) {
 	)
 }
 
-func (s *fracsStats) SetMetrics(metric *prometheus.GaugeVec, stage string) {
-	metric.WithLabelValues("total", stage).Set(float64(s.totalSizeOnDisk))
-	metric.WithLabelValues("docs_raw", stage).Set(float64(s.docsSizeRaw))
-	metric.WithLabelValues("docs_on_disk", stage).Set(float64(s.docsSizeOnDisk))
-	metric.WithLabelValues("index", stage).Set(float64(s.indexSizeOnDisk))
+func (s *fracsStats) SetMetrics(sizeMetric, countMetric *prometheus.GaugeVec, stage string) {
+	sizeMetric.WithLabelValues("total", stage).Set(float64(s.totalSizeOnDisk))
+	sizeMetric.WithLabelValues("docs_raw", stage).Set(float64(s.docsSizeRaw))
+	sizeMetric.WithLabelValues("docs_on_disk", stage).Set(float64(s.docsSizeOnDisk))
+	sizeMetric.WithLabelValues("index", stage).Set(float64(s.indexSizeOnDisk))
+	countMetric.WithLabelValues("total", stage).Set(float64(s.count))
+}
+
+func setFractionSizeMetrics(sizes []uint64) {
+	if len(sizes) == 0 {
+		return
+	}
+
+	slices.Sort(sizes)
+	quantile := func(q float64) float64 {
+		i := int(math.Round(q * float64(len(sizes)-1)))
+		return float64(sizes[i])
+	}
+
+	fractionSizeBytes.WithLabelValues("0.25").Set(quantile(0.25))
+	fractionSizeBytes.WithLabelValues("0.5").Set(quantile(0.5))
+	fractionSizeBytes.WithLabelValues("0.9").Set(quantile(0.9))
 }
 
 // registryStats contains statistical data for all fraction queues
@@ -91,12 +111,12 @@ func (s *registryStats) Log() {
 }
 
 func (s *registryStats) SetMetrics() {
-	s.active.SetMetrics(dataSizeTotal, "active")
-	s.sealing.SetMetrics(dataSizeTotal, "sealing")
-	s.sealed.SetMetrics(dataSizeTotal, "sealed")
-	s.replacing.SetMetrics(dataSizeTotal, "replacing")
-	s.offloading.SetMetrics(dataSizeTotal, "offloading")
-	s.remotes.SetMetrics(dataSizeTotal, "remotes")
+	s.active.SetMetrics(dataSizeTotal, fracsCountTotal, "active")
+	s.sealing.SetMetrics(dataSizeTotal, fracsCountTotal, "sealing")
+	s.sealed.SetMetrics(dataSizeTotal, fracsCountTotal, "sealed")
+	s.replacing.SetMetrics(dataSizeTotal, fracsCountTotal, "replacing")
+	s.offloading.SetMetrics(dataSizeTotal, fracsCountTotal, "offloading")
+	s.remotes.SetMetrics(dataSizeTotal, fracsCountTotal, "remotes")
 }
 
 func (s registryStats) TotalSizeOnDiskLocal() uint64 {

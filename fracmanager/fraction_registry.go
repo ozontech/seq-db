@@ -295,6 +295,31 @@ func (r *fractionRegistry) diskUsage() uint64 {
 		r.stats.offloading.totalSizeOnDisk
 }
 
+func (r *fractionRegistry) fractionSizes() []uint64 {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	sizes := make([]uint64, 0,
+		len(r.sealing)+len(r.replacing)+r.sealed.Len()+r.offloading.Len()+r.remotes.Len())
+
+	for _, a := range r.sealing {
+		sizes = append(sizes, a.Info().FullSize())
+	}
+	for _, s := range r.replacing {
+		sizes = append(sizes, s.Info().FullSize())
+	}
+	for s := range r.offloading.All() {
+		sizes = append(sizes, s.Info().FullSize())
+	}
+	for s := range r.sealed.All() {
+		sizes = append(sizes, s.Info().FullSize())
+	}
+	for f := range r.remotes.All() {
+		sizes = append(sizes, f.Info().FullSize())
+	}
+	return sizes
+}
+
 // evictLocalForDelete removes oldest local fractions to free disk space.
 // Returns evicted fractions or error if insufficient space is released.
 func (r *fractionRegistry) evictLocalForDelete(sizeLimit uint64) (evicted []*refCountedSealed, err error) {
