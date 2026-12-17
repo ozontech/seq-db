@@ -430,6 +430,7 @@ func TestParseSeqQLError(t *testing.T) {
 
 	// Test filter `re`.
 	test(`keyword:re()`, "parsing `re` filter: invalid syntax")
+	test(`keyword:re(`, "parsing `re` filter: invalid syntax")
 	test(`keyword:re(")`, "parsing `re` filter: invalid syntax")
 	test(`keyword:re(""invalid)`, "parsing `re` filter: expected ')', got \"invalid\"")
 	test(`keyword:re("[invalid")`, "parsing `re` filter: invalid expression for `re` filter: error parsing regexp: missing closing ]: `[invalid`")
