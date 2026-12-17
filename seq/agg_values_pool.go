@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-const valuesPoolSegmentSize = 256 * 1024
+const valuesPoolSegmentSize = 1024 * 1024
 
 type valuesPoolBuilder struct {
 	segments []Column[[]byte]
