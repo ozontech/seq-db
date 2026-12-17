@@ -255,7 +255,7 @@ type AggregatableSamples struct {
 	MIDs      Column[int64] // nil for ordinary aggs
 	Values    []AggValues
 	NotExists int64
-	terminal  bool
+	terminal  bool // terminal marks that this samples is results of terminal QPR merge, no further merge is allowed
 }
 
 func NewAggregatableSamples(fn AggFunc, tokens, capacity int) *AggregatableSamples {
@@ -597,26 +597,7 @@ func (q *AggregatableSamples) IsTerminal() bool {
 }
 
 func (q *AggregatableSamples) merge(aggs []AggregatableSamples, args AggregateArgs, terminal bool) {
-	if q.terminal {
-		panic("merge terminal aggregation")
-	}
-	for i := range aggs {
-		if aggs[i].terminal {
-			panic(fmt.Errorf("merge terminal aggregation %d", i))
-		}
-	}
-	if !terminal && args.Limit.Limit != 0 {
-		panic("limit aggregation is allowed only in terminal merge")
-	}
-	if len(aggs) == 0 {
-		if terminal {
-			for i := range q.Values {
-				if q.Values[i].Columns.UniqueIDs {
-					q.Values[i].ValuesPool = nil
-				}
-			}
-			q.terminal = true
-		}
+	if q.validateTerminalMode(aggs, args, terminal) {
 		return
 	}
 	if len(q.Values) == 0 {
@@ -701,6 +682,32 @@ func (q *AggregatableSamples) merge(aggs []AggregatableSamples, args AggregateAr
 		kWayMergeColumns(out, cursors, limiter)
 	}
 	*q = *out
+}
+
+func (q *AggregatableSamples) validateTerminalMode(aggs []AggregatableSamples, args AggregateArgs, terminal bool) bool {
+	if q.terminal {
+		panic("merge terminal aggregation")
+	}
+	for i := range aggs {
+		if aggs[i].terminal {
+			panic(fmt.Errorf("merge terminal aggregation %d", i))
+		}
+	}
+	if !terminal && args.Limit.Limit != 0 {
+		panic("limit aggregation is allowed only in terminal merge")
+	}
+	if len(aggs) == 0 {
+		if terminal {
+			for i := range q.Values {
+				if q.Values[i].Columns.UniqueIDs {
+					q.Values[i].ValuesPool = nil
+				}
+			}
+			q.terminal = true
+		}
+		return true
+	}
+	return false
 }
 
 func checkSlotsCompatible(dst, src []AggValues) error {
@@ -1432,12 +1439,13 @@ func (q *QPR) ToCompressed() {
 }
 
 // MergeQPRs merges several qprs into dst. The provided qprs are not modified.
-func MergeQPRs(dst *QPR, qprs []*QPR, limit int, histInterval MID, order DocsOrder, aggArgs []AggregateArgs) {
-	mergeQPRs(dst, qprs, limit, histInterval, order, aggArgs, false)
+func MergeQPRs(dst *QPR, qprs []*QPR, limit int, histInterval MID, order DocsOrder) {
+	mergeQPRs(dst, qprs, limit, histInterval, order, nil, false)
 }
 
 // MergeQPRsTerminal is the last and final merge of QPRs. Since it's the last merge, that's the only place where we
-// can apply limit (top-k). We can also drop some memory from input datastructures.
+// can apply limit (top-k). We can also drop some memory from input QPRs data structures. Provided qprs must never
+// be merged again.
 func MergeQPRsTerminal(dst *QPR, qprs []*QPR, limit int, histInterval MID, order DocsOrder, aggArgs []AggregateArgs) {
 	mergeQPRs(dst, qprs, limit, histInterval, order, aggArgs, true)
 }
