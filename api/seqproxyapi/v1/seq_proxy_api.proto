@@ -253,6 +253,7 @@ message SearchResponse {
   int64 total = 2;                               // Total number of documents satisfying request. Returned if `with_total` field in request is `true`.
   repeated Document docs = 3;                    // Documents, satisfying the request.
   Error error = 4;                               // Error if happened.
+  repeated SearchSource sources = 5;
 }
 
 message ComplexSearchResponse {
@@ -263,6 +264,7 @@ message ComplexSearchResponse {
   optional Histogram hist = 5;                   // Histogram results.
   Error error = 6;                               // Error if happened.
   optional ExplainEntry explain = 7;             // Explain info.
+  repeated SearchSource sources = 8;
 }
 
 message StartAsyncSearchRequest {
@@ -386,6 +388,7 @@ message GetAggregationResponse {
   int64 total = 2;                               // Total number of documents satisfying request. Returned if `with_total` field in request is `true`.
   repeated Aggregation aggs = 3;                 // Aggregation results.
   Error error = 4;                               // Error if happened.
+  repeated SearchSource sources = 5;
 }
 
 message GetHistogramRequest {
@@ -399,6 +402,7 @@ message GetHistogramResponse {
   int64 total = 2;                               // Total number of documents satisfying request. Returned if `with_total` field in request is `true`.
   Histogram hist = 3;                            // Histogram results.
   Error error = 4;                               // Error if happened.
+  repeated SearchSource sources = 5;
 }
 
 message FetchRequest {
@@ -531,4 +535,11 @@ message ResponseSummary {
   uint64 total = 1;
   Error error = 2;
   optional ExplainEntry explain = 3;
+}
+
+message SearchSource {
+  string alias = 1;
+  string status = 2;
+  string code = 3;
+  string message = 4;
 }
