@@ -90,6 +90,9 @@ func main() {
 	config.MaxRequestedDocuments = cfg.Limits.SearchDocs
 	config.MaxRegexTokensCheck = cfg.Experimental.MaxRegexTokensCheck
 	config.FailPartialResponse = cfg.Cluster.FailPartialResponse
+	if len(cfg.RemoteClusters.Clusters) > 0 {
+		config.FailPartialResponse = cfg.RemoteClusters.FailPartialResponse
+	}
 	config.MaxGrpcMessageSizeBytes = int(cfg.Limits.GrpcMessageSize)
 
 	backoff.DefaultConfig.MaxDelay = 10 * time.Second
@@ -159,6 +162,46 @@ func startProxy(
 ) *proxyapi.Ingestor {
 	logger.Info("max queries per second", zap.Float64("limit", cfg.Limits.QueryRate))
 
+	ingestor, err := newProxyIngestor(cfg, mp, inMemory)
+	if err != nil {
+		logger.Panic("failed to init ingestor", zap.Error(err))
+	}
+
+	httpListener, err := net.Listen("tcp", cfg.Address.HTTP)
+	if err != nil {
+		logger.Fatal("ingestor can't listen http addr", zap.String("http_addr", cfg.Address.HTTP), zap.Error(err))
+	}
+
+	grpcListener, err := net.Listen("tcp", cfg.Address.GRPC)
+	if err != nil {
+		logger.Fatal("ingestor can't listen grpc addr", zap.String("grpc_addr", cfg.Address.GRPC), zap.Error(err))
+	}
+
+	ingestor.Start(httpListener, grpcListener)
+	return ingestor
+}
+
+func newProxyIngestor(cfg config.Config, mp bulk.MappingProvider, inMemory *storeapi.Store) (*proxyapi.Ingestor, error) {
+	apiConfig := proxyapi.APIConfig{
+		SearchTimeout:                     consts.DefaultSearchTimeout,
+		ExportTimeout:                     consts.DefaultExportTimeout,
+		QueryRateLimit:                    cfg.Limits.QueryRate,
+		EsVersion:                         cfg.API.ESVersion,
+		GatewayAddr:                       cfg.Address.GRPC,
+		AsyncSearchMaxDocumentsPerRequest: cfg.AsyncSearch.MaxDocumentsPerRequest,
+		UseStreamSearch:                   cfg.Experimental.UseStreamSearch,
+	}
+	if len(cfg.RemoteClusters.Clusters) > 0 {
+		clusters := make(map[string]search.RemoteClusterConfig, len(cfg.RemoteClusters.Clusters))
+		for alias, cluster := range cfg.RemoteClusters.Clusters {
+			clusters[alias] = search.RemoteClusterConfig{
+				Addresses:    cluster.Addresses,
+				ReadStrategy: cluster.ReadPath.Strategy,
+			}
+		}
+		return proxyapi.NewRegionsProxy(apiConfig, clusters, cfg.RemoteClusters.MaxConcurrentClusters, mp)
+	}
+
 	hotReplicasNum := cfg.Cluster.Replicas
 	if cfg.Cluster.HotReplicas > 0 {
 		hotReplicasNum = cfg.Cluster.HotReplicas
@@ -182,15 +225,7 @@ func startProxy(
 	}
 
 	pconfig := proxyapi.IngestorConfig{
-		API: proxyapi.APIConfig{
-			SearchTimeout:                     consts.DefaultSearchTimeout,
-			ExportTimeout:                     consts.DefaultExportTimeout,
-			QueryRateLimit:                    cfg.Limits.QueryRate,
-			EsVersion:                         cfg.API.ESVersion,
-			GatewayAddr:                       cfg.Address.GRPC,
-			AsyncSearchMaxDocumentsPerRequest: cfg.AsyncSearch.MaxDocumentsPerRequest,
-			UseStreamSearch:                   cfg.Experimental.UseStreamSearch,
-		},
+		API: apiConfig,
 		Search: search.Config{
 			HotStores:       hotStores,
 			HotReadStores:   hotReadStores,
@@ -224,24 +259,7 @@ func startProxy(
 		},
 	}
 
-	ingestor, err := proxyapi.NewIngestor(pconfig, inMemory)
-	if err != nil {
-		logger.Panic("failed to init ingestor", zap.Error(err))
-	}
-
-	httpListener, err := net.Listen("tcp", cfg.Address.HTTP)
-	if err != nil {
-		logger.Fatal("ingestor can't listen http addr", zap.String("http_addr", cfg.Address.HTTP), zap.Error(err))
-	}
-
-	grpcListener, err := net.Listen("tcp", cfg.Address.GRPC)
-	if err != nil {
-		logger.Fatal("ingestor can't listen grpc addr", zap.String("grpc_addr", cfg.Address.GRPC), zap.Error(err))
-	}
-
-	ingestor.Start(httpListener, grpcListener)
-
-	return ingestor
+	return proxyapi.NewIngestor(pconfig, inMemory)
 }
 
 func startStore(

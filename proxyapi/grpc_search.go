@@ -9,7 +9,7 @@ import (
 	"github.com/ozontech/seq-db/pkg/seqproxyapi/v1"
 )
 
-func (g *grpcV1) Search(
+func (g *grpcSearch) Search(
 	ctx context.Context, req *seqproxyapi.SearchRequest,
 ) (_ *seqproxyapi.SearchResponse, retErr error) {
 	ctx, cancel := context.WithTimeout(ctx, g.config.SearchTimeout)
@@ -41,8 +41,9 @@ func (g *grpcV1) Search(
 	}
 
 	resp := &seqproxyapi.SearchResponse{
-		Docs:  makeProtoDocs(sResp.qpr, sResp.docsStream),
-		Total: int64(sResp.qpr.Total),
+		Sources: sResp.sources,
+		Docs:    makeProtoDocs(sResp.qpr, sResp.docsStream),
+		Total:   int64(sResp.qpr.Total),
 		Error: &seqproxyapi.Error{
 			Code: seqproxyapi.ErrorCode_ERROR_CODE_NO,
 		},

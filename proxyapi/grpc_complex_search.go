@@ -20,7 +20,7 @@ import (
 	"github.com/ozontech/seq-db/seq"
 )
 
-func (g *grpcV1) ComplexSearch(
+func (g *grpcSearch) ComplexSearch(
 	ctx context.Context, req *seqproxyapi.ComplexSearchRequest,
 ) (_ *seqproxyapi.ComplexSearchResponse, retErr error) {
 	ctx, cancel := context.WithTimeout(ctx, g.config.SearchTimeout)
@@ -30,10 +30,10 @@ func (g *grpcV1) ComplexSearch(
 		return nil, status.Error(codes.InvalidArgument, `one of "size", "hist" or "aggs" must be provided`)
 	}
 
-	tr := querytracer.New(req.Query.Explain, "proxy/ComplexSearch")
+	tr := querytracer.New(req.GetQuery().GetExplain(), "proxy/ComplexSearch")
 
-	if shouldUseStreamSearch(g.config.UseStreamSearch, req) {
-		return g.useStreamSearch(ctx, req, tr)
+	if shouldUseStreamSearch(g.streamSearch != nil, req) {
+		return g.streamSearch(ctx, req, tr)
 	}
 
 	sResp, obs, err := g.doSearch(ctx, req, true, true, tr)
@@ -49,8 +49,9 @@ func (g *grpcV1) ComplexSearch(
 	}
 
 	resp := &seqproxyapi.ComplexSearchResponse{
-		Docs:  makeProtoDocs(sResp.qpr, sResp.docsStream),
-		Total: int64(sResp.qpr.Total),
+		Sources: sResp.sources,
+		Docs:    makeProtoDocs(sResp.qpr, sResp.docsStream),
+		Total:   int64(sResp.qpr.Total),
 		Error: &seqproxyapi.Error{
 			Code: seqproxyapi.ErrorCode_ERROR_CODE_NO,
 		},

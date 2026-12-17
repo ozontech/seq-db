@@ -9,7 +9,7 @@ import (
 	"github.com/ozontech/seq-db/pkg/seqproxyapi/v1"
 )
 
-func (g *grpcV1) GetHistogram(
+func (g *grpcSearch) GetHistogram(
 	ctx context.Context, req *seqproxyapi.GetHistogramRequest,
 ) (_ *seqproxyapi.GetHistogramResponse, retErr error) {
 	ctx, cancel := context.WithTimeout(ctx, g.config.SearchTimeout)
@@ -37,8 +37,9 @@ func (g *grpcV1) GetHistogram(
 	}
 
 	resp := &seqproxyapi.GetHistogramResponse{
-		Hist:  makeProtoHistogram(sResp.qpr),
-		Total: int64(sResp.qpr.Total),
+		Sources: sResp.sources,
+		Hist:    makeProtoHistogram(sResp.qpr),
+		Total:   int64(sResp.qpr.Total),
 		Error: &seqproxyapi.Error{
 			Code: seqproxyapi.ErrorCode_ERROR_CODE_NO,
 		},

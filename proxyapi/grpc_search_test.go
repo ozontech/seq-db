@@ -21,7 +21,7 @@ import (
 // TODO(moflotas): remove when remote cluster requests are supported.
 func TestRemoteClustersUnsupported(t *testing.T) {
 	t.Parallel()
-	g := &grpcV1{config: APIConfig{SearchTimeout: time.Second, UseStreamSearch: true}}
+	g := newGrpcV1(APIConfig{SearchTimeout: time.Second, UseStreamSearch: true}, nil, nil, nil, nil)
 	query := &seqproxyapi.SearchQuery{
 		Query: "message:*",
 		From:  timestamppb.New(time.Unix(0, 0)),
@@ -30,19 +30,19 @@ func TestRemoteClustersUnsupported(t *testing.T) {
 	_, err := g.Search(t.Context(), &seqproxyapi.SearchRequest{
 		Query: query, Size: 1, Clusters: []string{"z22"},
 	})
-	require.Equal(t, codes.Unimplemented, status.Code(err))
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
 	_, err = g.ComplexSearch(t.Context(), &seqproxyapi.ComplexSearchRequest{
 		Query: query, Size: 1, Clusters: []string{"z22"},
 	})
-	require.Equal(t, codes.Unimplemented, status.Code(err))
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
 	_, err = g.GetAggregation(t.Context(), &seqproxyapi.GetAggregationRequest{
 		Query: query, Aggs: []*seqproxyapi.AggQuery{{GroupBy: "level"}}, Clusters: []string{"z22"},
 	})
-	require.Equal(t, codes.Unimplemented, status.Code(err))
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
 	_, err = g.GetHistogram(t.Context(), &seqproxyapi.GetHistogramRequest{
 		Query: query, Hist: &seqproxyapi.HistQuery{Interval: "1s"}, Clusters: []string{"z22"},
 	})
-	require.Equal(t, codes.Unimplemented, status.Code(err))
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
 	_, err = g.StartAsyncSearch(t.Context(), &seqproxyapi.StartAsyncSearchRequest{Clusters: []string{"z22"}})
 	require.Equal(t, codes.Unimplemented, status.Code(err))
 	_, err = g.FetchAsyncSearchResult(t.Context(), &seqproxyapi.FetchAsyncSearchResultRequest{Clusters: []string{"z22"}})
