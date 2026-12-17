@@ -25,6 +25,11 @@ type grpcServer struct {
 	apiV1 *GrpcV1
 }
 
+const (
+	searchUnaryMethod  = "/api.StoreApi/Search"
+	streamSearchMethod = "/api.StoreApi/StreamSearch"
+)
+
 func newGRPCServer(cfg APIConfig, fracManager *fracmanager.FracManager, mappingProvider MappingProvider) *grpcServer {
 	s := initServer()
 
@@ -40,12 +45,12 @@ func newGRPCServer(cfg APIConfig, fracManager *fracmanager.FracManager, mappingP
 func initServer() *grpc.Server {
 	interceptors := []grpc.UnaryServerInterceptor{
 		grpcutil.StoreProtocolHeaderUnaryServerInterceptor(config.StoreProtocolVersion2),
-		grpcutil.RecoverUnaryInterceptor(metric.StorePanics),
+		grpcutil.RecoverUnaryInterceptor(metric.StorePanics, searchUnaryMethod),
 		grpcutil.ReturnToVTPoolUnaryServerInterceptor(),
 	}
 	streamInterceptors := []grpc.StreamServerInterceptor{
 		grpcutil.StoreProtocolHeaderStreamServerInterceptor(config.StoreProtocolVersion2),
-		grpcutil.RecoverStreamInterceptor(metric.StorePanics),
+		grpcutil.RecoverStreamInterceptor(metric.StorePanics, streamSearchMethod),
 	}
 	opts := []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(interceptors...),
