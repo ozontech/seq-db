@@ -418,6 +418,9 @@ func unmarshalAggs(dst []seq.AggregatableSamples, src []byte, version qprBinVers
 }
 
 func marshalAggregatableSamples(s seq.AggregatableSamples, dst []byte) []byte {
+	if s.IsTerminal() {
+		panic("marshal terminal aggregation")
+	}
 	rows := s.Count()
 	dst = appendInt(dst, len(s.Tokens))
 	dst = be.AppendUint64(dst, uint64(rows))

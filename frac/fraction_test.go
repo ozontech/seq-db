@@ -3626,7 +3626,7 @@ func (s *FractionTestSuite) searchAndLimit(searchParams *processor.SearchParams,
 
 	if aggregate.Limit.Limit > 0 {
 		dst := &seq.QPR{}
-		seq.MergeQPRs(dst, []*seq.QPR{qpr}, 0, 0, seq.DocsOrderDesc, []seq.AggregateArgs{aggregate})
+		seq.MergeQPRsTerminal(dst, []*seq.QPR{qpr}, 0, 0, seq.DocsOrderDesc, []seq.AggregateArgs{aggregate})
 		return dst
 	}
 	return qpr

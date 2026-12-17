@@ -479,6 +479,18 @@ func TestQPRVersion3MultiFieldAggregations(t *testing.T) {
 	requireAggsEqual(t, expected, actual.Aggs[0])
 }
 
+func TestMarshalQPRRejectsTerminalAggregation(t *testing.T) {
+	source := &seq.QPR{Aggs: []seq.AggregatableSamples{
+		testAgg(seq.AggFuncCount, 1, testAggRow{tokens: []string{"a"}, total: 1}),
+	}}
+	dst := &seq.QPR{}
+	seq.MergeQPRsTerminal(dst, []*seq.QPR{source}, 0, 0, seq.DocsOrderDesc, nil)
+
+	require.Panics(t, func() {
+		marshalQPR(dst, nil)
+	})
+}
+
 func requireAggsEqual(t *testing.T, expected, actual seq.AggregatableSamples) {
 	t.Helper()
 	require.Equal(t, expected.Count(), actual.Count())

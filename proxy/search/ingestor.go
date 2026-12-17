@@ -181,7 +181,7 @@ func (si *Ingestor) Search(
 		Histogram: make(map[seq.MID]uint64),
 		Aggs:      aggs,
 	}
-	seq.MergeQPRs(qpr, qprs, sr.Offset+sr.Size, sr.Interval, sr.Order, aggregateArgsFromAggQ(sr.AggQ))
+	seq.MergeQPRsTerminal(qpr, qprs, sr.Offset+sr.Size, sr.Interval, sr.Order, aggregateArgsFromAggQ(sr.AggQ))
 	mergeDuration := time.Since(t)
 	if len(qpr.Errors) > 0 {
 		for _, errSource := range qpr.Errors {
