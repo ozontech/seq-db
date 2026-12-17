@@ -48,6 +48,7 @@ const (
 
 // SearchStats carries observability data collected while executing a search.
 type SearchStats struct {
+	Regions []RegionStatus
 	Query   string
 	From    seq.MID
 	To      seq.MID
