@@ -3,6 +3,7 @@ package grpcutil
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"go.opencensus.io/trace"
@@ -44,11 +45,15 @@ func TraceUnaryInterceptor() grpc.UnaryServerInterceptor {
 	}
 }
 
-func RecoverUnaryInterceptor(panicMetric prometheus.Counter) grpc.UnaryServerInterceptor {
+func RecoverUnaryInterceptor(panicMetric prometheus.Counter, fullMethods ...string) grpc.UnaryServerInterceptor {
 	return func(
 		ctx context.Context, req interface{}, info *grpc.UnaryServerInfo,
 		h grpc.UnaryHandler,
 	) (_ interface{}, err error) {
+		if !shouldRecover(info.FullMethod, fullMethods) {
+			return h(ctx, req)
+		}
+
 		defer func() {
 			if r := recover(); r != nil {
 				recErr := fmt.Errorf(
@@ -65,11 +70,15 @@ func RecoverUnaryInterceptor(panicMetric prometheus.Counter) grpc.UnaryServerInt
 	}
 }
 
-func RecoverStreamInterceptor(panicMetric prometheus.Counter) grpc.StreamServerInterceptor {
+func RecoverStreamInterceptor(panicMetric prometheus.Counter, fullMethods ...string) grpc.StreamServerInterceptor {
 	return func(
 		srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo,
 		h grpc.StreamHandler,
 	) (err error) {
+		if !shouldRecover(info.FullMethod, fullMethods) {
+			return h(srv, ss)
+		}
+
 		defer func() {
 			if r := recover(); r != nil {
 				recErr := fmt.Errorf(
@@ -84,6 +93,10 @@ func RecoverStreamInterceptor(panicMetric prometheus.Counter) grpc.StreamServerI
 		err = h(srv, ss)
 		return err
 	}
+}
+
+func shouldRecover(fullMethod string, fullMethods []string) bool {
+	return len(fullMethods) == 0 || slices.Contains(fullMethods, fullMethod)
 }
 
 func LogUnaryInterceptor() grpc.UnaryServerInterceptor {
