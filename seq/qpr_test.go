@@ -511,7 +511,7 @@ func TestMergeQPRs(t *testing.T) {
 				Histogram: make(map[MID]uint64),
 				Aggs:      make([]AggregatableSamples, len(test.exp.Aggs)),
 			}
-			MergeQPRs(result, test.qprs, test.limit, test.histInterval, DocsOrderDesc, nil)
+			MergeQPRs(result, test.qprs, test.limit, test.histInterval, DocsOrderDesc)
 
 			a.Equal(result.Histogram, test.exp.Histogram)
 			a.Equal(result.IDs, test.exp.IDs)
@@ -529,7 +529,7 @@ func TestMergeQPRs(t *testing.T) {
 				Aggs:      make([]AggregatableSamples, len(test.exp.Aggs)),
 			}
 			for _, qpr := range test.qprs {
-				MergeQPRs(result, []*QPR{qpr}, test.limit, test.histInterval, DocsOrderDesc, nil)
+				MergeQPRs(result, []*QPR{qpr}, test.limit, test.histInterval, DocsOrderDesc)
 			}
 			a.Equal(result.Histogram, test.exp.Histogram)
 			a.Equal(result.IDs, test.exp.IDs)
@@ -843,7 +843,7 @@ func TestMergeQPRsWithValuesPool(t *testing.T) {
 				Aggs:      make([]AggregatableSamples, len(tc.exp.Aggs)),
 			}
 
-			MergeQPRs(result, tc.qprs, 100, 0, DocsOrderDesc, nil)
+			MergeQPRs(result, tc.qprs, 100, 0, DocsOrderDesc)
 
 			a.Equal(tc.exp.IDs, result.IDs, "IDs do not match")
 			a.Equal(tc.exp.Total, result.Total, "total does not match")
@@ -901,7 +901,7 @@ func TestKWayMergeCompressedValuesPools(t *testing.T) {
 		newQPR([]string{"error", "info"}, 0, 1),
 		newQPR([]string{"debug", "info"}, 0, 1),
 		newQPR([]string{"error", "warn"}, 0, 1),
-	}, 10, 0, DocsOrderDesc, nil)
+	}, 10, 0, DocsOrderDesc)
 
 	require.True(t, isCompressedValuesPool(dst.Aggs[0].Values[0].ValuesPool))
 	require.Equal(t, []string{"debug", "error", "info", "warn"}, dst.Aggs[0].Values[0].ValuesPoolStrings())
@@ -1014,7 +1014,7 @@ func TestMergeQPRsZeroRowAggregation(t *testing.T) {
 	}
 	src.Aggs[0].NotExists = 7
 
-	MergeQPRs(dst, []*QPR{src}, 10, 0, DocsOrderDesc, nil)
+	MergeQPRs(dst, []*QPR{src}, 10, 0, DocsOrderDesc)
 
 	require.Len(t, dst.Aggs, 1)
 	require.Len(t, dst.Aggs[0].Tokens, 1)
@@ -1658,7 +1658,7 @@ func TestMergeCompressedColumns(t *testing.T) {
 	)
 
 	dst := &QPR{}
-	MergeQPRs(dst, []*QPR{left, right}, 10, 0, DocsOrderDesc, nil)
+	MergeQPRs(dst, []*QPR{left, right}, 10, 0, DocsOrderDesc)
 	require.IsType(t, &compressedColumn[[]byte]{}, left.Aggs[0].Tokens[0])
 	require.IsType(t, &compressedColumn[int64]{}, left.Aggs[0].Values[0].Totals)
 	require.IsType(t, &StringColumn{}, dst.Aggs[0].Tokens[0])
@@ -1687,7 +1687,7 @@ func TestKWayMergeCompressedColumns(t *testing.T) {
 		newQPR("a", 1),
 		newQPR("a", 2),
 		newQPR("b", 3),
-	}, 10, 0, DocsOrderDesc, nil)
+	}, 10, 0, DocsOrderDesc)
 
 	require.Equal(t, []int64{3, 3}, totalsValues(dst.Aggs[0].Values[0].Totals))
 	require.Equal(t, []AggBin{{Token: "a"}, {Token: "b"}}, aggBins(dst.Aggs[0]))
@@ -1715,7 +1715,7 @@ func TestMergeQPRsKWay(t *testing.T) {
 	qprs[0].Aggs[0].NotExists = 2
 	qprs[1].Aggs[0].NotExists = 4
 
-	MergeQPRs(dst, qprs, 10, 0, DocsOrderDesc, nil)
+	MergeQPRs(dst, qprs, 10, 0, DocsOrderDesc)
 
 	agg := dst.Aggs[0]
 	assert.Equal(t, []string{"error", "info", "debug"}, agg.Values[0].ValuesPoolStrings())
@@ -1753,7 +1753,7 @@ func BenchmarkMergeQPRs_ReusingQPR(b *testing.B) {
 		}
 		b.StartTimer()
 
-		MergeQPRs(&aggQpr, qprs, 1000, 5, DocsOrderDesc, nil)
+		MergeQPRs(&aggQpr, qprs, 1000, 5, DocsOrderDesc)
 
 		aggQpr.IDs = aggQpr.IDs[:0]
 		aggQpr.Errors = aggQpr.Errors[:0]
