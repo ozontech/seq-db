@@ -771,7 +771,7 @@ func TestColumnMemUsageTracksRetainedCapacity(t *testing.T) {
 }
 
 func TestCompressedValuesPoolUsesSegments(t *testing.T) {
-	values := make([]string, 20000)
+	values := make([]string, valuesPoolSegmentSize/16+1)
 	for i := range values {
 		values[i] = fmt.Sprintf("/pods/pod-%08d", i)
 	}
