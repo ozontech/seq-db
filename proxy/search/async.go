@@ -323,7 +323,7 @@ func (si *Ingestor) FetchAsyncSearchResult(
 	aggQueries := aggregateArgsFromAggQ(requestAggs)
 	searchReq.Aggregations = requestAggs
 
-	seq.MergeQPRs(&pr.QPR, qprs, r.Size+r.Offset, histInterval, r.Order, aggQueries)
+	seq.MergeQPRsTerminal(&pr.QPR, qprs, r.Size+r.Offset, histInterval, r.Order, aggQueries)
 
 	if intervalsDone != 0 {
 		pr.Progress = float64(intervalsDone) / float64(intervalsDone+intervalsInQueue)

@@ -912,6 +912,54 @@ func TestKWayMergeCompressedValuesPools(t *testing.T) {
 	require.Equal(t, 4.0, result.Buckets[0].Value)
 }
 
+func TestTerminalMergeCompressedValuesPools(t *testing.T) {
+	newQPR := func(pool []string, ids ...uint32) *QPR {
+		agg := pooledAgg(pool, uniqueRow("pod", int64(len(ids)), ids...))
+		agg.Values[0].ValuesPool = compressValuesPool(agg.Values[0].ValuesPool)
+		return &QPR{Aggs: []AggregatableSamples{agg}}
+	}
+
+	qprs := []*QPR{
+		newQPR([]string{"error", "info"}, 0, 1),
+		newQPR([]string{"debug", "info"}, 0, 1),
+		newQPR([]string{"error", "warn"}, 0, 1),
+	}
+	dst := &QPR{}
+
+	MergeQPRsTerminal(dst, qprs, 10, 0, DocsOrderDesc, nil)
+
+	require.True(t, dst.Aggs[0].IsTerminal())
+	require.Nil(t, dst.Aggs[0].Values[0].ValuesPool)
+	for _, qpr := range qprs {
+		require.Nil(t, qpr.Aggs[0].Values[0].ValuesPool)
+	}
+	require.Equal(t, [][]uint32{{0, 1, 2, 3}}, uniqueIDsValues(dst.Aggs[0].Values[0].UniqueIDs))
+
+	result := dst.Aggs[0].Aggregate(AggregateArgs{Func: AggFuncUniqueCount})
+	require.Len(t, result.Buckets, 1)
+	require.Equal(t, 4.0, result.Buckets[0].Value)
+}
+
+func TestTerminalMergeCannotBeReused(t *testing.T) {
+	agg := pooledAgg([]string{"a"}, uniqueRow("pod", 1, 0))
+	agg.mergeTerminal(nil, AggregateArgs{})
+
+	require.Panics(t, func() {
+		agg.Merge(nil, AggregateArgs{})
+	})
+	require.Panics(t, func() {
+		(&QPR{Aggs: []AggregatableSamples{agg}}).ToCompressed()
+	})
+}
+
+func TestNonTerminalMergeRejectsLimit(t *testing.T) {
+	agg := testAgg(AggFuncCount, testAggRow{tokens: []string{"a"}, total: 1})
+
+	require.Panics(t, func() {
+		agg.Merge(nil, AggregateArgs{Limit: AggLimit{Limit: 1}})
+	})
+}
+
 func TestMergeAggregatableSamplesOrder(t *testing.T) {
 	left := testAgg(AggFuncSum,
 		testAggRow{tokens: []string{"a"}, mid: 2, total: 1, sum: 1, min: 1, max: 1},
@@ -1022,7 +1070,7 @@ func TestMergeWithLimitCountAgg(t *testing.T) {
 		testAggRow{tokens: []string{"c"}, total: 0},
 	)
 
-	left.Merge([]AggregatableSamples{right}, AggregateArgs{Limit: AggLimit{Limit: 2, Order: AggOrderDesc}})
+	left.mergeTerminal([]AggregatableSamples{right}, AggregateArgs{Limit: AggLimit{Limit: 2, Order: AggOrderDesc}})
 
 	require.Nil(t, left.MIDs)
 	require.Equal(t, []AggBin{{Token: "a"}, {Token: "c"}}, aggBins(left))
@@ -1036,7 +1084,7 @@ func TestMergeWithLimitEqualValues(t *testing.T) {
 		testAggRow{tokens: []string{"c"}, total: 2},
 	)
 
-	agg.Merge([]AggregatableSamples{testAgg(AggFuncCount)}, AggregateArgs{Limit: AggLimit{Limit: 2}})
+	agg.mergeTerminal([]AggregatableSamples{testAgg(AggFuncCount)}, AggregateArgs{Limit: AggLimit{Limit: 2}})
 
 	require.Equal(t, []AggBin{{Token: "a"}, {Token: "b"}}, aggBins(agg))
 }
@@ -1048,7 +1096,7 @@ func TestMergeWithExactLimitCountAgg(t *testing.T) {
 			testAggRow{tokens: []string{"z"}, total: 1<<53 + 1},
 		)
 
-		agg.Merge(
+		agg.mergeTerminal(
 			[]AggregatableSamples{testAgg(AggFuncCount)},
 			AggregateArgs{Limit: AggLimit{Limit: 1, Order: AggOrderDesc}},
 		)
@@ -1063,7 +1111,7 @@ func TestMergeWithExactLimitCountAgg(t *testing.T) {
 			testAggRow{tokens: []string{"z"}, total: 1 << 53},
 		)
 
-		agg.Merge(
+		agg.mergeTerminal(
 			[]AggregatableSamples{testAgg(AggFuncCount)},
 			AggregateArgs{Limit: AggLimit{Limit: 1, Order: AggOrderAsc}},
 		)
@@ -1081,7 +1129,7 @@ func TestMergeWithAscLimitAgg(t *testing.T) {
 	)
 
 	right := testAgg(AggFuncSum)
-	left.Merge([]AggregatableSamples{right}, AggregateArgs{Func: AggFuncSum, Limit: AggLimit{Limit: 2, Order: AggOrderAsc}})
+	left.mergeTerminal([]AggregatableSamples{right}, AggregateArgs{Func: AggFuncSum, Limit: AggLimit{Limit: 2, Order: AggOrderAsc}})
 
 	require.Equal(t, []AggBin{{Token: "b"}, {Token: "c"}}, aggBins(left))
 	require.Equal(t, []float64{2, 1}, sumsValues(left.Values[0].Sums))
@@ -1099,7 +1147,7 @@ func TestMergeWithLimitTsAgg(t *testing.T) {
 		testAggRow{tokens: []string{"a"}, mid: 1, total: 3},
 	)
 
-	left.Merge([]AggregatableSamples{right}, AggregateArgs{Limit: AggLimit{Limit: 1, Order: AggOrderDesc}})
+	left.mergeTerminal([]AggregatableSamples{right}, AggregateArgs{Limit: AggLimit{Limit: 1, Order: AggOrderDesc}})
 
 	require.Equal(t, []AggBin{
 		{Token: "b", MID: 2},
@@ -1114,7 +1162,7 @@ func TestLimitAggregationResultOrder(t *testing.T) {
 		testAggRow{tokens: []string{"b"}, total: 1},
 		testAggRow{tokens: []string{"c"}, total: 2},
 	)
-	agg.Merge([]AggregatableSamples{testAgg(AggFuncCount)}, AggregateArgs{
+	agg.mergeTerminal([]AggregatableSamples{testAgg(AggFuncCount)}, AggregateArgs{
 		Limit: AggLimit{
 			Limit: 2,
 			Order: AggOrderAsc,
@@ -1136,10 +1184,10 @@ func TestMergeLimitUniqueCountValuesPool(t *testing.T) {
 		uniqueRow("a", 2, 0, 1),
 		uniqueRow("b", 1, 2),
 	)
-	agg.Merge([]AggregatableSamples{testAgg(AggFuncUniqueCount)}, AggregateArgs{Limit: AggLimit{Limit: 1}})
+	agg.mergeTerminal([]AggregatableSamples{testAgg(AggFuncUniqueCount)}, AggregateArgs{Limit: AggLimit{Limit: 1}})
 
 	require.Equal(t, []AggBin{{Token: "a"}}, aggBins(agg))
-	require.Equal(t, []string{"a", "b"}, agg.Values[0].ValuesPoolStrings())
+	require.Nil(t, agg.Values[0].ValuesPool)
 	require.Equal(t, [][]uint32{{0, 1}}, uniqueIDsValues(agg.Values[0].UniqueIDs))
 }
 
@@ -1148,13 +1196,13 @@ func TestMergeLimitTsUniqueCountValuesPool(t *testing.T) {
 		uniqueRowAt("a", 2, 2, 0, 1),
 		uniqueRowAt("b", 1, 1, 2),
 	)
-	agg.Merge([]AggregatableSamples{testAgg(AggFuncUniqueCount)}, AggregateArgs{Limit: AggLimit{Limit: 1}})
+	agg.mergeTerminal([]AggregatableSamples{testAgg(AggFuncUniqueCount)}, AggregateArgs{Limit: AggLimit{Limit: 1}})
 
 	require.Equal(t, []AggBin{
 		{Token: "a", MID: 2},
 		{Token: "b", MID: 1},
 	}, aggBins(agg))
-	require.Equal(t, []string{"a", "b", "c"}, agg.Values[0].ValuesPoolStrings())
+	require.Nil(t, agg.Values[0].ValuesPool)
 	require.Equal(t, [][]uint32{{0, 1}, {2}}, uniqueIDsValues(agg.Values[0].UniqueIDs))
 }
 
@@ -1167,7 +1215,7 @@ func TestMergeWithLimitQuantileAgg(t *testing.T) {
 		testAggRow{tokens: []string{"a"}, total: 1, samples: []float64{2}},
 	)
 
-	left.Merge([]AggregatableSamples{right}, AggregateArgs{
+	left.mergeTerminal([]AggregatableSamples{right}, AggregateArgs{
 		Func:      AggFuncQuantile,
 		Quantiles: []float64{0.5},
 		Limit: AggLimit{
@@ -1196,7 +1244,7 @@ func TestMergeLimitNaNValues(t *testing.T) {
 			Func:  AggFuncMin,
 			Limit: AggLimit{Limit: 2, Order: AggOrderAsc},
 		}
-		agg.Merge([]AggregatableSamples{testAgg(AggFuncMin)}, args)
+		agg.mergeTerminal([]AggregatableSamples{testAgg(AggFuncMin)}, args)
 		result := agg.Aggregate(args)
 		require.Equal(t, []string{"c", "b"}, bucketNames(result.Buckets))
 	})
@@ -1207,7 +1255,7 @@ func TestMergeLimitNaNValues(t *testing.T) {
 			Func:  AggFuncMin,
 			Limit: AggLimit{Limit: 2, Order: AggOrderDesc},
 		}
-		agg.Merge([]AggregatableSamples{testAgg(AggFuncMin)}, args)
+		agg.mergeTerminal([]AggregatableSamples{testAgg(AggFuncMin)}, args)
 		result := agg.Aggregate(args)
 		require.Equal(t, []string{"b", "c"}, bucketNames(result.Buckets))
 	})
@@ -1218,7 +1266,7 @@ func TestMergeLimitNaNValues(t *testing.T) {
 			Func:  AggFuncMin,
 			Limit: AggLimit{Limit: 3, Order: AggOrderAsc},
 		}
-		agg.Merge([]AggregatableSamples{testAgg(AggFuncMin)}, args)
+		agg.mergeTerminal([]AggregatableSamples{testAgg(AggFuncMin)}, args)
 		result := agg.Aggregate(args)
 		require.Equal(t, []string{"c", "b", "a"}, bucketNames(result.Buckets))
 		require.True(t, math.IsNaN(result.Buckets[2].Value))
@@ -1230,7 +1278,7 @@ func TestMergeLimitNaNValues(t *testing.T) {
 			Func:  AggFuncMin,
 			Limit: AggLimit{Limit: 3, Order: AggOrderDesc},
 		}
-		agg.Merge([]AggregatableSamples{testAgg(AggFuncMin)}, args)
+		agg.mergeTerminal([]AggregatableSamples{testAgg(AggFuncMin)}, args)
 		result := agg.Aggregate(args)
 		require.Equal(t, []string{"b", "c", "a"}, bucketNames(result.Buckets))
 		require.True(t, math.IsNaN(result.Buckets[2].Value))
@@ -1412,7 +1460,7 @@ func TestMultiFieldMergeLimitOrderBy(t *testing.T) {
 		agg := newAgg()
 		args := multiFieldArgs(fields...)
 		args.Limit = AggLimit{Limit: 2, Order: AggOrderDesc, OrderBy: 1}
-		agg.Merge([]AggregatableSamples{testMultiAgg(fields)}, args)
+		agg.mergeTerminal([]AggregatableSamples{testMultiAgg(fields)}, args)
 		result := agg.Aggregate(args)
 
 		require.Equal(t, []string{"b", "a"}, bucketNames(result.Buckets))
@@ -1424,7 +1472,7 @@ func TestMultiFieldMergeLimitOrderBy(t *testing.T) {
 		agg := newAgg()
 		args := multiFieldArgs(fields...)
 		args.Limit = AggLimit{Limit: 2, Order: AggOrderAsc, OrderBy: 0}
-		agg.Merge([]AggregatableSamples{testMultiAgg(fields)}, args)
+		agg.mergeTerminal([]AggregatableSamples{testMultiAgg(fields)}, args)
 		result := agg.Aggregate(args)
 
 		require.Equal(t, []string{"a", "b"}, bucketNames(result.Buckets))
@@ -1458,7 +1506,7 @@ func TestMultiFieldMergeLimitSameFieldSlot(t *testing.T) {
 
 	args := multiFieldArgs(fields...)
 	args.Limit = AggLimit{Limit: 2, Order: AggOrderDesc, OrderBy: 2}
-	agg.Merge([]AggregatableSamples{testMultiAgg(fields)}, args)
+	agg.mergeTerminal([]AggregatableSamples{testMultiAgg(fields)}, args)
 	result := agg.Aggregate(args)
 
 	require.Equal(t, []string{"b", "c"}, bucketNames(result.Buckets))
@@ -1467,7 +1515,7 @@ func TestMultiFieldMergeLimitSameFieldSlot(t *testing.T) {
 	require.Equal(t, 8.5, result.Buckets[0].Values[2].Value)
 	require.Equal(t, 9.0, result.Buckets[0].Values[3].Value)
 	require.Equal(t, 1.0, result.Buckets[0].Values[4].Value)
-	require.Equal(t, []string{"vb", "vc"}, agg.Values[0].ValuesPoolStrings())
+	require.Nil(t, agg.Values[0].ValuesPool)
 }
 
 func TestMultiFieldMergePerSlotValuesPool(t *testing.T) {
@@ -1523,7 +1571,7 @@ func TestMultiFieldMergeLimitNaNRankedColumn(t *testing.T) {
 
 	args := multiFieldArgs(fields...)
 	args.Limit = AggLimit{Limit: 2, Order: AggOrderAsc, OrderBy: 0}
-	agg.Merge([]AggregatableSamples{testMultiAgg(fields)}, args)
+	agg.mergeTerminal([]AggregatableSamples{testMultiAgg(fields)}, args)
 	result := agg.Aggregate(args)
 
 	// a has NaN max(v) and loses even in asc order, but NaN avg(rps) of b and c is kept.
@@ -1558,7 +1606,7 @@ func TestMultiFieldAggregateNoLimitKeepsColumnarOrder(t *testing.T) {
 	require.Equal(t, []string{"a", "b", "c"}, bucketNames(result.Buckets))
 
 	args.Limit = AggLimit{Limit: 3, Order: AggOrderDesc, OrderBy: 1}
-	agg.Merge([]AggregatableSamples{testMultiAgg(fields)}, args)
+	agg.mergeTerminal([]AggregatableSamples{testMultiAgg(fields)}, args)
 	result = agg.Aggregate(args)
 	require.Equal(t, []string{"b", "c", "a"}, bucketNames(result.Buckets))
 }

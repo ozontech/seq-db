@@ -134,7 +134,7 @@ func appendValuesPool(pool *valuesPoolBuilder, index map[string]uint32, src Colu
 	return oldToNew
 }
 
-func mergeSortedValuesPools(q *AggregatableSamples, aggs []AggregatableSamples, slot int) (Column[[]byte], [][]uint32) {
+func mergeSortedValuesPools(q *AggregatableSamples, aggs []AggregatableSamples, slot int, terminal bool) (Column[[]byte], [][]uint32) {
 	remaps := make([][]uint32, len(aggs)+1)
 	h := make(valuesPoolMergeHeap, 0, len(aggs)+1)
 	if q.Count() > 0 && q.Values[slot].ValuesPool != nil {
@@ -155,15 +155,31 @@ func mergeSortedValuesPools(q *AggregatableSamples, aggs []AggregatableSamples, 
 		}
 	}
 	if len(h) == 0 {
+		if terminal {
+			q.Values[slot].ValuesPool = nil
+			for i := range aggs {
+				aggs[i].Values[slot].ValuesPool = nil
+			}
+		}
 		return nil, remaps
 	}
 
-	pool := newValuesPoolBuilder(true)
+	var pool *valuesPoolBuilder
+	nextIdx := uint32(0)
+	if !terminal {
+		pool = newValuesPoolBuilder(true)
+	}
 	heap.Init(&h)
 	for h.Len() > 0 {
 		cursor := heap.Pop(&h).(*valuesPoolCursor)
 		value := slices.Clone(cursor.entry.value)
-		newIdx := uint32(pool.Len())
+		var newIdx uint32
+		if terminal {
+			newIdx = nextIdx
+			nextIdx++
+		} else {
+			newIdx = uint32(pool.Len())
+		}
 		cursor.remap[cursor.entry.id] = newIdx
 		if cursor.next() {
 			heap.Push(&h, cursor)
@@ -175,7 +191,16 @@ func mergeSortedValuesPools(q *AggregatableSamples, aggs []AggregatableSamples, 
 				heap.Push(&h, cursor)
 			}
 		}
-		pool.Append(value)
+		if pool != nil {
+			pool.Append(value)
+		}
+	}
+	if terminal {
+		q.Values[slot].ValuesPool = nil
+		for i := range aggs {
+			aggs[i].Values[slot].ValuesPool = nil
+		}
+		return nil, remaps
 	}
 	return pool.Column(), remaps
 }
@@ -281,24 +306,6 @@ func (h *valuesPoolMergeHeap) Pop() any {
 	cursor := old[last]
 	*h = old[:last]
 	return cursor
-}
-
-func compactValuesPool(pool Column[[]byte], usedIDs map[uint32]struct{}) (Column[[]byte], map[uint32]uint32) {
-	if pool == nil || pool.Len() == 0 {
-		return nil, nil
-	}
-
-	builder := newValuesPoolBuilder(isCompressedValuesPool(pool))
-	remap := make(map[uint32]uint32, len(usedIDs))
-	it := pool.NewIter()
-	for id := uint32(0); it.Next(); id++ {
-		if _, ok := usedIDs[id]; !ok {
-			continue
-		}
-		remap[id] = uint32(builder.Len())
-		builder.Append(it.Value())
-	}
-	return builder.Column(), remap
 }
 
 // NormalizeValuesPool sorts the value pool and remaps unique IDs to the new ordinal positions.
