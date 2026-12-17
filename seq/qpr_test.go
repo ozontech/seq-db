@@ -889,6 +889,29 @@ func TestMergeCompressedValuesPools(t *testing.T) {
 	require.Equal(t, [][]uint32{{0, 1, 2}}, uniqueIDsValues(left.Values[0].UniqueIDs))
 }
 
+func TestKWayMergeCompressedValuesPools(t *testing.T) {
+	newQPR := func(pool []string, ids ...uint32) *QPR {
+		agg := pooledAgg(pool, uniqueRow("pod", int64(len(ids)), ids...))
+		agg.Values[0].ValuesPool = compressValuesPool(agg.Values[0].ValuesPool)
+		return &QPR{Aggs: []AggregatableSamples{agg}}
+	}
+
+	dst := &QPR{}
+	MergeQPRs(dst, []*QPR{
+		newQPR([]string{"error", "info"}, 0, 1),
+		newQPR([]string{"debug", "info"}, 0, 1),
+		newQPR([]string{"error", "warn"}, 0, 1),
+	}, 10, 0, DocsOrderDesc, nil)
+
+	require.True(t, isCompressedValuesPool(dst.Aggs[0].Values[0].ValuesPool))
+	require.Equal(t, []string{"debug", "error", "info", "warn"}, dst.Aggs[0].Values[0].ValuesPoolStrings())
+	require.Equal(t, [][]uint32{{0, 1, 2, 3}}, uniqueIDsValues(dst.Aggs[0].Values[0].UniqueIDs))
+
+	result := dst.Aggs[0].Aggregate(AggregateArgs{Func: AggFuncUniqueCount})
+	require.Len(t, result.Buckets, 1)
+	require.Equal(t, 4.0, result.Buckets[0].Value)
+}
+
 func TestMergeAggregatableSamplesOrder(t *testing.T) {
 	left := testAgg(AggFuncSum,
 		testAggRow{tokens: []string{"a"}, mid: 2, total: 1, sum: 1, min: 1, max: 1},
