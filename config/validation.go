@@ -8,6 +8,16 @@ import (
 type validateFn func() error
 
 func (c *Config) Validate(mode string) error {
+	if len(c.RemoteClusters.Clusters) > 0 {
+		if mode != "proxy" {
+			return fmt.Errorf("remote_clusters are only supported in proxy mode")
+		}
+		local := c.Cluster
+		if len(local.HotStores)+len(local.HotReadStores)+len(local.ReadStores)+len(local.WriteStores) > 0 {
+			return fmt.Errorf("remote_clusters cannot be combined with local stores")
+		}
+	}
+
 	validations := []validateFn{
 		notEmpty("mapping.path", c.Mapping.Path),
 		inRange("tracing.sampling_rate", 0, 1, c.Tracing.SamplingRate),

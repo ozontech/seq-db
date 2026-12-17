@@ -51,3 +51,21 @@ func TestRemoteClustersValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoteClustersRequireSeparateProxy(t *testing.T) {
+	t.Parallel()
+	cfg, err := Parse(createCfgFile(t, `mapping:
+  path: auto
+remote_clusters:
+  clusters:
+    z22:
+      addresses: ["store-a:9004"]
+`))
+	require.NoError(t, err)
+	require.NoError(t, cfg.Validate("proxy"))
+	require.ErrorContains(t, cfg.Validate("single"), "remote_clusters")
+	require.ErrorContains(t, cfg.Validate("store"), "remote_clusters")
+
+	cfg.Cluster.HotStores = []string{"local:9004"}
+	require.ErrorContains(t, cfg.Validate("proxy"), "cannot be combined")
+}
