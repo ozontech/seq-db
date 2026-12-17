@@ -271,7 +271,6 @@ func (si *Ingestor) singleDocsStream(
 	ids []seq.IDSource,
 	fields FetchFieldsFilter,
 ) (DocsIterator, error) {
-	startTime := time.Now()
 	host, has := si.clientBySource[source]
 	if !has {
 		return nil, fmt.Errorf("can't fetch: no host for source %d", source)
@@ -281,18 +280,23 @@ func (si *Ingestor) singleDocsStream(
 		return nil, fmt.Errorf("can't fetch: no client for host %s", host)
 	}
 
-	stream, err := client.Fetch(ctx, si.makeFetchReq(ids, explain, noSkipMasks, fields),
+	return fetchBackend(ctx, client, host, source, makeFetchReq(ids, explain, noSkipMasks, fields), ids)
+}
+
+func fetchBackend(ctx context.Context, client storeapi.StoreApiClient, host string, source uint64, req *storeapi.FetchRequest, ids []seq.IDSource) (DocsIterator, error) {
+	startTime := time.Now()
+	stream, err := client.Fetch(ctx, req,
 		grpc.MaxCallRecvMsgSize(256*int(units.MiB)),
 		grpc.MaxCallSendMsgSize(256*int(units.MiB)),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("can't fetch docs: %s", err.Error())
+		return nil, fmt.Errorf("can't fetch docs: %w", err)
 	}
 
 	md, err := stream.Header()
 	protocolVersion := config.StoreProtocolVersion1
 	if err != nil {
-		return nil, fmt.Errorf("can't fetch metadata: %s", err.Error())
+		return nil, fmt.Errorf("can't fetch metadata: %w", err)
 	} else if md != nil {
 		if storeProtocolValues := md.Get(consts.StoreProtocolVersionHeader); len(storeProtocolValues) > 0 {
 			protocolVersion = config.ParseStoreProtocolVersion(storeProtocolValues[0])
@@ -300,7 +304,7 @@ func (si *Ingestor) singleDocsStream(
 	}
 
 	var it DocsIterator = newGrpcStreamIterator(stream, host, source, len(ids), protocolVersion)
-	if explain {
+	if req.Explain {
 		it = newExplainWrapperIterator(it, ids, host, startTime)
 	}
 
@@ -414,7 +418,7 @@ func (si *Ingestor) Document(ctx context.Context, id seq.ID, ff FetchFieldsFilte
 	return docs[0]
 }
 
-func (si *Ingestor) makeFetchReq(ids []seq.IDSource, explain, noSkipMasks bool, ff FetchFieldsFilter) *storeapi.FetchRequest {
+func makeFetchReq(ids []seq.IDSource, explain, noSkipMasks bool, ff FetchFieldsFilter) *storeapi.FetchRequest {
 	idsWithHints := make([]*storeapi.IdWithHint, 0, len(ids))
 	idsStr := make([]string, 0, len(ids))
 	if len(ids) > 0 {
@@ -677,27 +681,34 @@ func (si *Ingestor) searchShard(
 			tr.AddChildWithSpan(explainEntryToTracerSpan(resp.Explain))
 		}
 
-		switch resp.Code {
-		case storeapi.SearchErrorCode_INGESTOR_QUERY_WANTS_OLD_DATA:
-			return nil, source, fmt.Errorf("hot store refuses: %w", consts.ErrIngestorQueryWantsOldData)
-		case storeapi.SearchErrorCode_TOO_MANY_FIELD_TOKENS:
-			return nil, source, fmt.Errorf("store forbids aggregation request: %w", consts.ErrTooManyFieldTokens)
-		case storeapi.SearchErrorCode_TOO_MANY_FIELD_VALUES:
-			return nil, source, fmt.Errorf("store forbids aggregation request: %w", consts.ErrTooManyFieldValues)
-		case storeapi.SearchErrorCode_TOO_MANY_GROUP_TOKENS:
-			return nil, source, fmt.Errorf("store forbids aggregation request: %w", consts.ErrTooManyGroupTokens)
-		case storeapi.SearchErrorCode_TOO_MANY_FRACTION_TOKENS:
-			return nil, source, fmt.Errorf("store forbids aggregation request: %w", consts.ErrTooManyFractionTokens)
-		case storeapi.SearchErrorCode_MEMORY_LIMIT_EXCEEDED:
-			return nil, source, fmt.Errorf("store forbids search request: %w", consts.ErrMemoryLimitExceeded)
-		case storeapi.SearchErrorCode_TOO_MANY_FRACTIONS_HIT:
-			return nil, source, fmt.Errorf("store forbids request: %w", consts.ErrTooManyFractionsHit)
+		if err := searchResponseError(resp.Code); err != nil {
+			return nil, source, err
 		}
 
 		return resp, source, nil
 	}
 
 	return nil, 0, util.DeduplicateErrors(errs)
+}
+
+func searchResponseError(code storeapi.SearchErrorCode) error {
+	switch code {
+	case storeapi.SearchErrorCode_INGESTOR_QUERY_WANTS_OLD_DATA:
+		return fmt.Errorf("hot store refuses: %w", consts.ErrIngestorQueryWantsOldData)
+	case storeapi.SearchErrorCode_TOO_MANY_FIELD_TOKENS:
+		return fmt.Errorf("store forbids aggregation request: %w", consts.ErrTooManyFieldTokens)
+	case storeapi.SearchErrorCode_TOO_MANY_FIELD_VALUES:
+		return fmt.Errorf("store forbids aggregation request: %w", consts.ErrTooManyFieldValues)
+	case storeapi.SearchErrorCode_TOO_MANY_GROUP_TOKENS:
+		return fmt.Errorf("store forbids aggregation request: %w", consts.ErrTooManyGroupTokens)
+	case storeapi.SearchErrorCode_TOO_MANY_FRACTION_TOKENS:
+		return fmt.Errorf("store forbids aggregation request: %w", consts.ErrTooManyFractionTokens)
+	case storeapi.SearchErrorCode_MEMORY_LIMIT_EXCEEDED:
+		return fmt.Errorf("store forbids search request: %w", consts.ErrMemoryLimitExceeded)
+	case storeapi.SearchErrorCode_TOO_MANY_FRACTIONS_HIT:
+		return fmt.Errorf("store forbids request: %w", consts.ErrTooManyFractionsHit)
+	}
+	return nil
 }
 
 // searchHost search req on single host.
@@ -709,6 +720,14 @@ func (si *Ingestor) searchHost(ctx context.Context, req *storeapi.SearchRequest,
 		)
 	}
 
+	data, err := searchBackend(ctx, client, req)
+	if err != nil {
+		return nil, 0, err
+	}
+	return data, si.sourceByClient[host], nil
+}
+
+func searchBackend(ctx context.Context, client storeapi.StoreApiClient, req *storeapi.SearchRequest) (*storeapi.SearchResponse, error) {
 	var md metadata.MD
 	data, err := client.Search(ctx, req,
 		grpc.MaxCallRecvMsgSize(config.MaxGrpcMessageSizeBytes),
@@ -717,7 +736,7 @@ func (si *Ingestor) searchHost(ctx context.Context, req *storeapi.SearchRequest,
 		grpc.Header(&md),
 	)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 
 	// If header indicates protocol version 1 (MID in milliseconds), then convert to nanoseconds
@@ -741,7 +760,7 @@ func (si *Ingestor) searchHost(ctx context.Context, req *storeapi.SearchRequest,
 		}
 	}
 
-	return data, si.sourceByClient[host], nil
+	return data, nil
 }
 
 func explainEntryToTracerSpan(e *storeapi.ExplainEntry) *querytracer.Span {
