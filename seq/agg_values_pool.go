@@ -9,11 +9,11 @@ import (
 const valuesPoolSegmentSize = 1024 * 1024
 
 type valuesPoolBuilder struct {
-	segments []Column[[]byte]
-	current  *StringColumn
-	size     int
-	cnt      int
-	compress bool
+	segments  []Column[[]byte]
+	current   *StringColumn
+	sizeBytes int
+	cnt       int
+	compress  bool
 }
 
 func newValuesPoolBuilder(compress bool) *valuesPoolBuilder {
@@ -29,9 +29,9 @@ func (b *valuesPoolBuilder) Len() int {
 
 func (b *valuesPoolBuilder) Append(value []byte) {
 	b.current.Append(value)
-	b.size += len(value)
+	b.sizeBytes += len(value)
 	b.cnt++
-	if b.compress && b.size >= valuesPoolSegmentSize {
+	if b.compress && b.sizeBytes >= valuesPoolSegmentSize {
 		b.flush()
 	}
 }
@@ -53,7 +53,7 @@ func (b *valuesPoolBuilder) flush() {
 	}
 	b.segments = append(b.segments, compressValuesPoolSegment(b.current))
 	b.current = NewStringColumn(0)
-	b.size = 0
+	b.sizeBytes = 0
 }
 
 func compressValuesPoolSegment(column *StringColumn) Column[[]byte] {
