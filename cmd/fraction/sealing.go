@@ -61,7 +61,6 @@ func sealFraction(
 		activeIndexer,
 		storage.NewReadLimiter(1, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
-		cache.NewConcurrentCache[[]byte](nil, nil),
 		&fracCfg,
 		stubSkipMaskProvider{},
 	)
