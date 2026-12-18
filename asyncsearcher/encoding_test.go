@@ -500,7 +500,7 @@ func requireAggsEqual(t *testing.T, expected, actual seq.AggregatableSamples) {
 	}
 	require.Equal(t, expected.NotExists, actual.NotExists)
 	for slot := range expected.Values {
-		require.Equal(t, expected.Values[slot].ValuesPoolStrings(), actual.Values[slot].ValuesPoolStrings())
+		require.Equal(t, expected.Values[slot].ValuesPoolSlice(), actual.Values[slot].ValuesPoolSlice())
 	}
 	for slot := range expected.Values {
 		require.Equal(t, testAggSlotRows(expected, slot), testAggSlotRows(actual, slot))

@@ -176,7 +176,7 @@ func buildAgg(qpr *seq.QPR, timeseries bool) *storeapi.SearchResponse_Agg {
 		)
 	}
 
-	agg.ValuesPool = fromAgg.Values[0].ValuesPoolStrings()
+	agg.ValuesPool = fromAgg.Values[0].ValuesPoolSlice()
 
 	return agg
 }

@@ -1622,7 +1622,7 @@ func (s *FractionTestSuite) TestAggMultiFieldUniqueCount() {
 
 	qpr, err := s.fraction.Search(context.Background(), *searchParams)
 	s.Require().NoError(err)
-	pool := qpr.Aggs[0].Values[1].ValuesPoolStrings()
+	pool := qpr.Aggs[0].Values[1].ValuesPoolSlice()
 	slices.Sort(pool)
 	s.Require().Equal([]string{"p1", "p2", "p3"}, pool)
 }
