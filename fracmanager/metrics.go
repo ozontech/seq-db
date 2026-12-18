@@ -198,6 +198,18 @@ var (
 		Name:      "data_size_bytes",
 		Help:      "Total data size in bytes",
 	}, []string{"kind", "storage_type"})
+	fracsCountTotal = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: "seq_db_store",
+		Subsystem: "common",
+		Name:      "fractions",
+		Help:      "Number of fractions by lifecycle stage",
+	}, []string{"kind", "storage_type"})
+	fractionSizeBytes = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: "seq_db_store",
+		Subsystem: "common",
+		Name:      "fraction_size_bytes",
+		Help:      "Fraction size distribution quantiles in bytes",
+	}, []string{"quantile"})
 	oldestFracTime = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: "seq_db_store",
 		Subsystem: "common",

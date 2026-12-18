@@ -209,6 +209,7 @@ func startStatsWorker(ctx context.Context, cfg *Config, reg *fractionRegistry, w
 			stats := reg.statistics()
 			stats.Log()        // Log statistics
 			stats.SetMetrics() // Update Prometheus metrics
+			setFractionSizeMetrics(reg.fractionSizes())
 
 			corruptions := countDocsFiles(filepath.Join(cfg.DataDir, consts.BrokenDir))
 			walCorruptions.Set(float64(corruptions))
