@@ -356,7 +356,7 @@ func TestAggValuesToQPRCompressedValuesPool(t *testing.T) {
 		Total:  2,
 		Values: map[uint32]struct{}{0: {}, 1: {}},
 	}})
-	agg.Values[0].ValuesPool = seq.NewValuesPool([]string{"pod-b", "pod-a"})
+	agg.Values[0].ValuesPool = seq.NewValuesPool([]string{"pod-a", "pod-b"})
 	qpr := &seq.QPR{Aggs: []seq.AggregatableSamples{*agg}}
 	qpr.ToCompressed()
 

@@ -702,6 +702,7 @@ func aggSamplesFromMap(other map[string]uint64) AggregatableSamples {
 func pooledAgg(pool []string, rows ...testAggRow) AggregatableSamples {
 	result := testAgg(AggFuncUniqueCount, rows...)
 	result.Values[0].ValuesPool = NewValuesPool(pool)
+	SortCompressValuePool(&result.Values[0])
 	return result
 }
 
@@ -864,7 +865,7 @@ func TestMergeQPRsWithValuesPool(t *testing.T) {
 	}
 }
 
-func TestToCompressedSortsValuesPool(t *testing.T) {
+func TestToCompressedCompressesSortedValuesPool(t *testing.T) {
 	qpr := &QPR{Aggs: []AggregatableSamples{
 		pooledAgg([]string{"c", "a", "b"}, uniqueRow("pod", 3, 0, 1, 2)),
 	}}
@@ -1545,7 +1546,7 @@ func TestMultiFieldMergePerSlotValuesPool(t *testing.T) {
 	maxs := left.Values[0].Maxs.NewIter()
 	require.True(t, maxs.Next())
 	require.Equal(t, 2.0, maxs.Value())
-	require.Equal(t, []string{"pod-a", "pod-b", "host-a", "host-b"}, left.Values[1].ValuesPoolStrings())
+	require.Equal(t, []string{"host-a", "host-b", "pod-a", "pod-b"}, left.Values[1].ValuesPoolStrings())
 	require.Equal(t, [][]uint32{{0, 1, 2, 3}}, uniqueIDsValues(left.Values[1].UniqueIDs))
 }
 
@@ -1718,7 +1719,7 @@ func TestMergeQPRsKWay(t *testing.T) {
 	MergeQPRs(dst, qprs, 10, 0, DocsOrderDesc)
 
 	agg := dst.Aggs[0]
-	assert.Equal(t, []string{"error", "info", "debug"}, agg.Values[0].ValuesPoolStrings())
+	assert.Equal(t, []string{"debug", "error", "info"}, agg.Values[0].ValuesPoolStrings())
 	assert.Equal(t, int64(7), agg.NotExists)
 	assert.Equal(t, []AggBin{
 		{Token: "a", MID: 2},
@@ -1729,9 +1730,9 @@ func TestMergeQPRsKWay(t *testing.T) {
 
 	assert.Equal(t, []testAggRow{
 		{tokens: []string{"a"}, mid: 2, total: 1, uniqueIDs: []uint32{}},
-		uniqueRowAt("c", 3, 2, 0),
-		uniqueRow("a", 1, 0),
-		uniqueRow("b", 2, 1, 2),
+		uniqueRowAt("c", 3, 2, 1),
+		uniqueRow("a", 1, 1),
+		uniqueRow("b", 2, 0, 2),
 	}, aggRows(agg))
 }
 
