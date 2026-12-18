@@ -611,11 +611,6 @@ func (q *AggregatableSamples) merge(aggs []AggregatableSamples, args AggregateAr
 			}
 		}
 	}
-	for i := range aggs {
-		if err := checkSlotsCompatible(q.Values, aggs[i].Values); err != nil {
-			panic(err)
-		}
-	}
 
 	tokenCnt := len(q.Tokens)
 	for i := range aggs {
@@ -708,18 +703,6 @@ func (q *AggregatableSamples) validateTerminalMode(aggs []AggregatableSamples, a
 		return true
 	}
 	return false
-}
-
-func checkSlotsCompatible(dst, src []AggValues) error {
-	if len(dst) != len(src) {
-		return fmt.Errorf("cannot merge aggregation with %d field slots into %d field slots", len(src), len(dst))
-	}
-	for i := range dst {
-		if dst[i].Columns != src[i].Columns {
-			return fmt.Errorf("cannot merge aggregation field slot %d with different columns", i)
-		}
-	}
-	return nil
 }
 
 type mergeCursor struct {
@@ -1444,8 +1427,8 @@ func MergeQPRs(dst *QPR, qprs []*QPR, limit int, histInterval MID, order DocsOrd
 }
 
 // MergeQPRsTerminal is the last and final merge of QPRs. Since it's the last merge, that's the only place where we
-// can apply limit (top-k). We can also drop some memory from input QPRs data structures. Provided qprs must never
-// be merged again.
+// can apply limit (top-k). We can also drop some memory from input QPRs data structures while doing merge. Provided qprs must never
+// be merged again, this is controlled by the flag AggregatableSamples.total.
 func MergeQPRsTerminal(dst *QPR, qprs []*QPR, limit int, histInterval MID, order DocsOrder, aggArgs []AggregateArgs) {
 	mergeQPRs(dst, qprs, limit, histInterval, order, aggArgs, true)
 }
