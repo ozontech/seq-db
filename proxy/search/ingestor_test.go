@@ -279,8 +279,10 @@ func TestAggValuesToQPRAllColumns(t *testing.T) {
 					Maxs:        values.Maxs.Pack(),
 					Quantiles:   values.Quantiles.Pack(),
 					UniqueIds:   values.UniqueIDs.Pack(),
-					ValuesPool:  []string{"value"},
 				}},
+			}
+			if fn == seq.AggFuncUniqueCount {
+				encoded.Fields[0].ValuesPoolColumn = seq.NewValuesPool([]string{"value"}).Pack()
 			}
 
 			agg, err := aggValuesToQPR(encoded)
@@ -294,7 +296,11 @@ func TestAggValuesToQPRAllColumns(t *testing.T) {
 			require.Equal(t, values.Maxs.Len(), agg.Values[0].Maxs.Len())
 			require.Equal(t, values.Quantiles.Len(), agg.Values[0].Quantiles.Len())
 			require.Equal(t, values.UniqueIDs.Len(), agg.Values[0].UniqueIDs.Len())
-			require.Equal(t, []string{"value"}, agg.Values[0].ValuesPoolStrings())
+			if fn == seq.AggFuncUniqueCount {
+				require.Equal(t, []string{"value"}, agg.Values[0].ValuesPoolStrings())
+			} else {
+				require.Nil(t, agg.Values[0].ValuesPoolStrings())
+			}
 		})
 	}
 }
@@ -319,18 +325,18 @@ func TestAggValuesToQPRPerSlotValuesPool(t *testing.T) {
 		Tokens: [][]byte{tokens.Pack()},
 		Fields: []*storeapi.SearchResponse_AggFieldValues{
 			{
-				ColumnsMask: slots[0].Mask(),
-				Totals:      first.Totals.Pack(),
-				NotExists:   first.NotExists.Pack(),
-				UniqueIds:   first.UniqueIDs.Pack(),
-				ValuesPool:  []string{"pod-a"},
+				ColumnsMask:      slots[0].Mask(),
+				Totals:           first.Totals.Pack(),
+				NotExists:        first.NotExists.Pack(),
+				UniqueIds:        first.UniqueIDs.Pack(),
+				ValuesPoolColumn: seq.NewValuesPool([]string{"pod-a"}).Pack(),
 			},
 			{
-				ColumnsMask: slots[1].Mask(),
-				Totals:      second.Totals.Pack(),
-				NotExists:   second.NotExists.Pack(),
-				UniqueIds:   second.UniqueIDs.Pack(),
-				ValuesPool:  []string{"host-a"},
+				ColumnsMask:      slots[1].Mask(),
+				Totals:           second.Totals.Pack(),
+				NotExists:        second.NotExists.Pack(),
+				UniqueIds:        second.UniqueIDs.Pack(),
+				ValuesPoolColumn: seq.NewValuesPool([]string{"host-a"}).Pack(),
 			},
 		},
 	}
@@ -380,30 +386,20 @@ func uniqueIDsColumnValues(col seq.Column[[]uint32]) [][]uint32 {
 	return values
 }
 
-func TestAggValuesToQPRNormalizesLegacyValuesPool(t *testing.T) {
+func TestAggValuesToQPRRejectsMissingValuesPool(t *testing.T) {
 	tokens := seq.NewStringColumn(1)
-	tokens.Append([]byte("svc"))
-	totals := seq.NewInt64Column(1)
-	totals.Append(2)
-	notExists := seq.NewInt64Column(1)
-	notExists.Append(0)
-	uniqueIDs := seq.NewArraysColumn[uint32](0)
-	uniqueIDs.Append([]uint32{1, 0})
 	encoded := &storeapi.SearchResponse_AggValues{
 		Tokens: [][]byte{tokens.Pack()},
 		Fields: []*storeapi.SearchResponse_AggFieldValues{{
 			ColumnsMask: seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns().Mask(),
-			Totals:      totals.Pack(),
-			NotExists:   notExists.Pack(),
-			UniqueIds:   uniqueIDs.Pack(),
-			ValuesPool:  []string{"pod-b", "pod-a"},
+			Totals:      seq.NewInt64Column(0).Pack(),
+			NotExists:   seq.NewInt64Column(0).Pack(),
+			UniqueIds:   seq.NewArraysColumn[uint32](0).Pack(),
 		}},
 	}
 
-	actual, err := aggValuesToQPR(encoded)
-	require.NoError(t, err)
-	require.Equal(t, []string{"pod-a", "pod-b"}, actual.Values[0].ValuesPoolStrings())
-	require.Equal(t, [][]uint32{{0, 1}}, uniqueIDsColumnValues(actual.Values[0].UniqueIDs))
+	_, err := aggValuesToQPR(encoded)
+	require.ErrorContains(t, err, "decode slot 0 values pool: column is missing")
 }
 
 func TestResponseToQPRLegacyAggregation(t *testing.T) {
@@ -547,11 +543,11 @@ func TestMixedLegacyColumnarUniqueCountMerge(t *testing.T) {
 			Values: &storeapi.SearchResponse_AggValues{
 				Tokens: [][]byte{tokens.Pack()},
 				Fields: []*storeapi.SearchResponse_AggFieldValues{{
-					ColumnsMask: seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns().Mask(),
-					Totals:      totals.Pack(),
-					NotExists:   notExists.Pack(),
-					UniqueIds:   uniqueIds.Pack(),
-					ValuesPool:  []string{"pod-c", "pod-d"},
+					ColumnsMask:      seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns().Mask(),
+					Totals:           totals.Pack(),
+					NotExists:        notExists.Pack(),
+					UniqueIds:        uniqueIds.Pack(),
+					ValuesPoolColumn: seq.NewValuesPool([]string{"pod-c", "pod-d"}).Pack(),
 				}},
 			},
 		}},

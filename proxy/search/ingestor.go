@@ -676,16 +676,15 @@ func aggValuesToQPR(from *storeapi.SearchResponse_AggValues) (seq.AggregatableSa
 	for i, f := range from.Fields {
 		values := &agg.Values[i]
 		slotColumns := columns[i]
-		legacyPool := false
-		if len(f.ValuesPoolColumn) > 0 {
+		if slotColumns.UniqueIDs {
+			if len(f.ValuesPoolColumn) == 0 {
+				return seq.AggregatableSamples{}, fmt.Errorf("decode slot %d values pool: column is missing", i)
+			}
 			pool, err := seq.UnpackStringColumn(f.ValuesPoolColumn)
 			if err != nil {
 				return seq.AggregatableSamples{}, fmt.Errorf("decode slot %d values pool: %w", i, err)
 			}
 			values.ValuesPool = pool
-		} else if len(f.ValuesPool) > 0 {
-			values.ValuesPool = seq.NewValuesPool(f.ValuesPool)
-			legacyPool = true
 		}
 		if slotColumns.Totals {
 			totals, err := seq.UnpackInt64Column(f.Totals)
@@ -738,9 +737,6 @@ func aggValuesToQPR(from *storeapi.SearchResponse_AggValues) (seq.AggregatableSa
 				return seq.AggregatableSamples{}, fmt.Errorf("decode slot %d unique ids: %w", i, err)
 			}
 			values.UniqueIDs = uniqueIDs
-		}
-		if legacyPool {
-			seq.NormalizeValuesPool(values)
 		}
 	}
 	return *agg, nil
