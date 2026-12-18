@@ -192,6 +192,18 @@ var (
 		Name:      "pending_fractions",
 		Help:      "Number of remote fractions pending deletion",
 	})
+	offloadingBreakerOpen = promauto.NewGauge(prometheus.GaugeOpts{
+		Namespace: "seq_db_store",
+		Subsystem: "offloading",
+		Name:      "breaker_open",
+		Help:      "Whether the offload circuit breaker is open and S3 attempts are rejected without calls",
+	})
+	offloadingBreakerSkipped = promauto.NewCounter(prometheus.CounterOpts{
+		Namespace: "seq_db_store",
+		Subsystem: "offloading",
+		Name:      "breaker_skipped_total",
+		Help:      "How many offload attempts were skipped by the circuit breaker without contacting S3",
+	})
 	dataSizeTotal = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: "seq_db_store",
 		Subsystem: "common",

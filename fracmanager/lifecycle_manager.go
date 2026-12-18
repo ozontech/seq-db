@@ -2,6 +2,7 @@ package fracmanager
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -22,6 +23,7 @@ type lifecycleManager struct {
 	registry  *fractionRegistry // fraction state registry
 	cleaner   *remoteCleaner
 	tasks     *TaskManager // Background offloading tasks
+	breaker   *offloadBreaker
 
 	remoteOverflowed bool
 
@@ -42,6 +44,7 @@ func newLifecycleManager(
 		registry:  registry,
 		cleaner:   cleaner,
 		tasks:     NewTaskManager(),
+		breaker:   newOffloadBreaker(),
 	}
 }
 
@@ -153,6 +156,8 @@ func (lc *lifecycleManager) offloadLocal(ctx context.Context, sizeLimit uint64, 
 	}
 }
 
+var errOffloadBreakerOpen = errors.New("offload circuit breaker is open")
+
 // OffloadWithRetry attempts to offload a fraction with retries until success or cancellation.
 // Returns the remote fraction instance and a boolean indicating whether offloading was not canceled.
 func (lc *lifecycleManager) offloadWithRetry(ctx context.Context, s *sealed.Sealed, retryDelay time.Duration) *sealed.Remote {
@@ -163,13 +168,22 @@ func (lc *lifecycleManager) offloadWithRetry(ctx context.Context, s *sealed.Seal
 			return r
 		}
 
-		logger.Warn(
-			"fail to offload fraction",
-			zap.String("name", s.BaseFileName),
-			zap.Duration("offloading_time", time.Since(start)),
-			zap.Int("attempts", i),
-			zap.Error(err),
-		)
+		if errors.Is(err, errOffloadBreakerOpen) {
+			logger.Debug(
+				"offload attempt skipped by circuit breaker",
+				zap.String("name", s.BaseFileName),
+				zap.Duration("offloading_time", time.Since(start)),
+				zap.Int("attempts", i),
+			)
+		} else {
+			logger.Warn(
+				"fail to offload fraction",
+				zap.String("name", s.BaseFileName),
+				zap.Duration("offloading_time", time.Since(start)),
+				zap.Int("attempts", i),
+				zap.Error(err),
+			)
+		}
 
 		select {
 		case <-ctx.Done():
@@ -190,6 +204,11 @@ func (lc *lifecycleManager) offloadWithRetry(ctx context.Context, s *sealed.Seal
 // tryOffload performs a single offload attempt and records metrics.
 // Measures offloading duration and tracks success/failure statistics.
 func (lc *lifecycleManager) tryOffload(ctx context.Context, s *sealed.Sealed) (*sealed.Remote, error) {
+	if !lc.breaker.allowAttempt() {
+		offloadingBreakerSkipped.Inc()
+		return nil, errOffloadBreakerOpen
+	}
+
 	now := time.Now()
 	r, err := lc.provider.Offload(ctx, s)
 	offloadingDuration := time.Since(now).Seconds()
@@ -197,11 +216,13 @@ func (lc *lifecycleManager) tryOffload(ctx context.Context, s *sealed.Sealed) (*
 	if err != nil {
 		offloadingTotal.WithLabelValues("failure").Inc()
 		offloadingDurationSeconds.Observe(float64(offloadingDuration))
+		lc.breaker.recordFailure()
 		return nil, err
 	}
 
 	offloadingTotal.WithLabelValues("success").Inc()
 	offloadingDurationSeconds.Observe(float64(offloadingDuration))
+	lc.breaker.recordSuccess()
 
 	return r, nil
 }
