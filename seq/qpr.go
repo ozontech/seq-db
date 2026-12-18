@@ -1411,7 +1411,7 @@ func (q *QPR) ToCompressed() {
 			values.Maxs = compressSegmented(values.Maxs, zstdCodec[float64]{})
 			values.Quantiles = compressSegmented(values.Quantiles, zstdCodec[[]float64]{})
 			if values.Columns.UniqueIDs {
-				NormalizeValuesPool(values)
+				SortCompressValuePool(values)
 			}
 			values.UniqueIDs = compressSegmented(values.UniqueIDs, zstdCodec[[]uint32]{})
 			if values.Columns.UniqueIDs {

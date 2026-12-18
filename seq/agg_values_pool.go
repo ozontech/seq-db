@@ -310,8 +310,8 @@ func (h *valuesPoolMergeHeap) Pop() any {
 	return cursor
 }
 
-// NormalizeValuesPool sorts the value pool and remaps unique IDs to the new ordinal positions.
-func NormalizeValuesPool(values *AggValues) {
+// SortCompressValuePool sorts the value pool and remaps unique IDs to the new ordinal positions.
+func SortCompressValuePool(values *AggValues) {
 	if !values.Columns.UniqueIDs {
 		return
 	}

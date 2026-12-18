@@ -616,7 +616,7 @@ func responseToQPR(resp *storeapi.SearchResponse, source uint64, explain bool, r
 		aggs[i].NotExists = agg.NotExists
 		if agg.Values == nil && len(aggs[i].Values) > 0 {
 			aggs[i].Values[0].ValuesPool = seq.NewValuesPool(agg.ValuesPool)
-			seq.NormalizeValuesPool(&aggs[i].Values[0])
+			seq.SortCompressValuePool(&aggs[i].Values[0])
 		}
 	}
 
