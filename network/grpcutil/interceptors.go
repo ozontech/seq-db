@@ -3,7 +3,9 @@ package grpcutil
 import (
 	"context"
 	"fmt"
+	"slices"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"go.opencensus.io/trace"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -16,7 +18,6 @@ import (
 	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/logger"
-	"github.com/ozontech/seq-db/metric"
 	"github.com/ozontech/seq-db/tracing"
 	"github.com/ozontech/seq-db/util"
 )
@@ -44,11 +45,15 @@ func TraceUnaryInterceptor() grpc.UnaryServerInterceptor {
 	}
 }
 
-func RecoverUnaryInterceptor() grpc.UnaryServerInterceptor {
+func RecoverUnaryInterceptor(panicMetric prometheus.Counter, fullMethods ...string) grpc.UnaryServerInterceptor {
 	return func(
 		ctx context.Context, req interface{}, info *grpc.UnaryServerInfo,
 		h grpc.UnaryHandler,
 	) (_ interface{}, err error) {
+		if !shouldRecover(info.FullMethod, fullMethods) {
+			return h(ctx, req)
+		}
+
 		defer func() {
 			if r := recover(); r != nil {
 				recErr := fmt.Errorf(
@@ -56,7 +61,7 @@ func RecoverUnaryInterceptor() grpc.UnaryServerInterceptor {
 					info.FullMethod,
 					r,
 				)
-				util.Recover(metric.IngestorPanics, recErr)
+				util.Recover(panicMetric, recErr)
 				err = status.Error(codes.Internal, recErr.Error())
 			}
 		}()
@@ -65,11 +70,15 @@ func RecoverUnaryInterceptor() grpc.UnaryServerInterceptor {
 	}
 }
 
-func RecoverStreamInterceptor() grpc.StreamServerInterceptor {
+func RecoverStreamInterceptor(panicMetric prometheus.Counter, fullMethods ...string) grpc.StreamServerInterceptor {
 	return func(
 		srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo,
 		h grpc.StreamHandler,
 	) (err error) {
+		if !shouldRecover(info.FullMethod, fullMethods) {
+			return h(srv, ss)
+		}
+
 		defer func() {
 			if r := recover(); r != nil {
 				recErr := fmt.Errorf(
@@ -77,13 +86,17 @@ func RecoverStreamInterceptor() grpc.StreamServerInterceptor {
 					info.FullMethod,
 					r,
 				)
-				util.Recover(metric.IngestorPanics, recErr)
+				util.Recover(panicMetric, recErr)
 				err = status.Error(codes.Internal, recErr.Error())
 			}
 		}()
 		err = h(srv, ss)
 		return err
 	}
+}
+
+func shouldRecover(fullMethod string, fullMethods []string) bool {
+	return len(fullMethods) == 0 || slices.Contains(fullMethods, fullMethod)
 }
 
 func LogUnaryInterceptor() grpc.UnaryServerInterceptor {
