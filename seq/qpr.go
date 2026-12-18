@@ -628,17 +628,12 @@ func (q *AggregatableSamples) merge(aggs []AggregatableSamples, args AggregateAr
 	}
 
 	poolRemaps := make([][][]uint32, len(q.Values))
-	compressPools := hasCompressedValuesPool(q, aggs)
 	for i := range out.Values {
 		out.Values[i] = NewAggValues(q.Values[i].Columns, 0)
 		if !out.Values[i].Columns.UniqueIDs {
 			continue
 		}
-		if terminal || compressPools {
-			out.Values[i].ValuesPool, poolRemaps[i] = mergeSortedValuesPools(q, aggs, i, terminal)
-		} else {
-			out.Values[i].ValuesPool, poolRemaps[i] = appendValuesPools(q, aggs, i)
-		}
+		out.Values[i].ValuesPool, poolRemaps[i] = mergeSortedValuesPools(q, aggs, i, terminal)
 	}
 
 	cursors := make([]mergeCursor, 0, len(aggs)+1)
@@ -1410,9 +1405,6 @@ func (q *QPR) ToCompressed() {
 			values.Mins = compressSegmented(values.Mins, zstdCodec[float64]{})
 			values.Maxs = compressSegmented(values.Maxs, zstdCodec[float64]{})
 			values.Quantiles = compressSegmented(values.Quantiles, zstdCodec[[]float64]{})
-			if values.Columns.UniqueIDs {
-				SortCompressValuePool(values)
-			}
 			values.UniqueIDs = compressSegmented(values.UniqueIDs, zstdCodec[[]uint32]{})
 			if values.Columns.UniqueIDs {
 				values.ValuesPool = compressValuesPool(values.ValuesPool)

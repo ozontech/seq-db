@@ -71,22 +71,6 @@ func poolRemapsForSource(remaps [][]uint32, source int) []uint32 {
 	return remaps[source]
 }
 
-func hasCompressedValuesPool(q *AggregatableSamples, aggs []AggregatableSamples) bool {
-	for i := range q.Values {
-		if isCompressedValuesPool(q.Values[i].ValuesPool) {
-			return true
-		}
-	}
-	for i := range aggs {
-		for slot := range aggs[i].Values {
-			if isCompressedValuesPool(aggs[i].Values[slot].ValuesPool) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func isCompressedValuesPool(pool Column[[]byte]) bool {
 	switch pool.(type) {
 	case *compressedColumn[[]byte], *segmentedColumn[[]byte]:
@@ -94,44 +78,6 @@ func isCompressedValuesPool(pool Column[[]byte]) bool {
 	default:
 		return false
 	}
-}
-
-func appendValuesPools(q *AggregatableSamples, aggs []AggregatableSamples, slot int) (Column[[]byte], [][]uint32) {
-	pool := newValuesPoolBuilder(false)
-	index := make(map[string]uint32)
-	if q.Values[slot].ValuesPool != nil {
-		it := q.Values[slot].ValuesPool.NewIter()
-		for it.Next() {
-			value := it.Value()
-			index[string(value)] = uint32(pool.Len())
-			pool.Append(value)
-		}
-	}
-
-	remaps := make([][]uint32, len(aggs)+1)
-	for i := range aggs {
-		remaps[i+1] = appendValuesPool(pool, index, aggs[i].Values[slot].ValuesPool)
-	}
-	return pool.Column(), remaps
-}
-
-func appendValuesPool(pool *valuesPoolBuilder, index map[string]uint32, src Column[[]byte]) []uint32 {
-	if src == nil || src.Len() == 0 {
-		return nil
-	}
-	oldToNew := make([]uint32, src.Len())
-	it := src.NewIter()
-	for oldIdx := 0; it.Next(); oldIdx++ {
-		value := string(it.Value())
-		newIdx, ok := index[value]
-		if !ok {
-			newIdx = uint32(pool.Len())
-			index[value] = newIdx
-			pool.Append(it.Value())
-		}
-		oldToNew[oldIdx] = newIdx
-	}
-	return oldToNew
 }
 
 // mergeSortedValuesPools merges value pools via merge heap and returns a remap id matrix which can be used to remap ids
@@ -230,13 +176,7 @@ func newValuesPoolMergeCursor(pool Column[[]byte], remap []uint32) *valuesPoolCu
 	if pool.Len() == 0 {
 		return nil
 	}
-	var iter Iter[valuesPoolEntry]
-	if isCompressedValuesPool(pool) {
-		iter = &sequentialValuesPoolIter{iter: pool.NewIter()}
-	} else {
-		entries := sortedValuesPoolEntries(pool)
-		iter = &sortedValuesPoolIter{entries: entries}
-	}
+	iter := &sequentialValuesPoolIter{iter: pool.NewIter()}
 	cursor := &valuesPoolCursor{iter: iter, remap: remap}
 	if !cursor.next() {
 		return nil
@@ -259,23 +199,6 @@ func (it *sequentialValuesPoolIter) Next() bool {
 
 func (it *sequentialValuesPoolIter) Value() valuesPoolEntry {
 	return valuesPoolEntry{value: it.iter.Value(), id: it.id - 1}
-}
-
-type sortedValuesPoolIter struct {
-	entries []valuesPoolEntry
-	idx     int
-}
-
-func (it *sortedValuesPoolIter) Next() bool {
-	if it.idx >= len(it.entries) {
-		return false
-	}
-	it.idx++
-	return true
-}
-
-func (it *sortedValuesPoolIter) Value() valuesPoolEntry {
-	return it.entries[it.idx-1]
 }
 
 func sortedValuesPoolEntries(pool Column[[]byte]) []valuesPoolEntry {
