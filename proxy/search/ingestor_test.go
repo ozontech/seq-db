@@ -279,8 +279,10 @@ func TestAggValuesToQPRAllColumns(t *testing.T) {
 					Maxs:        values.Maxs.Pack(),
 					Quantiles:   values.Quantiles.Pack(),
 					UniqueIds:   values.UniqueIDs.Pack(),
-					ValuesPool:  []string{"value"},
 				}},
+			}
+			if fn == seq.AggFuncUniqueCount {
+				encoded.Fields[0].ValuesPoolColumn = seq.NewValuesPool([]string{"value"}).Pack()
 			}
 
 			agg, err := aggValuesToQPR(encoded)
@@ -294,7 +296,11 @@ func TestAggValuesToQPRAllColumns(t *testing.T) {
 			require.Equal(t, values.Maxs.Len(), agg.Values[0].Maxs.Len())
 			require.Equal(t, values.Quantiles.Len(), agg.Values[0].Quantiles.Len())
 			require.Equal(t, values.UniqueIDs.Len(), agg.Values[0].UniqueIDs.Len())
-			require.Equal(t, []string{"value"}, agg.Values[0].ValuesPool)
+			if fn == seq.AggFuncUniqueCount {
+				require.Equal(t, []string{"value"}, agg.Values[0].ValuesPoolSlice())
+			} else {
+				require.Nil(t, agg.Values[0].ValuesPoolSlice())
+			}
 		})
 	}
 }
@@ -319,18 +325,18 @@ func TestAggValuesToQPRPerSlotValuesPool(t *testing.T) {
 		Tokens: [][]byte{tokens.Pack()},
 		Fields: []*storeapi.SearchResponse_AggFieldValues{
 			{
-				ColumnsMask: slots[0].Mask(),
-				Totals:      first.Totals.Pack(),
-				NotExists:   first.NotExists.Pack(),
-				UniqueIds:   first.UniqueIDs.Pack(),
-				ValuesPool:  []string{"pod-a"},
+				ColumnsMask:      slots[0].Mask(),
+				Totals:           first.Totals.Pack(),
+				NotExists:        first.NotExists.Pack(),
+				UniqueIds:        first.UniqueIDs.Pack(),
+				ValuesPoolColumn: seq.NewValuesPool([]string{"pod-a"}).Pack(),
 			},
 			{
-				ColumnsMask: slots[1].Mask(),
-				Totals:      second.Totals.Pack(),
-				NotExists:   second.NotExists.Pack(),
-				UniqueIds:   second.UniqueIDs.Pack(),
-				ValuesPool:  []string{"host-a"},
+				ColumnsMask:      slots[1].Mask(),
+				Totals:           second.Totals.Pack(),
+				NotExists:        second.NotExists.Pack(),
+				UniqueIds:        second.UniqueIDs.Pack(),
+				ValuesPoolColumn: seq.NewValuesPool([]string{"host-a"}).Pack(),
 			},
 		},
 	}
@@ -338,8 +344,62 @@ func TestAggValuesToQPRPerSlotValuesPool(t *testing.T) {
 	agg, err := aggValuesToQPR(encoded)
 	require.NoError(t, err)
 	require.Len(t, agg.Values, 2)
-	require.Equal(t, []string{"pod-a"}, agg.Values[0].ValuesPool)
-	require.Equal(t, []string{"host-a"}, agg.Values[1].ValuesPool)
+	require.Equal(t, []string{"pod-a"}, agg.Values[0].ValuesPoolSlice())
+	require.Equal(t, []string{"host-a"}, agg.Values[1].ValuesPoolSlice())
+}
+
+func TestAggValuesToQPRCompressedValuesPool(t *testing.T) {
+	tokens := seq.NewStringColumn(1)
+	tokens.Append([]byte("svc"))
+	agg := seq.NewAggregatableSamples(seq.AggFuncUniqueCount, 1, 1)
+	agg.AppendSamples([]string{"svc"}, consts.DummyMID, []seq.SamplesContainer{{
+		Total:  2,
+		Values: map[uint32]struct{}{0: {}, 1: {}},
+	}})
+	agg.Values[0].ValuesPool = seq.NewValuesPool([]string{"pod-a", "pod-b"})
+	qpr := &seq.QPR{Aggs: []seq.AggregatableSamples{*agg}}
+	qpr.ToCompressed()
+
+	encoded := &storeapi.SearchResponse_AggValues{
+		Tokens: [][]byte{tokens.Pack()},
+		Fields: []*storeapi.SearchResponse_AggFieldValues{{
+			ColumnsMask:      seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns().Mask(),
+			Totals:           qpr.Aggs[0].Values[0].Totals.Pack(),
+			NotExists:        qpr.Aggs[0].Values[0].NotExists.Pack(),
+			UniqueIds:        qpr.Aggs[0].Values[0].UniqueIDs.Pack(),
+			ValuesPoolColumn: qpr.Aggs[0].Values[0].ValuesPool.Pack(),
+		}},
+	}
+
+	actual, err := aggValuesToQPR(encoded)
+	require.NoError(t, err)
+	require.Equal(t, []string{"pod-a", "pod-b"}, actual.Values[0].ValuesPoolSlice())
+	require.Equal(t, [][]uint32{{0, 1}}, uniqueIDsColumnValues(actual.Values[0].UniqueIDs))
+}
+
+func uniqueIDsColumnValues(col seq.Column[[]uint32]) [][]uint32 {
+	values := make([][]uint32, 0, col.Len())
+	it := col.NewIter()
+	for it.Next() {
+		values = append(values, it.Value())
+	}
+	return values
+}
+
+func TestAggValuesToQPRRejectsMissingValuesPool(t *testing.T) {
+	tokens := seq.NewStringColumn(1)
+	encoded := &storeapi.SearchResponse_AggValues{
+		Tokens: [][]byte{tokens.Pack()},
+		Fields: []*storeapi.SearchResponse_AggFieldValues{{
+			ColumnsMask: seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns().Mask(),
+			Totals:      seq.NewInt64Column(0).Pack(),
+			NotExists:   seq.NewInt64Column(0).Pack(),
+			UniqueIds:   seq.NewArraysColumn[uint32](0).Pack(),
+		}},
+	}
+
+	_, err := aggValuesToQPR(encoded)
+	require.ErrorContains(t, err, "decode slot 0 values pool: column is missing")
 }
 
 func TestResponseToQPRLegacyAggregation(t *testing.T) {
@@ -385,7 +445,7 @@ func TestResponseToQPRLegacyAggregation(t *testing.T) {
 	agg := qpr.Aggs[0]
 	require.Equal(t, seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns(), agg.Values[0].Columns)
 	require.Equal(t, int64(7), agg.NotExists)
-	require.Equal(t, []string{"value"}, agg.Values[0].ValuesPool)
+	require.Equal(t, []string{"value"}, agg.Values[0].ValuesPoolSlice())
 
 	var tokens []string
 	it := agg.Tokens[0].NewIter()
@@ -483,11 +543,11 @@ func TestMixedLegacyColumnarUniqueCountMerge(t *testing.T) {
 			Values: &storeapi.SearchResponse_AggValues{
 				Tokens: [][]byte{tokens.Pack()},
 				Fields: []*storeapi.SearchResponse_AggFieldValues{{
-					ColumnsMask: seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns().Mask(),
-					Totals:      totals.Pack(),
-					NotExists:   notExists.Pack(),
-					UniqueIds:   uniqueIds.Pack(),
-					ValuesPool:  []string{"pod-c", "pod-d"},
+					ColumnsMask:      seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns().Mask(),
+					Totals:           totals.Pack(),
+					NotExists:        notExists.Pack(),
+					UniqueIds:        uniqueIds.Pack(),
+					ValuesPoolColumn: seq.NewValuesPool([]string{"pod-c", "pod-d"}).Pack(),
 				}},
 			},
 		}},
@@ -498,7 +558,7 @@ func TestMixedLegacyColumnarUniqueCountMerge(t *testing.T) {
 	mergeAndAggregate := func(qprs []*seq.QPR) []seq.AggregationResult {
 		dst := &seq.QPR{}
 		for _, qpr := range qprs {
-			seq.MergeQPRs(dst, []*seq.QPR{qpr}, 0, 0, 0, nil)
+			seq.MergeQPRs(dst, []*seq.QPR{qpr}, 0, 0, 0)
 		}
 		return dst.Aggregate([]seq.AggregateArgs{{Func: seq.AggFuncUniqueCount}})
 	}

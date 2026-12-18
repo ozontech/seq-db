@@ -181,7 +181,7 @@ func (si *Ingestor) Search(
 		Histogram: make(map[seq.MID]uint64),
 		Aggs:      aggs,
 	}
-	seq.MergeQPRs(qpr, qprs, sr.Offset+sr.Size, sr.Interval, sr.Order, aggregateArgsFromAggQ(sr.AggQ))
+	seq.MergeQPRsTerminal(qpr, qprs, sr.Offset+sr.Size, sr.Interval, sr.Order, aggregateArgsFromAggQ(sr.AggQ))
 	mergeDuration := time.Since(t)
 	if len(qpr.Errors) > 0 {
 		for _, errSource := range qpr.Errors {
@@ -615,7 +615,8 @@ func responseToQPR(resp *storeapi.SearchResponse, source uint64, explain bool, r
 
 		aggs[i].NotExists = agg.NotExists
 		if agg.Values == nil && len(aggs[i].Values) > 0 {
-			aggs[i].Values[0].ValuesPool = agg.ValuesPool
+			aggs[i].Values[0].ValuesPool = seq.NewValuesPool(agg.ValuesPool)
+			seq.SortCompressValuePool(&aggs[i].Values[0])
 		}
 	}
 
@@ -675,7 +676,16 @@ func aggValuesToQPR(from *storeapi.SearchResponse_AggValues) (seq.AggregatableSa
 	for i, f := range from.Fields {
 		values := &agg.Values[i]
 		slotColumns := columns[i]
-		values.ValuesPool = f.ValuesPool
+		if slotColumns.UniqueIDs {
+			if len(f.ValuesPoolColumn) == 0 {
+				return seq.AggregatableSamples{}, fmt.Errorf("decode slot %d values pool: column is missing", i)
+			}
+			pool, err := seq.UnpackStringColumn(f.ValuesPoolColumn)
+			if err != nil {
+				return seq.AggregatableSamples{}, fmt.Errorf("decode slot %d values pool: %w", i, err)
+			}
+			values.ValuesPool = pool
+		}
 		if slotColumns.Totals {
 			totals, err := seq.UnpackInt64Column(f.Totals)
 			if err != nil {

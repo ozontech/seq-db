@@ -300,10 +300,10 @@ func (m *SearchResponse_AggFieldValues) CloneVT() *SearchResponse_AggFieldValues
 		copy(tmpBytes, rhs)
 		r.Totals = tmpBytes
 	}
-	if rhs := m.ValuesPool; rhs != nil {
-		tmpContainer := make([]string, len(rhs))
-		copy(tmpContainer, rhs)
-		r.ValuesPool = tmpContainer
+	if rhs := m.ValuesPoolColumn; rhs != nil {
+		tmpBytes := make([]byte, len(rhs))
+		copy(tmpBytes, rhs)
+		r.ValuesPoolColumn = tmpBytes
 	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = make([]byte, len(m.unknownFields))
@@ -1468,14 +1468,8 @@ func (this *SearchResponse_AggFieldValues) EqualVT(that *SearchResponse_AggField
 	if string(this.Totals) != string(that.Totals) {
 		return false
 	}
-	if len(this.ValuesPool) != len(that.ValuesPool) {
+	if string(this.ValuesPoolColumn) != string(that.ValuesPoolColumn) {
 		return false
-	}
-	for i, vx := range this.ValuesPool {
-		vy := that.ValuesPool[i]
-		if vx != vy {
-			return false
-		}
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
@@ -3814,14 +3808,12 @@ func (m *SearchResponse_AggFieldValues) MarshalToSizedBufferVT(dAtA []byte) (int
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
-	if len(m.ValuesPool) > 0 {
-		for iNdEx := len(m.ValuesPool) - 1; iNdEx >= 0; iNdEx-- {
-			i -= len(m.ValuesPool[iNdEx])
-			copy(dAtA[i:], m.ValuesPool[iNdEx])
-			i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.ValuesPool[iNdEx])))
-			i--
-			dAtA[i] = 0x4a
-		}
+	if len(m.ValuesPoolColumn) > 0 {
+		i -= len(m.ValuesPoolColumn)
+		copy(dAtA[i:], m.ValuesPoolColumn)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.ValuesPoolColumn)))
+		i--
+		dAtA[i] = 0x4a
 	}
 	if len(m.Totals) > 0 {
 		i -= len(m.Totals)
@@ -6584,14 +6576,12 @@ func (m *SearchResponse_AggFieldValues) MarshalToSizedBufferVTStrict(dAtA []byte
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
-	if len(m.ValuesPool) > 0 {
-		for iNdEx := len(m.ValuesPool) - 1; iNdEx >= 0; iNdEx-- {
-			i -= len(m.ValuesPool[iNdEx])
-			copy(dAtA[i:], m.ValuesPool[iNdEx])
-			i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.ValuesPool[iNdEx])))
-			i--
-			dAtA[i] = 0x4a
-		}
+	if len(m.ValuesPoolColumn) > 0 {
+		i -= len(m.ValuesPoolColumn)
+		copy(dAtA[i:], m.ValuesPoolColumn)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.ValuesPoolColumn)))
+		i--
+		dAtA[i] = 0x4a
 	}
 	if len(m.Totals) > 0 {
 		i -= len(m.Totals)
@@ -9012,11 +9002,9 @@ func (m *SearchResponse_AggFieldValues) SizeVT() (n int) {
 	if l > 0 {
 		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
 	}
-	if len(m.ValuesPool) > 0 {
-		for _, s := range m.ValuesPool {
-			l = len(s)
-			n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
-		}
+	l = len(m.ValuesPoolColumn)
+	if l > 0 {
+		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
 	}
 	n += len(m.unknownFields)
 	return n
@@ -11813,9 +11801,9 @@ func (m *SearchResponse_AggFieldValues) UnmarshalVT(dAtA []byte) error {
 			iNdEx = postIndex
 		case 9:
 			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ValuesPool", wireType)
+				return fmt.Errorf("proto: wrong wireType = %d for field ValuesPoolColumn", wireType)
 			}
-			var stringLen uint64
+			var byteLen int
 			for shift := uint(0); ; shift += 7 {
 				if shift >= 64 {
 					return protohelpers.ErrIntOverflow
@@ -11825,23 +11813,25 @@ func (m *SearchResponse_AggFieldValues) UnmarshalVT(dAtA []byte) error {
 				}
 				b := dAtA[iNdEx]
 				iNdEx++
-				stringLen |= uint64(b&0x7F) << shift
+				byteLen |= int(b&0x7F) << shift
 				if b < 0x80 {
 					break
 				}
 			}
-			intStringLen := int(stringLen)
-			if intStringLen < 0 {
+			if byteLen < 0 {
 				return protohelpers.ErrInvalidLength
 			}
-			postIndex := iNdEx + intStringLen
+			postIndex := iNdEx + byteLen
 			if postIndex < 0 {
 				return protohelpers.ErrInvalidLength
 			}
 			if postIndex > l {
 				return io.ErrUnexpectedEOF
 			}
-			m.ValuesPool = append(m.ValuesPool, string(dAtA[iNdEx:postIndex]))
+			m.ValuesPoolColumn = append(m.ValuesPoolColumn[:0], dAtA[iNdEx:postIndex]...)
+			if m.ValuesPoolColumn == nil {
+				m.ValuesPoolColumn = []byte{}
+			}
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -18881,9 +18871,9 @@ func (m *SearchResponse_AggFieldValues) UnmarshalVTUnsafe(dAtA []byte) error {
 			iNdEx = postIndex
 		case 9:
 			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ValuesPool", wireType)
+				return fmt.Errorf("proto: wrong wireType = %d for field ValuesPoolColumn", wireType)
 			}
-			var stringLen uint64
+			var byteLen int
 			for shift := uint(0); ; shift += 7 {
 				if shift >= 64 {
 					return protohelpers.ErrIntOverflow
@@ -18893,27 +18883,22 @@ func (m *SearchResponse_AggFieldValues) UnmarshalVTUnsafe(dAtA []byte) error {
 				}
 				b := dAtA[iNdEx]
 				iNdEx++
-				stringLen |= uint64(b&0x7F) << shift
+				byteLen |= int(b&0x7F) << shift
 				if b < 0x80 {
 					break
 				}
 			}
-			intStringLen := int(stringLen)
-			if intStringLen < 0 {
+			if byteLen < 0 {
 				return protohelpers.ErrInvalidLength
 			}
-			postIndex := iNdEx + intStringLen
+			postIndex := iNdEx + byteLen
 			if postIndex < 0 {
 				return protohelpers.ErrInvalidLength
 			}
 			if postIndex > l {
 				return io.ErrUnexpectedEOF
 			}
-			var stringValue string
-			if intStringLen > 0 {
-				stringValue = unsafe.String(&dAtA[iNdEx], intStringLen)
-			}
-			m.ValuesPool = append(m.ValuesPool, stringValue)
+			m.ValuesPoolColumn = dAtA[iNdEx:postIndex]
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex

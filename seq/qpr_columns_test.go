@@ -770,6 +770,27 @@ func TestColumnMemUsageTracksRetainedCapacity(t *testing.T) {
 	require.Equal(t, total, segmentedString.MemUsage())
 }
 
+func TestCompressedValuesPoolUsesSegments(t *testing.T) {
+	values := make([]string, valuesPoolSegmentSize/16+1)
+	for i := range values {
+		values[i] = fmt.Sprintf("/pods/pod-%08d", i)
+	}
+	pool := NewValuesPool(values)
+
+	compressed := compressValuesPool(pool)
+
+	_, ok := compressed.(*segmentedColumn[[]byte])
+	require.True(t, ok)
+	require.Equal(t, len(values), compressed.Len())
+	require.Less(t, compressed.MemUsage(), pool.MemUsage())
+	it := compressed.NewIter()
+	for i := range values {
+		require.True(t, it.Next())
+		require.Equal(t, values[i], string(it.Value()))
+	}
+	require.False(t, it.Next())
+}
+
 func TestEmptyAggregatableSamplesPerFunc(t *testing.T) {
 	for _, fn := range []AggFunc{
 		AggFuncCount, AggFuncSum, AggFuncMin, AggFuncMax,
@@ -798,7 +819,7 @@ func TestNewAggValuesAllocatesColumnsPerFunc(t *testing.T) {
 		{fn: AggFuncAvg, wantGrowth: 2400},
 		{fn: AggFuncQuantile, wantGrowth: 4800},
 		{fn: AggFuncUnique, wantGrowth: 0},
-		{fn: AggFuncUniqueCount, wantGrowth: 2800},
+		{fn: AggFuncUniqueCount, wantGrowth: 3200},
 	}
 	for _, tt := range tests {
 		t.Run(tt.fn.String(), func(t *testing.T) {

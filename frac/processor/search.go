@@ -500,7 +500,7 @@ func MergeQPRs(qprs []*seq.QPR, params SearchParams) *seq.QPR {
 	}
 	qpr := qprs[0]
 	if len(qprs) > 1 {
-		seq.MergeQPRs(qpr, qprs[1:], params.Limit, seq.MillisToMID(params.HistInterval), params.Order, nil)
+		seq.MergeQPRs(qpr, qprs[1:], params.Limit, seq.MillisToMID(params.HistInterval), params.Order)
 	}
 	return qpr
 }

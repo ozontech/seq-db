@@ -428,7 +428,7 @@ func TestMultiFieldSameFieldNumericAndUniqueCount(t *testing.T) {
 	samples, err := aggregator.Aggregate()
 	r.NoError(err)
 	r.Len(samples.Values, 1)
-	r.ElementsMatch([]string{"10", "20"}, samples.Values[0].ValuesPool)
+	r.Equal([]string{"10", "20"}, samples.Values[0].ValuesPoolSlice())
 
 	result := samples.Aggregate(seq.AggregateArgs{Fields: []seq.AggregateFieldArgs{
 		{Slot: 0, Func: seq.AggFuncMax},
