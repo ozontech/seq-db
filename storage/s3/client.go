@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -77,6 +78,69 @@ func (c *Client) Remove(ctx context.Context, filenames ...string) error {
 	})
 
 	return err
+}
+
+func (c *Client) AbortMultipart(ctx context.Context, key, uploadID string) error {
+	_, err := c.cli.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{
+		Bucket:   aws.String(c.bucket),
+		Key:      aws.String(key),
+		UploadId: aws.String(uploadID),
+	})
+	if err != nil {
+		var notFound *s3types.NoSuchUpload
+		if errors.As(err, &notFound) {
+			return nil
+		}
+		return fmt.Errorf(
+			"s3: cannot abort multipart upload key=%q upload id=%q: %w",
+			key, uploadID, err,
+		)
+	}
+	return nil
+}
+
+func (c *Client) AbortMultiparts(ctx context.Context, keyPrefix string, olderThan time.Duration) (int, error) {
+	paginator := s3.NewListMultipartUploadsPaginator(c.cli, &s3.ListMultipartUploadsInput{
+		Bucket: aws.String(c.bucket),
+		Prefix: aws.String(keyPrefix),
+	})
+
+	var cutoff time.Time
+	if olderThan > 0 {
+		cutoff = time.Now().Add(-olderThan)
+	}
+
+	aborted := 0
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx)
+		if err != nil {
+			return aborted, fmt.Errorf("s3: cannot list multipart uploads with prefix=%q: %w", keyPrefix, err)
+		}
+
+		for _, upload := range page.Uploads {
+			if !cutoff.IsZero() && (upload.Initiated == nil || upload.Initiated.After(cutoff)) {
+				continue
+			}
+
+			_, err := c.cli.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{
+				Bucket:   aws.String(c.bucket),
+				Key:      upload.Key,
+				UploadId: upload.UploadId,
+			})
+			if err != nil {
+				var notFound *s3types.NoSuchUpload
+				if !errors.As(err, &notFound) {
+					return aborted, fmt.Errorf(
+						"s3: cannot abort multipart upload key=%q upload id=%q: %w",
+						aws.ToString(upload.Key), aws.ToString(upload.UploadId), err,
+					)
+				}
+			}
+			aborted++
+		}
+	}
+
+	return aborted, nil
 }
 
 func (c *Client) MaxRetryAttempts() int {

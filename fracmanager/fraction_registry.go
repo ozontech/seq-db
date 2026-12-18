@@ -425,11 +425,11 @@ func (r *fractionRegistry) evictRemote(
 	return evicted
 }
 
-// selectOverflowed selects oldest fractions from the offloading queue that exceed size limit.
+// selectOverflowedOffloads selects oldest fractions from the offloading queue that exceed size limit.
 // Used when offloading queue grows too large due to slow remote storage performance.
 // Selection only: the fractions leave the queue in promoteToRemote
 // when their canceled offloading tasks complete.
-func (r *fractionRegistry) selectOverflowed(sizeLimit uint64) (selected []*refCountedSealed) {
+func (r *fractionRegistry) selectOverflowedOffloads(sizeLimit uint64) (selected []*refCountedSealed) {
 	if sizeLimit == 0 {
 		return nil
 	}
