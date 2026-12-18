@@ -134,6 +134,8 @@ func appendValuesPool(pool *valuesPoolBuilder, index map[string]uint32, src Colu
 	return oldToNew
 }
 
+// mergeSortedValuesPools merges value pools via merge heap and returns a remap id matrix which can be used to remap ids
+// on provided QPRs into a new value pool. If terminal is true, then it's the last merge and value pool is not required, only remap matrix is returned.
 func mergeSortedValuesPools(q *AggregatableSamples, aggs []AggregatableSamples, slot int, terminal bool) (Column[[]byte], [][]uint32) {
 	remaps := make([][]uint32, len(aggs)+1)
 	h := make(valuesPoolMergeHeap, 0, len(aggs)+1)
