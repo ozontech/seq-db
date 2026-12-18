@@ -69,18 +69,6 @@ func NewValuesPool(values []string) Column[[]byte] {
 	return pool
 }
 
-func (v *AggValues) ValuesPoolStrings() []string {
-	if v.ValuesPool == nil {
-		return nil
-	}
-	values := make([]string, 0, v.ValuesPool.Len())
-	it := v.ValuesPool.NewIter()
-	for it.Next() {
-		values = append(values, string(it.Value()))
-	}
-	return values
-}
-
 func NewAggValuesFromSamples(fn AggFunc, samples []SamplesContainer) AggValues {
 	values := newAggValues(fn, len(samples))
 	for i := range samples {
@@ -146,6 +134,19 @@ func (v *AggValues) NewSamplesIter() *samplesIter {
 		it.uniqueIDs = v.UniqueIDs.NewIter()
 	}
 	return it
+}
+
+// ValuesPoolStrings converts value pool to slice of strings, used for legacy QPR
+func (v *AggValues) ValuesPoolStrings() []string {
+	if v.ValuesPool == nil {
+		return nil
+	}
+	values := make([]string, 0, v.ValuesPool.Len())
+	it := v.ValuesPool.NewIter()
+	for it.Next() {
+		values = append(values, string(it.Value()))
+	}
+	return values
 }
 
 type samplesIter struct {
