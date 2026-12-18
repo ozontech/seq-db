@@ -10,7 +10,7 @@ const valuesPoolSegmentSize = 1024 * 1024
 
 type valuesPoolBuilder struct {
 	segments  []Column[[]byte]
-	current   *StringColumn
+	col       *StringColumn
 	sizeBytes int
 	cnt       int
 	compress  bool
@@ -18,7 +18,7 @@ type valuesPoolBuilder struct {
 
 func newValuesPoolBuilder(compress bool) *valuesPoolBuilder {
 	return &valuesPoolBuilder{
-		current:  NewStringColumn(0),
+		col:      NewStringColumn(0),
 		compress: compress,
 	}
 }
@@ -28,7 +28,7 @@ func (b *valuesPoolBuilder) Len() int {
 }
 
 func (b *valuesPoolBuilder) Append(value []byte) {
-	b.current.Append(value)
+	b.col.Append(value)
 	b.sizeBytes += len(value)
 	b.cnt++
 	if b.compress && b.sizeBytes >= valuesPoolSegmentSize {
@@ -38,21 +38,21 @@ func (b *valuesPoolBuilder) Append(value []byte) {
 
 func (b *valuesPoolBuilder) Column() Column[[]byte] {
 	if !b.compress {
-		return b.current
+		return b.col
 	}
 	if len(b.segments) == 0 {
-		return compressValuesPoolSegment(b.current)
+		return compressValuesPoolSegment(b.col)
 	}
 	b.flush()
 	return &segmentedColumn[[]byte]{segments: b.segments, cnt: b.cnt}
 }
 
 func (b *valuesPoolBuilder) flush() {
-	if b.current.Len() == 0 {
+	if b.col.Len() == 0 {
 		return
 	}
-	b.segments = append(b.segments, compressValuesPoolSegment(b.current))
-	b.current = NewStringColumn(0)
+	b.segments = append(b.segments, compressValuesPoolSegment(b.col))
+	b.col = NewStringColumn(0)
 	b.sizeBytes = 0
 }
 

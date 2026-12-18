@@ -2955,8 +2955,7 @@ type SearchResponse_AggFieldValues struct {
 	Quantiles        []byte                 `protobuf:"bytes,6,opt,name=quantiles,proto3" json:"quantiles,omitempty"`
 	UniqueIds        []byte                 `protobuf:"bytes,7,opt,name=unique_ids,json=uniqueIds,proto3" json:"unique_ids,omitempty"`
 	Totals           []byte                 `protobuf:"bytes,8,opt,name=totals,proto3" json:"totals,omitempty"`
-	ValuesPool       []string               `protobuf:"bytes,9,rep,name=values_pool,json=valuesPool,proto3" json:"values_pool,omitempty"`
-	ValuesPoolColumn []byte                 `protobuf:"bytes,10,opt,name=values_pool_column,json=valuesPoolColumn,proto3" json:"values_pool_column,omitempty"`
+	ValuesPoolColumn []byte                 `protobuf:"bytes,9,opt,name=values_pool_column,json=valuesPoolColumn,proto3" json:"values_pool_column,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -3043,13 +3042,6 @@ func (x *SearchResponse_AggFieldValues) GetUniqueIds() []byte {
 func (x *SearchResponse_AggFieldValues) GetTotals() []byte {
 	if x != nil {
 		return x.Totals
-	}
-	return nil
-}
-
-func (x *SearchResponse_AggFieldValues) GetValuesPool() []string {
-	if x != nil {
-		return x.ValuesPool
 	}
 	return nil
 }
@@ -3317,7 +3309,7 @@ const file_storeapi_store_api_proto_rawDesc = "" +
 	"\toffset_id\x18\x0e \x01(\tR\boffsetId\x12\x1e\n" +
 	"\n" +
 	"downsample\x18\x0f \x01(\rR\n" +
-	"downsample\"\xe7\r\n" +
+	"downsample\"\xc6\r\n" +
 	"\x0eSearchResponse\x12\x16\n" +
 	"\x04data\x18\x01 \x01(\fB\x02\x18\x01R\x04data\x12=\n" +
 	"\n" +
@@ -3347,7 +3339,7 @@ const file_storeapi_store_api_proto_rawDesc = "" +
 	"\x03Bin\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12*\n" +
 	"\x02ts\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x02ts\x121\n" +
-	"\x04hist\x18\x03 \x01(\v2\x1d.api.SearchResponse.HistogramR\x04hist\x1a\xb2\x02\n" +
+	"\x04hist\x18\x03 \x01(\v2\x1d.api.SearchResponse.HistogramR\x04hist\x1a\x91\x02\n" +
 	"\x0eAggFieldValues\x12!\n" +
 	"\fcolumns_mask\x18\x01 \x01(\rR\vcolumnsMask\x12\x1d\n" +
 	"\n" +
@@ -3358,11 +3350,8 @@ const file_storeapi_store_api_proto_rawDesc = "" +
 	"\tquantiles\x18\x06 \x01(\fR\tquantiles\x12\x1d\n" +
 	"\n" +
 	"unique_ids\x18\a \x01(\fR\tuniqueIds\x12\x16\n" +
-	"\x06totals\x18\b \x01(\fR\x06totals\x12\x1f\n" +
-	"\vvalues_pool\x18\t \x03(\tR\n" +
-	"valuesPool\x12,\n" +
-	"\x12values_pool_column\x18\n" +
-	" \x01(\fR\x10valuesPoolColumn\x1as\n" +
+	"\x06totals\x18\b \x01(\fR\x06totals\x12,\n" +
+	"\x12values_pool_column\x18\t \x01(\fR\x10valuesPoolColumn\x1as\n" +
 	"\tAggValues\x12\x16\n" +
 	"\x06tokens\x18\x01 \x03(\fR\x06tokens\x12\x12\n" +
 	"\x04mids\x18\x02 \x01(\fR\x04mids\x12:\n" +
