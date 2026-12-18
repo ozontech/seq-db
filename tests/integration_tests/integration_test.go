@@ -859,7 +859,7 @@ func (s *IntegrationTestSuite) TestAgg() {
 			Func:    seq.AggFuncUniqueCount,
 		})
 		requireValues(agg, seq.AggFuncUniqueCount, prefix, func(int) float64 { return bucketNum })
-		require.NotEmpty(t, agg.Values[0].ValuesPoolStrings())
+		require.NotEmpty(t, agg.Values[0].ValuesPoolSlice())
 	})
 
 	env.SealAll()
@@ -1709,7 +1709,7 @@ func (s *IntegrationTestSuite) TestTimeseries() {
 			require.Equal(t, int64(nextBin), int64(len(bins[i].uniqueIDs)))
 		}
 
-		valuesPool := qpr.Aggs[0].Values[0].ValuesPoolStrings()
+		valuesPool := qpr.Aggs[0].Values[0].ValuesPoolSlice()
 		require.NotEmpty(t, valuesPool)
 		levelStrings := make(map[string]bool)
 		for i := 0; i < nextBin; i++ {

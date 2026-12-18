@@ -136,8 +136,8 @@ func (v *AggValues) NewSamplesIter() *samplesIter {
 	return it
 }
 
-// ValuesPoolStrings converts value pool to slice of strings, used for legacy QPR
-func (v *AggValues) ValuesPoolStrings() []string {
+// ValuesPoolSlice converts value pool to slice of strings, used for legacy QPR
+func (v *AggValues) ValuesPoolSlice() []string {
 	if v.ValuesPool == nil {
 		return nil
 	}

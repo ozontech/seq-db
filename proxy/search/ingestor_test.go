@@ -297,9 +297,9 @@ func TestAggValuesToQPRAllColumns(t *testing.T) {
 			require.Equal(t, values.Quantiles.Len(), agg.Values[0].Quantiles.Len())
 			require.Equal(t, values.UniqueIDs.Len(), agg.Values[0].UniqueIDs.Len())
 			if fn == seq.AggFuncUniqueCount {
-				require.Equal(t, []string{"value"}, agg.Values[0].ValuesPoolStrings())
+				require.Equal(t, []string{"value"}, agg.Values[0].ValuesPoolSlice())
 			} else {
-				require.Nil(t, agg.Values[0].ValuesPoolStrings())
+				require.Nil(t, agg.Values[0].ValuesPoolSlice())
 			}
 		})
 	}
@@ -344,8 +344,8 @@ func TestAggValuesToQPRPerSlotValuesPool(t *testing.T) {
 	agg, err := aggValuesToQPR(encoded)
 	require.NoError(t, err)
 	require.Len(t, agg.Values, 2)
-	require.Equal(t, []string{"pod-a"}, agg.Values[0].ValuesPoolStrings())
-	require.Equal(t, []string{"host-a"}, agg.Values[1].ValuesPoolStrings())
+	require.Equal(t, []string{"pod-a"}, agg.Values[0].ValuesPoolSlice())
+	require.Equal(t, []string{"host-a"}, agg.Values[1].ValuesPoolSlice())
 }
 
 func TestAggValuesToQPRCompressedValuesPool(t *testing.T) {
@@ -373,7 +373,7 @@ func TestAggValuesToQPRCompressedValuesPool(t *testing.T) {
 
 	actual, err := aggValuesToQPR(encoded)
 	require.NoError(t, err)
-	require.Equal(t, []string{"pod-a", "pod-b"}, actual.Values[0].ValuesPoolStrings())
+	require.Equal(t, []string{"pod-a", "pod-b"}, actual.Values[0].ValuesPoolSlice())
 	require.Equal(t, [][]uint32{{0, 1}}, uniqueIDsColumnValues(actual.Values[0].UniqueIDs))
 }
 
@@ -445,7 +445,7 @@ func TestResponseToQPRLegacyAggregation(t *testing.T) {
 	agg := qpr.Aggs[0]
 	require.Equal(t, seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns(), agg.Values[0].Columns)
 	require.Equal(t, int64(7), agg.NotExists)
-	require.Equal(t, []string{"value"}, agg.Values[0].ValuesPoolStrings())
+	require.Equal(t, []string{"value"}, agg.Values[0].ValuesPoolSlice())
 
 	var tokens []string
 	it := agg.Tokens[0].NewIter()

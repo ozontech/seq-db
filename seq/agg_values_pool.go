@@ -8,7 +8,7 @@ import (
 
 const valuesPoolSegmentSize = 1024 * 1024
 
-type valuesPoolBuilder struct {
+type valuePoolBuilder struct {
 	segments  []Column[[]byte]
 	col       *StringColumn
 	sizeBytes int
@@ -16,18 +16,18 @@ type valuesPoolBuilder struct {
 	compress  bool
 }
 
-func newValuesPoolBuilder(compress bool) *valuesPoolBuilder {
-	return &valuesPoolBuilder{
+func newValuesPoolBuilder(compress bool) *valuePoolBuilder {
+	return &valuePoolBuilder{
 		col:      NewStringColumn(0),
 		compress: compress,
 	}
 }
 
-func (b *valuesPoolBuilder) Len() int {
+func (b *valuePoolBuilder) Len() int {
 	return b.cnt
 }
 
-func (b *valuesPoolBuilder) Append(value []byte) {
+func (b *valuePoolBuilder) Append(value []byte) {
 	b.col.Append(value)
 	b.sizeBytes += len(value)
 	b.cnt++
@@ -36,7 +36,7 @@ func (b *valuesPoolBuilder) Append(value []byte) {
 	}
 }
 
-func (b *valuesPoolBuilder) Column() Column[[]byte] {
+func (b *valuePoolBuilder) Column() Column[[]byte] {
 	if !b.compress {
 		return b.col
 	}
@@ -47,7 +47,7 @@ func (b *valuesPoolBuilder) Column() Column[[]byte] {
 	return &segmentedColumn[[]byte]{segments: b.segments, cnt: b.cnt}
 }
 
-func (b *valuesPoolBuilder) flush() {
+func (b *valuePoolBuilder) flush() {
 	if b.col.Len() == 0 {
 		return
 	}
@@ -112,7 +112,7 @@ func mergeSortedValuesPools(q *AggregatableSamples, aggs []AggregatableSamples, 
 		return nil, remaps
 	}
 
-	var pool *valuesPoolBuilder
+	var pool *valuePoolBuilder
 	nextIdx := uint32(0)
 	if !terminal {
 		pool = newValuesPoolBuilder(true)

@@ -346,7 +346,7 @@ func aggValuesToLegacyProto(dst *storeapi.SearchResponse_Agg, fromAgg *seq.Aggre
 	dst.AggHistogram = histograms
 	dst.Agg = counts
 	if len(fromAgg.Values) > 0 {
-		dst.ValuesPool = fromAgg.Values[0].ValuesPoolStrings()
+		dst.ValuesPool = fromAgg.Values[0].ValuesPoolSlice()
 	}
 	return dst
 }
