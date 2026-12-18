@@ -204,6 +204,12 @@ var (
 		Name:      "breaker_skipped_total",
 		Help:      "How many offload attempts were skipped by the circuit breaker without contacting S3",
 	})
+	offloadingOrphansAborted = promauto.NewCounter(prometheus.CounterOpts{
+		Namespace: "seq_db_store",
+		Subsystem: "offloading",
+		Name:      "orphan_uploads_aborted_total",
+		Help:      "How many orphan multipart uploads were aborted by the periodic sweep",
+	})
 	dataSizeTotal = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: "seq_db_store",
 		Subsystem: "common",

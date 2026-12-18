@@ -67,6 +67,7 @@ func New(ctx context.Context, cfg *Config, s3cli *s3.Client, skipMaskProvider sk
 	}
 
 	cleaner := newRemoteCleaner(infoCache, cfg.RemoteRemoveRetryDelay)
+	sweeper := newMultipartSweeper(s3cli)
 
 	// Create lc manager to handle fraction maintenance
 	lc := newLifecycleManager(infoCache, provider, storageState, registry, cleaner)
@@ -78,8 +79,9 @@ func New(ctx context.Context, cfg *Config, s3cli *s3.Client, skipMaskProvider sk
 	ctx, cancel := context.WithCancel(ctx)
 	wg := sync.WaitGroup{}
 
-	cleaner.Start(ctx, &wg)
 	if cfg.OffloadingEnabled {
+		cleaner.Start(ctx, &wg)
+		sweeper.Start(ctx, &wg)
 		for _, remote := range remotesRemoving {
 			cleaner.Add(&refCountedRemote{Remote: remote})
 		}

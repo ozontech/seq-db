@@ -25,6 +25,8 @@ import (
 
 const fileBasePattern = "seq-db-"
 
+const offloadUploadTimeout = 120 * time.Second
+
 type skipMaskProvider interface {
 	GetIDsIteratorByFrac(fracName string, minLID, maxLID uint32, reverse bool) (node.Node, bool, func() error, error)
 	GetIDsBitmapByFrac(fracName string, minLID, maxLID uint32) (*roaring.Bitmap, error)
@@ -186,7 +188,10 @@ func (fp *fractionProvider) Seal(a *active.Active) (*sealed.Sealed, error) {
 // Offload uploads fraction to S3 storage and returns a remote fraction
 // IMPORTANT: context controls timeouts and operation cancellation
 func (fp *fractionProvider) Offload(ctx context.Context, f *sealed.Sealed) (*sealed.Remote, error) {
-	err := f.Offload(ctx, s3.NewUploader(fp.s3cli))
+	uploadCtx, cancel := context.WithTimeout(ctx, offloadUploadTimeout)
+	defer cancel()
+
+	err := f.Offload(uploadCtx, s3.NewUploader(fp.s3cli))
 	if err != nil {
 		return nil, err
 	}
