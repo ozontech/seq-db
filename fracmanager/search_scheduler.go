@@ -8,10 +8,10 @@ import (
 )
 
 type searchClient struct {
-	vruntime time.Duration
-	seq      uint64
-	grantCh  chan struct{}
-	heapIdx  int
+	vruntime   time.Duration
+	enqueueSeq uint64
+	grantCh    chan struct{}
+	heapIdx    int
 }
 
 type clientHeap struct {
@@ -25,7 +25,7 @@ func (h *clientHeap) Less(i, j int) bool {
 	if h.fair && h.clients[i].vruntime != h.clients[j].vruntime {
 		return h.clients[i].vruntime < h.clients[j].vruntime
 	}
-	return h.clients[i].seq < h.clients[j].seq
+	return h.clients[i].enqueueSeq < h.clients[j].enqueueSeq
 }
 
 func (h *clientHeap) Swap(i, j int) {
@@ -50,12 +50,12 @@ func (h *clientHeap) Pop() any {
 }
 
 type searchScheduler struct {
-	mu      sync.Mutex
-	free    int
-	fair    bool
-	seq     uint64
-	waiters clientHeap
-	clients map[*searchClient]struct{}
+	mu         sync.Mutex
+	free       int
+	fair       bool
+	enqueueSeq uint64
+	waiters    clientHeap
+	clients    map[*searchClient]struct{}
 }
 
 func newSearchScheduler(workers int, fair bool) *searchScheduler {
@@ -73,8 +73,6 @@ func (s *searchScheduler) newClient() *searchClient {
 		heapIdx: -1,
 	}
 	s.mu.Lock()
-	c.seq = s.seq
-	s.seq++
 	if s.fair {
 		c.vruntime = s.minVruntimeLocked()
 	}
@@ -105,6 +103,10 @@ func (s *searchScheduler) minVruntimeLocked() time.Duration {
 }
 
 func (s *searchScheduler) acquire(ctx context.Context, c *searchClient) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	s.mu.Lock()
 	if s.waiters.Len() == 0 && s.free > 0 {
 		s.free--
@@ -112,6 +114,11 @@ func (s *searchScheduler) acquire(ctx context.Context, c *searchClient) error {
 		s.mu.Unlock()
 		return nil
 	}
+	// Waiting order must be captured when a client joins the queue, not when it
+	// is created. A query acquires the pool repeatedly, and its creation order
+	// would otherwise let an older query overtake every later waiter.
+	c.enqueueSeq = s.enqueueSeq
+	s.enqueueSeq++
 	heap.Push(&s.waiters, c)
 	s.updateGaugesLocked()
 	s.mu.Unlock()

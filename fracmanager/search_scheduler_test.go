@@ -72,37 +72,98 @@ func TestSearchScheduler_FairGrantOrder(t *testing.T) {
 
 func TestSearchScheduler_FifoGrantOrderWithoutFairness(t *testing.T) {
 	s := newSearchScheduler(1, false)
-	first := s.newClient()
-	second := s.newClient()
-	defer s.closeClient(first)
-	defer s.closeClient(second)
+	holder := s.newClient()
+	earlier := s.newClient()
+	later := s.newClient()
+	defer s.closeClient(holder)
+	defer s.closeClient(earlier)
+	defer s.closeClient(later)
 
 	ctx := context.Background()
-	require.NoError(t, s.acquire(ctx, first))
+	require.NoError(t, s.acquire(ctx, holder))
 
 	acquired := make(chan *searchClient, 2)
 	go func() {
-		_ = s.acquire(ctx, first)
-		acquired <- first
+		_ = s.acquire(ctx, later)
+		acquired <- later
 	}()
-	go func() {
-		_ = s.acquire(ctx, second)
-		acquired <- second
-	}()
+	waitForWaiters(t, s, 1)
 
+	go func() {
+		_ = s.acquire(ctx, earlier)
+		acquired <- earlier
+	}()
 	waitForWaiters(t, s, 2)
 
-	s.release(first, 100*time.Millisecond)
+	s.release(holder, 100*time.Millisecond)
 
 	granted := receiveClient(t, acquired)
-	require.Same(t, first, granted, "grants must follow arrival order when fairness is disabled")
+	require.Same(t, later, granted, "grants must follow wait order when fairness is disabled")
 
-	s.release(first, time.Millisecond)
+	s.release(later, time.Millisecond)
 
 	granted = receiveClient(t, acquired)
-	require.Same(t, second, granted)
+	require.Same(t, earlier, granted)
 
-	s.release(second, time.Millisecond)
+	s.release(earlier, time.Millisecond)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	require.Equal(t, 1, s.free)
+	require.Equal(t, 0, s.waiters.Len())
+}
+
+func TestSearchScheduler_CancelledContextDoesNotTakeFreeSlot(t *testing.T) {
+	s := newSearchScheduler(1, true)
+	client := s.newClient()
+	defer s.closeClient(client)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	require.ErrorIs(t, s.acquire(ctx, client), context.Canceled)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	require.Equal(t, 1, s.free)
+	require.Equal(t, 0, s.waiters.Len())
+}
+
+func TestSearchScheduler_FairTieBreakerUsesWaitOrder(t *testing.T) {
+	s := newSearchScheduler(1, true)
+	holder := s.newClient()
+	earlier := s.newClient()
+	later := s.newClient()
+	defer s.closeClient(holder)
+	defer s.closeClient(earlier)
+	defer s.closeClient(later)
+
+	require.NoError(t, s.acquire(context.Background(), holder))
+
+	acquired := make(chan *searchClient, 2)
+	go func() {
+		_ = s.acquire(context.Background(), later)
+		acquired <- later
+	}()
+	waitForWaiters(t, s, 1)
+
+	go func() {
+		_ = s.acquire(context.Background(), earlier)
+		acquired <- earlier
+	}()
+	waitForWaiters(t, s, 2)
+
+	s.release(holder, time.Millisecond)
+
+	granted := receiveClient(t, acquired)
+	require.Same(t, later, granted, "equal vruntimes must use wait order")
+
+	s.release(later, time.Millisecond)
+
+	granted = receiveClient(t, acquired)
+	require.Same(t, earlier, granted)
+
+	s.release(earlier, time.Millisecond)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
