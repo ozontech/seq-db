@@ -152,7 +152,7 @@ func calcEnsuredIDsCount(ids seq.IDSources, remainingFracs List, order seq.DocsO
 
 func (s *Searcher) searchDocsAsync(
 	ctx context.Context,
-	client *searchClient,
+	client *searchQuery,
 	fracs []frac.Fraction,
 	params processor.SearchParams,
 ) ([]*seq.QPR, fracTimings, error) {

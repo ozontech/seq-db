@@ -19,7 +19,7 @@ func waitForWaiters(t *testing.T, s *searchScheduler, want int) {
 	}, 5*time.Second, time.Millisecond)
 }
 
-func receiveClient(t *testing.T, ch chan *searchClient) *searchClient {
+func receiveClient(t *testing.T, ch chan *searchQuery) *searchQuery {
 	t.Helper()
 	select {
 	case c := <-ch:
@@ -40,7 +40,7 @@ func TestSearchScheduler_FairGrantOrder(t *testing.T) {
 	ctx := context.Background()
 	require.NoError(t, s.acquire(ctx, heavy))
 
-	acquired := make(chan *searchClient, 2)
+	acquired := make(chan *searchQuery, 2)
 	go func() {
 		_ = s.acquire(ctx, heavy)
 		acquired <- heavy
@@ -82,7 +82,7 @@ func TestSearchScheduler_FifoGrantOrderWithoutFairness(t *testing.T) {
 	ctx := context.Background()
 	require.NoError(t, s.acquire(ctx, holder))
 
-	acquired := make(chan *searchClient, 2)
+	acquired := make(chan *searchQuery, 2)
 	go func() {
 		_ = s.acquire(ctx, later)
 		acquired <- later
@@ -140,7 +140,7 @@ func TestSearchScheduler_FairTieBreakerUsesWaitOrder(t *testing.T) {
 
 	require.NoError(t, s.acquire(context.Background(), holder))
 
-	acquired := make(chan *searchClient, 2)
+	acquired := make(chan *searchQuery, 2)
 	go func() {
 		_ = s.acquire(context.Background(), later)
 		acquired <- later

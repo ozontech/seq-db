@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-type searchClient struct {
+type searchQuery struct {
 	vruntime   time.Duration
 	enqueueSeq uint64
 	grantCh    chan struct{}
@@ -16,7 +16,7 @@ type searchClient struct {
 
 type clientHeap struct {
 	fair    bool
-	clients []*searchClient
+	clients []*searchQuery
 }
 
 func (h *clientHeap) Len() int { return len(h.clients) }
@@ -35,7 +35,7 @@ func (h *clientHeap) Swap(i, j int) {
 }
 
 func (h *clientHeap) Push(x any) {
-	c := x.(*searchClient)
+	c := x.(*searchQuery)
 	c.heapIdx = len(h.clients)
 	h.clients = append(h.clients, c)
 }
@@ -55,7 +55,7 @@ type searchScheduler struct {
 	fair       bool
 	enqueueSeq uint64
 	waiters    clientHeap
-	clients    map[*searchClient]struct{}
+	clients    map[*searchQuery]struct{}
 }
 
 func newSearchScheduler(workers int, fair bool) *searchScheduler {
@@ -63,12 +63,12 @@ func newSearchScheduler(workers int, fair bool) *searchScheduler {
 		free:    workers,
 		fair:    fair,
 		waiters: clientHeap{fair: fair},
-		clients: make(map[*searchClient]struct{}),
+		clients: make(map[*searchQuery]struct{}),
 	}
 }
 
-func (s *searchScheduler) newClient() *searchClient {
-	c := &searchClient{
+func (s *searchScheduler) newClient() *searchQuery {
+	c := &searchQuery{
 		grantCh: make(chan struct{}, 1),
 		heapIdx: -1,
 	}
@@ -82,7 +82,7 @@ func (s *searchScheduler) newClient() *searchClient {
 	return c
 }
 
-func (s *searchScheduler) closeClient(c *searchClient) {
+func (s *searchScheduler) closeClient(c *searchQuery) {
 	s.mu.Lock()
 	if c.heapIdx >= 0 {
 		heap.Remove(&s.waiters, c.heapIdx)
@@ -102,7 +102,7 @@ func (s *searchScheduler) minVruntimeLocked() time.Duration {
 	return min
 }
 
-func (s *searchScheduler) acquire(ctx context.Context, c *searchClient) error {
+func (s *searchScheduler) acquire(ctx context.Context, c *searchQuery) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -145,7 +145,7 @@ func (s *searchScheduler) acquire(ctx context.Context, c *searchClient) error {
 	}
 }
 
-func (s *searchScheduler) release(c *searchClient, spent time.Duration) {
+func (s *searchScheduler) release(c *searchQuery, spent time.Duration) {
 	s.mu.Lock()
 	c.vruntime += spent
 	if c.heapIdx >= 0 {
@@ -161,7 +161,7 @@ func (s *searchScheduler) handoffLocked() {
 		s.updateGaugesLocked()
 		return
 	}
-	w := heap.Pop(&s.waiters).(*searchClient)
+	w := heap.Pop(&s.waiters).(*searchQuery)
 	w.grantCh <- struct{}{}
 	s.updateGaugesLocked()
 }
