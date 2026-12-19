@@ -97,6 +97,7 @@ Resource allocation settings.
 |-------|------|---------|-------------|
 | `resources.reader_workers` | int | runtime.GOMAXPROCS | Number of workers for readers pool. By default this setting is equal to runtime.GOMAXPROCS |
 | `resources.search_workers` | int | runtime.GOMAXPROCS | Number of workers for searchers pool. By default this setting is equal to runtime.GOMAXPROCS |
+| `resources.fair_scheduler` | bool | `true` | Whether concurrent searches share the search workers pool with fair time slices instead of strict FIFO order |
 | `resources.cache_size` | Bytes | 30% of available RAM | Maxium size of cache. By default this setting is equal to 30% of available RAM |
 | `resources.sort_docs_cache_size` | Bytes | - | Total size of raw documents that fractions being sorted may load into memory at once; defaults to 8 × `storage.frac_size`. Required when `docs_sorting.field` is set. All uncompressed documents of the sortable fraction must fit within this limit, otherwise sealing fails |
 | `resources.skip_fsync` | bool | `false` | Whether to skip fsync operations |

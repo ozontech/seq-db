@@ -24,11 +24,12 @@ type SearcherCfg struct {
 	FractionsPerIteration int
 	SlowLogThreshold      time.Duration
 	MaxQprMemory          int // max heap memory a single QPR can use. 0 if no limit set
+	FairScheduler         bool
 }
 
 type Searcher struct {
-	sem chan struct{}
-	cfg SearcherCfg
+	sched *searchScheduler
+	cfg   SearcherCfg
 }
 
 func NewSearcher(maxWorkersNum int, cfg SearcherCfg) *Searcher {
@@ -36,8 +37,8 @@ func NewSearcher(maxWorkersNum int, cfg SearcherCfg) *Searcher {
 		logger.Panic("invalid workers value")
 	}
 	return &Searcher{
-		sem: make(chan struct{}, maxWorkersNum),
-		cfg: cfg,
+		sched: newSearchScheduler(maxWorkersNum, cfg.FairScheduler),
+		cfg:   cfg,
 	}
 }
 
@@ -50,6 +51,9 @@ func (s *Searcher) SearchDocs(ctx context.Context, fracs []frac.Fraction, params
 
 	origLimit := params.Limit
 	scanAll := params.IsScanAllRequest()
+
+	client := s.sched.newClient()
+	defer s.sched.closeClient(client)
 
 	total := &seq.QPR{
 		Histogram: make(map[seq.MID]uint64),
@@ -69,7 +73,7 @@ func (s *Searcher) SearchDocs(ctx context.Context, fracs []frac.Fraction, params
 	for len(remainingFracs) > 0 && (scanAll || params.Limit > 0) {
 		chunk := remainingFracs.Shift(fracsChunkSize)
 
-		subQPRs, timings, err := s.searchDocsAsync(ctx, chunk, params)
+		subQPRs, timings, err := s.searchDocsAsync(ctx, client, chunk, params)
 		if err != nil {
 			return nil, err
 		}
@@ -148,6 +152,7 @@ func calcEnsuredIDsCount(ids seq.IDSources, remainingFracs List, order seq.DocsO
 
 func (s *Searcher) searchDocsAsync(
 	ctx context.Context,
+	client *searchClient,
 	fracs []frac.Fraction,
 	params processor.SearchParams,
 ) ([]*seq.QPR, fracTimings, error) {
@@ -167,19 +172,21 @@ loop:
 	for i, f := range fracs {
 		acquireStart := time.Now()
 
-		select {
-		case <-ctx.Done():
-			once.Do(func() { err = ctx.Err() })
+		acquireErr := s.sched.acquire(ctx, client)
+		wait := time.Since(acquireStart)
+		timings.semaphoreWait += wait
+		schedulerWaitSeconds.Observe(wait.Seconds())
+		if acquireErr != nil {
+			once.Do(func() { err = acquireErr })
 			break loop
-		case s.sem <- struct{}{}: // acquire semaphore
 		}
 
-		timings.semaphoreWait += time.Since(acquireStart)
-
 		wg.Go(func() {
-			defer func() { <-s.sem }() // release semaphore
-
 			searchStart := time.Now()
+			defer func() {
+				s.sched.release(client, time.Since(searchStart))
+			}()
+
 			qpr, fracErr := s.fracSearch(ctx, params, f)
 			timings.elapsed[i] = time.Since(searchStart)
 

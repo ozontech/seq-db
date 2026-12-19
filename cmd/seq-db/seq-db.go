@@ -323,6 +323,7 @@ func startStore(
 			},
 			Search: storeapi.SearchConfig{
 				WorkersCount:          cfg.Resources.SearchWorkers,
+				FairScheduler:         cfg.Resources.FairScheduler,
 				MaxFractionHits:       cfg.Limits.FractionHits,
 				FractionsPerIteration: config.NumCPU,
 				MaxQprMemory:          int(cfg.Limits.QprMemoryUsage),

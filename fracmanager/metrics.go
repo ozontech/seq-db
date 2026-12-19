@@ -153,6 +153,25 @@ var (
 		Buckets:   []float64{0.99, 1, 1.01, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048},
 		Help:      "Number of sub-searches executed per search query",
 	})
+	schedulerWaitSeconds = promauto.NewHistogram(prometheus.HistogramOpts{
+		Namespace: "seq_db_store",
+		Subsystem: "search",
+		Name:      "scheduler_wait_seconds",
+		Buckets:   metric.SecondsBuckets,
+		Help:      "Time spent waiting for a search worker slot granted by the scheduler",
+	})
+	schedulerClients = promauto.NewGauge(prometheus.GaugeOpts{
+		Namespace: "seq_db_store",
+		Subsystem: "search",
+		Name:      "scheduler_clients",
+		Help:      "Number of searches currently registered in the scheduler",
+	})
+	schedulerWaitingClients = promauto.NewGauge(prometheus.GaugeOpts{
+		Namespace: "seq_db_store",
+		Subsystem: "search",
+		Name:      "scheduler_waiting_clients",
+		Help:      "Number of searches currently waiting for a search worker slot",
+	})
 
 	// fraction lifecycle metrics
 	sealsTotal = promauto.NewCounter(prometheus.CounterOpts{

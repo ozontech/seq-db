@@ -23,6 +23,7 @@ const (
 func Parse(path string) (Config, error) {
 	var c Config
 	c.QueryOptimization.MaterializedColumnAgg.Enabled = true
+	c.Resources.FairScheduler = true
 
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -229,7 +230,8 @@ type Config struct {
 		ReaderWorkers int `config:"reader_workers"`
 		// SearchWorkers specifies number of workers for searchers pool.
 		// By default this setting is equal to [runtime.GOMAXPROCS].
-		SearchWorkers int `config:"search_workers"`
+		SearchWorkers int  `config:"search_workers"`
+		FairScheduler bool `config:"fair_scheduler"`
 		// ReplayWorkers specifies number of workers.
 		// By default this setting is equal to 2.
 		ReplayWorkers int `config:"replay_workers" default:"2"`

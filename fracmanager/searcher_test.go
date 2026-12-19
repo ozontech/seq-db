@@ -5,8 +5,10 @@ import (
 	"errors"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
@@ -22,6 +24,7 @@ type testFakeFrac struct {
 	fetchCount    int
 	documents     map[seq.ID][]byte
 	fetchError    error
+	searchDelay   time.Duration
 }
 
 func (f *testFakeFrac) Info() *frac.Info {
@@ -58,6 +61,9 @@ func (f *testFakeFrac) Fetch(_ context.Context, ids []seq.ID, _ bool) ([][]byte,
 
 func (f *testFakeFrac) Search(context.Context, processor.SearchParams) (*seq.QPR, error) {
 	f.searchesCount++
+	if f.searchDelay > 0 {
+		time.Sleep(f.searchDelay)
+	}
 	return f.qpr, nil
 }
 
@@ -291,6 +297,92 @@ func TestSearcher_MergeAggregations(t *testing.T) {
 	assert.Equal(t, float64(5), proxySamples.Min)
 	assert.Equal(t, float64(5), proxySamples.Max)
 	assert.Equal(t, float64(5), proxySamples.Sum)
+}
+
+func waitForFreeSlots(t *testing.T, s *searchScheduler, want int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.free == want
+	}, 5*time.Second, time.Millisecond)
+}
+
+func TestSearcher_FairSchedulingOfConcurrentSearches(t *testing.T) {
+	searcher := NewSearcher(2, SearcherCfg{FairScheduler: true})
+
+	const fracsCount = 8
+	heavyFracs := make(List, 0, fracsCount)
+	lightFracs := make(List, 0, fracsCount)
+	for i := 0; i < fracsCount; i++ {
+		heavy := newFakeFrac(0, 100, newFakeQPR())
+		heavy.searchDelay = 20 * time.Millisecond
+		heavyFracs = append(heavyFracs, heavy)
+		lightFracs = append(lightFracs, newFakeFrac(200, 300, newFakeQPR()))
+	}
+
+	params := processor.SearchParams{From: 0, To: 400, Limit: 100}
+
+	heavyDone := make(chan error, 1)
+	go func() {
+		_, err := searcher.SearchDocs(context.Background(), heavyFracs, params, nil)
+		heavyDone <- err
+	}()
+
+	waitForFreeSlots(t, searcher.sched, 0)
+
+	lightStart := time.Now()
+	_, err := searcher.SearchDocs(context.Background(), lightFracs, params, nil)
+	lightTook := time.Since(lightStart)
+
+	require.NoError(t, err)
+	require.NoError(t, <-heavyDone)
+
+	for _, f := range heavyFracs {
+		assert.Equal(t, 1, f.(*testFakeFrac).searchesCount)
+	}
+	for _, f := range lightFracs {
+		assert.Equal(t, 1, f.(*testFakeFrac).searchesCount)
+	}
+
+	heavyTook := fracsCount * 20 * time.Millisecond / 2
+	require.Less(t, lightTook, heavyTook/2, "light search must not wait behind the heavy search")
+}
+
+func TestSearcher_CancelledWhileWaitingForSlot(t *testing.T) {
+	searcher := NewSearcher(1, SearcherCfg{FairScheduler: true})
+
+	heavyFracs := make(List, 0, 4)
+	for i := 0; i < 4; i++ {
+		heavy := newFakeFrac(0, 100, newFakeQPR())
+		heavy.searchDelay = 20 * time.Millisecond
+		heavyFracs = append(heavyFracs, heavy)
+	}
+	lightFracs := List{newFakeFrac(0, 100, newFakeQPR()), newFakeFrac(0, 100, newFakeQPR())}
+
+	heavyDone := make(chan error, 1)
+	go func() {
+		_, err := searcher.SearchDocs(context.Background(), heavyFracs, processor.SearchParams{From: 0, To: 200, Limit: 100}, nil)
+		heavyDone <- err
+	}()
+
+	waitForFreeSlots(t, searcher.sched, 0)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	_, err := searcher.SearchDocs(ctx, lightFracs, processor.SearchParams{From: 0, To: 200, Limit: 100}, nil)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.NoError(t, <-heavyDone)
+
+	searcher.sched.mu.Lock()
+	freed := searcher.sched.free == 1 && searcher.sched.waiters.Len() == 0 && len(searcher.sched.clients) == 0
+	searcher.sched.mu.Unlock()
+	require.True(t, freed, "cancelled search must return its scheduler slot")
+
+	after := newFakeFrac(200, 300, newFakeQPR(250))
+	qpr, err := searcher.SearchDocs(context.Background(), List{after}, processor.SearchParams{From: 0, To: 400, Limit: 100}, nil)
+	require.NoError(t, err)
+	assertQPR(t, []int{250}, qpr.IDs)
 }
 
 func TestFracsLimit(t *testing.T) {

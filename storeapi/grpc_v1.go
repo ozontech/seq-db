@@ -27,6 +27,7 @@ type MappingProvider interface {
 
 type SearchConfig struct {
 	WorkersCount          int
+	FairScheduler         bool
 	MaxFractionHits       int
 	FractionsPerIteration int
 	MaxQprMemory          int // max heap memory a single QPR can use (bytes). 0 if no limit set.
@@ -109,6 +110,7 @@ func NewGrpcV1(cfg APIConfig, fracManager *fracmanager.FracManager, mappingProvi
 				FractionsPerIteration: cfg.Search.FractionsPerIteration,
 				SlowLogThreshold:      cfg.Search.LogThreshold,
 				MaxQprMemory:          cfg.Search.MaxQprMemory,
+				FairScheduler:         cfg.Search.FairScheduler,
 			}),
 		},
 		fetchData: fetchData{
