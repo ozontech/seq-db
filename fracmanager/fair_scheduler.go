@@ -7,40 +7,6 @@ import (
 	"time"
 )
 
-type fairQueryHeap struct {
-	queries []*searchQuery
-}
-
-func (h *fairQueryHeap) Len() int { return len(h.queries) }
-
-func (h *fairQueryHeap) Less(i, j int) bool {
-	if h.queries[i].vruntime != h.queries[j].vruntime {
-		return h.queries[i].vruntime < h.queries[j].vruntime
-	}
-	return h.queries[i].enqueueSeq < h.queries[j].enqueueSeq
-}
-
-func (h *fairQueryHeap) Swap(i, j int) {
-	h.queries[i], h.queries[j] = h.queries[j], h.queries[i]
-	h.queries[i].heapIdx = i
-	h.queries[j].heapIdx = j
-}
-
-func (h *fairQueryHeap) Push(x any) {
-	q := x.(*searchQuery)
-	q.heapIdx = len(h.queries)
-	h.queries = append(h.queries, q)
-}
-
-func (h *fairQueryHeap) Pop() any {
-	last := len(h.queries) - 1
-	q := h.queries[last]
-	h.queries[last] = nil
-	h.queries = h.queries[:last]
-	q.heapIdx = -1
-	return q
-}
-
 type fairSearchScheduler struct {
 	mu         sync.Mutex
 	free       int
@@ -159,4 +125,38 @@ func (s *fairSearchScheduler) handoffLocked() {
 func (s *fairSearchScheduler) updateGaugesLocked() {
 	schedulerClients.Set(float64(len(s.queries)))
 	schedulerWaitingClients.Set(float64(s.waiters.Len()))
+}
+
+type fairQueryHeap struct {
+	queries []*searchQuery
+}
+
+func (h *fairQueryHeap) Len() int { return len(h.queries) }
+
+func (h *fairQueryHeap) Less(i, j int) bool {
+	if h.queries[i].vruntime != h.queries[j].vruntime {
+		return h.queries[i].vruntime < h.queries[j].vruntime
+	}
+	return h.queries[i].enqueueSeq < h.queries[j].enqueueSeq
+}
+
+func (h *fairQueryHeap) Swap(i, j int) {
+	h.queries[i], h.queries[j] = h.queries[j], h.queries[i]
+	h.queries[i].heapIdx = i
+	h.queries[j].heapIdx = j
+}
+
+func (h *fairQueryHeap) Push(x any) {
+	q := x.(*searchQuery)
+	q.heapIdx = len(h.queries)
+	h.queries = append(h.queries, q)
+}
+
+func (h *fairQueryHeap) Pop() any {
+	last := len(h.queries) - 1
+	q := h.queries[last]
+	h.queries[last] = nil
+	h.queries = h.queries[:last]
+	q.heapIdx = -1
+	return q
 }
