@@ -428,7 +428,7 @@ func parseNum(str string) (float64, error) {
 // sourceCounter stores per-source totals for a single count aggregation.
 type sourceCounter interface {
 	update(sources []int, mids []seq.MID)
-	get(group SourcedIterator) []aggBinCount
+	get(values TokenValueIterator, uniqueSources int) []aggBinCount
 	notExists() int64
 }
 
@@ -473,22 +473,23 @@ func (c *plainSourceCounter) update(sources []int, _ []seq.MID) {
 	}
 }
 
-func (c *plainSourceCounter) get(group SourcedIterator) []aggBinCount {
-	sources := group.UniqueSources()
+func (c *plainSourceCounter) get(values TokenValueIterator, uniqueSources int) []aggBinCount {
+	sources := uniqueSources
 	if c.notExistsCnt > 0 {
 		sources++
 	}
 	bins := make([]aggBinCount, 0, sources)
-	for source, cnt := range c.countBySource.all() {
-		bins = append(bins, aggBinCount{
-			AggBin: seq.AggBin{
-				Token: group.ValueBySource(source),
-				MID:   consts.DummyMID,
-			},
-			count: int64(cnt),
-		})
+	if uniqueSources > 0 {
+		for source, cnt := range c.countBySource.all() {
+			bins = append(bins, aggBinCount{
+				AggBin: seq.AggBin{
+					Token: values.NextValue(source),
+					MID:   consts.DummyMID,
+				},
+				count: int64(cnt),
+			})
+		}
 	}
-
 	if c.notExistsCnt > 0 {
 		bins = append(bins, aggBinCount{
 			AggBin: seq.AggBin{
@@ -528,20 +529,22 @@ func (c *tsSourceCounter) update(sources []int, mids []seq.MID) {
 	}
 }
 
-func (c *tsSourceCounter) get(group SourcedIterator) []aggBinCount {
-	sources := group.UniqueSources()
+func (c *tsSourceCounter) get(values TokenValueIterator, uniqueSources int) []aggBinCount {
+	sources := uniqueSources
 	if c.notExistsCnt > 0 {
 		sources++
 	}
 	rows := make([]aggBinCount, 0, sources)
-	for source, bin := range c.counts.all() {
-		rows = append(rows, aggBinCount{
-			AggBin: seq.AggBin{
-				Token: group.ValueBySource(source),
-				MID:   bin.MID,
-			},
-			count: int64(bin.count),
-		})
+	if uniqueSources > 0 {
+		for source, bin := range c.counts.all() {
+			rows = append(rows, aggBinCount{
+				AggBin: seq.AggBin{
+					Token: values.NextValue(source),
+					MID:   bin.MID,
+				},
+				count: int64(bin.count),
+			})
+		}
 	}
 
 	// FIXME(dkharms): It will not work correctly with time series, since
@@ -702,7 +705,7 @@ func (c *tsSourceCountMap) all() iter.Seq2[uint32, tsBinCount] {
 // SingleSourceCountAggregator aggregates counts for a single source.
 type SingleSourceCountAggregator struct {
 	counter    sourceCounter
-	group      SourcedIterator
+	group      *SourcedNodeIterator
 	extractMID ExtractMIDFunc
 	midsBuf    []seq.MID
 }
@@ -738,7 +741,12 @@ func (n *SingleSourceCountAggregator) Next(lids []node.LID) error {
 }
 
 func (n *SingleSourceCountAggregator) Aggregate() (seq.AggregatableSamples, error) {
-	result := aggSamplesFromCounts(n.counter.get(n.group))
+	unique := n.group.UniqueSources()
+	var values TokenValueIterator
+	if unique > 0 {
+		values = n.group.ValueIterator()
+	}
+	result := aggSamplesFromCounts(n.counter.get(values, unique))
 	result.NotExists = n.counter.notExists()
 	return result, nil
 }
@@ -949,6 +957,10 @@ func (s *SourcedNodeIterator) ConsumeTokenSource(lids []node.LID) ([]int, error)
 
 func (s *SourcedNodeIterator) ValueBySource(source uint32) string {
 	return string(s.ti.GetValByTID(s.tids[source], s.field))
+}
+
+func (s *SourcedNodeIterator) ValueIterator() TokenValueIterator {
+	return s.ti.ValueIterator(s.field, s.tids)
 }
 
 func (s *SourcedNodeIterator) UniqueSources() int {

@@ -61,6 +61,10 @@ func (d *testTokenIndex) GetValByTID(tid uint32, _ string) []byte {
 	panic("not implemented")
 }
 
+func (d *testTokenIndex) ValueIterator(string, []uint32) TokenValueIterator {
+	panic("not implemented")
+}
+
 func (d *testTokenIndex) GetTIDsByField(field string) ([]uint32, error) {
 	panic("not implemented")
 }

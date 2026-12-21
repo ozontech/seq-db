@@ -34,11 +34,16 @@ type idsIndex interface {
 
 type tokenIndex interface {
 	GetValByTID(tid uint32, field string) []byte
+	ValueIterator(field string, tids []uint32) TokenValueIterator
 	GetTIDsByField(field string) ([]uint32, error)
 	GetTIDsByTokenExpr(token parser.Token) ([]uint32, error)
 	GetFreqsByTIDs(tids []uint32, field string) []uint32
 	GetLIDsFromTIDs(tids []uint32, stats lids.Counter, minLID, maxLID uint32, order seq.DocsOrder) []node.Node
 	GetBatchedLIDsFromTIDs(tids []uint32, stats lids.Counter, minLID, maxLID uint32, order seq.DocsOrder) []node.BatchedNode
+}
+
+type TokenValueIterator interface {
+	NextValue(source uint32) string
 }
 
 type sealedTokenIndex interface {

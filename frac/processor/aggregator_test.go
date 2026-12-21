@@ -113,6 +113,89 @@ func TestSingleSourceCountAggregatorWithInterval(t *testing.T) {
 	assert.Equal(t, int64(1), agg.counter.notExists())
 }
 
+func TestSingleSourceCountAggregatorValues(t *testing.T) {
+	r := require.New(t)
+	dp := &MockTokenIndex{}
+	field := &MockNode{
+		Pairs: []IDSourcePair{
+			{LID: node.NewAscLID(1), Source: 2},
+			{LID: node.NewAscLID(2), Source: 0},
+			{LID: node.NewAscLID(3), Source: 2},
+			{LID: node.NewAscLID(5), Source: 0},
+		},
+	}
+	iter := NewSourcedNodeIterator(field, dp, []uint32{10, 20, 30}, "field", iteratorLimit{})
+	agg := NewSingleSourceCountAggregator(iter, provideExtractTimeFunc(nil, nil, 0), false)
+	r.NoError(agg.Next([]node.LID{
+		node.NewAscLID(1), node.NewAscLID(2), node.NewAscLID(3), node.NewAscLID(4), node.NewAscLID(5),
+	}))
+
+	result, err := agg.Aggregate()
+	r.NoError(err)
+	r.Equal(int64(1), result.NotExists)
+
+	buckets := result.Aggregate(seq.AggregateArgs{Func: seq.AggFuncCount}).Buckets
+	counts := make(map[seq.AggBin]float64)
+	for _, bucket := range buckets {
+		counts[seq.AggBin{Token: bucket.Name, MID: bucket.MID}] = bucket.Value
+	}
+	r.Equal(2.0, counts[seq.AggBin{Token: "10"}])
+	r.Equal(2.0, counts[seq.AggBin{Token: "30"}])
+	r.NotContains(counts, seq.AggBin{Token: "20"})
+}
+
+func TestSingleSourceCountAggregatorTimeSeriesValues(t *testing.T) {
+	r := require.New(t)
+	dp := &sourceRecordingTokenIndex{}
+	field := &MockNode{
+		Pairs: []IDSourcePair{
+			{LID: node.NewAscLID(1), Source: 2},
+			{LID: node.NewAscLID(2), Source: 0},
+			{LID: node.NewAscLID(4), Source: 2},
+		},
+	}
+	iter := NewSourcedNodeIterator(field, dp, []uint32{10, 20, 30}, "field", iteratorLimit{})
+	agg := NewSingleSourceCountAggregator(iter, func(lids []node.LID, dst []seq.MID) []seq.MID {
+		for _, lid := range lids {
+			dst = append(dst, seq.MID(lid.ToSeqLID())%2)
+		}
+		return dst
+	}, true)
+	r.NoError(agg.Next([]node.LID{node.NewAscLID(1), node.NewAscLID(2), node.NewAscLID(4)}))
+
+	result, err := agg.Aggregate()
+	r.NoError(err)
+	r.Equal([]uint32{0, 2, 2}, dp.sources)
+
+	buckets := result.Aggregate(seq.AggregateArgs{Func: seq.AggFuncCount}).Buckets
+	counts := make(map[seq.AggBin]float64)
+	for _, bucket := range buckets {
+		counts[seq.AggBin{Token: bucket.Name, MID: bucket.MID}] = bucket.Value
+	}
+	r.Equal(1.0, counts[seq.AggBin{Token: "30", MID: 1}])
+	r.Equal(1.0, counts[seq.AggBin{Token: "30", MID: 0}])
+	r.Equal(1.0, counts[seq.AggBin{Token: "10", MID: 0}])
+}
+
+type sourceRecordingTokenIndex struct {
+	MockTokenIndex
+	sources []uint32
+}
+
+func (m *sourceRecordingTokenIndex) ValueIterator(_ string, tids []uint32) TokenValueIterator {
+	return sourceRecordingValueIterator{tids: tids, sources: &m.sources}
+}
+
+type sourceRecordingValueIterator struct {
+	tids    []uint32
+	sources *[]uint32
+}
+
+func (it sourceRecordingValueIterator) NextValue(source uint32) string {
+	*it.sources = append(*it.sources, source)
+	return strconv.Itoa(int(it.tids[source]))
+}
+
 const benchRandSeed int64 = 1
 
 func Generate(r *rand.Rand, n int) ([]uint32, uint32) {
@@ -192,6 +275,18 @@ type MockTokenIndex struct {
 
 func (m *MockTokenIndex) GetValByTID(tid uint32, _ string) []byte {
 	return []byte(strconv.Itoa(int(tid)))
+}
+
+func (m *MockTokenIndex) ValueIterator(_ string, tids []uint32) TokenValueIterator {
+	return tidValueIterator{tids: tids}
+}
+
+type tidValueIterator struct {
+	tids []uint32
+}
+
+func (it tidValueIterator) NextValue(source uint32) string {
+	return strconv.Itoa(int(it.tids[source]))
 }
 
 func (m *MockTokenIndex) GetFreqsByTIDs(tids []uint32, _ string) []uint32 {
