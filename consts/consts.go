@@ -64,7 +64,8 @@ const (
 	InfoFileSuffix    = ".info"
 	InfoTmpFileSuffix = "._info"
 
-	SkipMaskFileSuffix = ".skipmask"
+	SkipMaskFileSuffix    = ".skipmask"
+	SkipMaskTmpFileSuffix = "._skipmask"
 
 	TokenFileSuffix    = ".tokens"
 	TokenTmpFileSuffix = "._tokens"

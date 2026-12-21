@@ -211,7 +211,8 @@ func (p *planner) pick() (task, bool) {
 					return
 				}
 
-				if err := replacement.Commit(s); err != nil {
+				produced := p.fm.NewSealedPreloaded(replacement.ProducedPath(), s)
+				if err := replacement.Commit(produced); err != nil {
 					compactionResultTotal.WithLabelValues(bucketSize, "error").Inc()
 					logger.Error(
 						"failed to commit fraction replacement",

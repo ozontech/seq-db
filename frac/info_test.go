@@ -159,7 +159,6 @@ func TestInfo_VersionedMarshalUnmarshal(t *testing.T) {
 		ParentVersionID: "seq-db-01JBBBBBBBBBBBBBBB",
 		SkipMasks: map[string]SkipMaskState{
 			"mask-a": SkipMaskComplete,
-			"mask-b": SkipMaskRetired,
 		},
 	}
 
@@ -192,7 +191,6 @@ func TestInfo_LegacyMarshalOmitsVersionFields(t *testing.T) {
 func TestSkipMaskState_String(t *testing.T) {
 	assert.Equal(t, "partial", SkipMaskPartial.String())
 	assert.Equal(t, "complete", SkipMaskComplete.String())
-	assert.Equal(t, "retired", SkipMaskRetired.String())
 	assert.Equal(t, "unknown", SkipMaskState(0).String())
 	assert.Equal(t, "unknown", SkipMaskState(99).String())
 }

@@ -3,12 +3,15 @@ package fracmanager
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ozontech/seq-db/consts"
+	"github.com/ozontech/seq-db/frac"
+	"github.com/ozontech/seq-db/frac/sealed"
 )
 
 func TestFracManifestStage(t *testing.T) {
@@ -43,6 +46,11 @@ func TestFracManifestStage(t *testing.T) {
 		{
 			name:  "sealed legacy with skipmask",
 			files: []string{consts.SdocsFileSuffix, consts.IndexFileSuffix, consts.SkipMaskFileSuffix},
+			want:  fracStageSealed,
+		},
+		{
+			name:  "sealed with leftover skipmask tmp file",
+			files: []string{consts.SdocsFileSuffix, consts.InfoFileSuffix, consts.TokenFileSuffix, consts.OffsetsFileSuffix, consts.IDFileSuffix, consts.LIDFileSuffix, consts.SkipMaskTmpFileSuffix},
 			want:  fracStageSealed,
 		},
 		{
@@ -109,11 +117,12 @@ func TestFracManifestStage(t *testing.T) {
 
 func TestReplacementRecovery(t *testing.T) {
 	tests := []struct {
-		name        string
-		outputFiles []string
-		plan        string
-		legacyPlan  bool
-		want        []string
+		name           string
+		outputFiles    []string
+		plan           string
+		legacyPlan     bool
+		want           []string
+		droppedSources []string
 	}{
 		{
 			name:        "ready output",
@@ -151,6 +160,13 @@ func TestReplacementRecovery(t *testing.T) {
 			plan:        "temporary",
 			want:        []string{"output", "source-a", "source-b"},
 		},
+		{
+			name:           "ready output with dropped participants",
+			outputFiles:    replacementRecoverySealedFiles,
+			plan:           "valid",
+			want:           []string{"output"},
+			droppedSources: []string{"source-a", "source-b"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -158,6 +174,9 @@ func TestReplacementRecovery(t *testing.T) {
 			dir := t.TempDir()
 			sources := []string{"source-a", "source-b"}
 			for _, id := range sources {
+				if slices.Contains(tt.droppedSources, id) {
+					continue
+				}
 				base := filepath.Join(dir, fileBasePattern+id)
 				writeReplacementRecoveryFiles(t, base, replacementRecoverySealedFiles)
 			}
@@ -207,6 +226,10 @@ func TestReplacementRecovery(t *testing.T) {
 
 			for _, id := range sources {
 				base := filepath.Join(dir, fileBasePattern+id)
+				if slices.Contains(tt.droppedSources, id) {
+					requireReplacementRecoveryFilesAbsent(t, base)
+					continue
+				}
 				if _, ok := wantSet[id]; ok {
 					require.FileExists(t, base+consts.DocsFileSuffix)
 				} else {
@@ -232,7 +255,6 @@ var replacementRecoverySealedFiles = []string{
 	consts.OffsetsFileSuffix,
 	consts.IDFileSuffix,
 	consts.LIDFileSuffix,
-	consts.SkipMaskFileSuffix,
 }
 
 var replacementRecoveryAllFiles = []string{
@@ -243,6 +265,7 @@ var replacementRecoveryAllFiles = []string{
 	consts.IDFileSuffix,
 	consts.LIDFileSuffix,
 	consts.SkipMaskFileSuffix,
+	consts.SkipMaskTmpFileSuffix,
 	consts.ReplacementPlan,
 	consts.ReplacementPlanTmp,
 }
@@ -250,7 +273,12 @@ var replacementRecoveryAllFiles = []string{
 func writeReplacementRecoveryFiles(t *testing.T, base string, suffixes []string) {
 	t.Helper()
 	for _, suffix := range suffixes {
-		require.NoError(t, os.WriteFile(base+suffix, []byte{}, defaultFilePermission))
+		var content []byte
+		if suffix == consts.InfoFileSuffix {
+			bi := sealed.BlockInfo{Info: &frac.Info{Path: base}}
+			content = bi.Pack(nil)
+		}
+		require.NoError(t, os.WriteFile(base+suffix, content, defaultFilePermission))
 	}
 }
 
@@ -259,4 +287,79 @@ func requireReplacementRecoveryFilesAbsent(t *testing.T, base string) {
 	for _, suffix := range replacementRecoveryAllFiles {
 		require.NoFileExists(t, base+suffix)
 	}
+}
+
+func TestReplacementRecoveryCorruptReadyOutput(t *testing.T) {
+	dir := t.TempDir()
+
+	for _, id := range []string{"source-a", "source-b"} {
+		writeReplacementRecoveryFiles(t, filepath.Join(dir, fileBasePattern+id), replacementRecoverySealedFiles)
+	}
+
+	outputBase := filepath.Join(dir, fileBasePattern+"output")
+	writeReplacementRecoveryFiles(t, outputBase, replacementRecoverySealedFiles)
+	require.NoError(t, writeReplacementPlan(outputBase, []string{
+		fileBasePattern + "source-a",
+		fileBasePattern + "source-b",
+	}))
+	require.NoError(t, os.WriteFile(outputBase+consts.InfoFileSuffix, []byte("garbage"), defaultFilePermission))
+
+	manifests, err := analyzeFiles(mustGlob(t, filepath.Join(dir, fileBasePattern+"*")))
+	require.NoError(t, err)
+
+	got := make([]string, 0, len(manifests))
+	for _, m := range manifests {
+		got = append(got, filepath.Base(m.basePath))
+	}
+	require.ElementsMatch(t, []string{
+		fileBasePattern + "source-a",
+		fileBasePattern + "source-b",
+	}, got)
+
+	require.NoFileExists(t, outputBase+consts.DocsFileSuffix)
+	require.FileExists(t, filepath.Join(dir, fileBasePattern+"source-a")+consts.DocsFileSuffix)
+	require.FileExists(t, filepath.Join(dir, fileBasePattern+"source-b")+consts.DocsFileSuffix)
+}
+
+func TestReplacementRecoveryCorruptReadyMissingSource(t *testing.T) {
+	dir := t.TempDir()
+
+	writeReplacementRecoveryFiles(t, filepath.Join(dir, fileBasePattern+"source-a"), replacementRecoverySealedFiles)
+
+	outputBase := filepath.Join(dir, fileBasePattern+"output")
+	writeReplacementRecoveryFiles(t, outputBase, replacementRecoverySealedFiles)
+	require.NoError(t, writeReplacementPlan(outputBase, []string{
+		fileBasePattern + "source-a",
+		fileBasePattern + "source-b",
+	}))
+	require.NoError(t, os.WriteFile(outputBase+consts.InfoFileSuffix, []byte("garbage"), defaultFilePermission))
+
+	_, err := analyzeFiles(mustGlob(t, filepath.Join(dir, fileBasePattern+"*")))
+	require.Error(t, err)
+	require.ErrorContains(t, err, "source-b")
+
+	require.FileExists(t, outputBase+consts.DocsFileSuffix)
+	require.FileExists(t, filepath.Join(dir, fileBasePattern+"source-a")+consts.DocsFileSuffix)
+}
+
+func TestSkipMaskTmpFileRemovedOnLoad(t *testing.T) {
+	dir := t.TempDir()
+
+	base := filepath.Join(dir, fileBasePattern+"sealed")
+	writeReplacementRecoveryFiles(t, base, replacementRecoverySealedFiles)
+	require.NoError(t, os.WriteFile(base+consts.SkipMaskTmpFileSuffix, nil, defaultFilePermission))
+
+	manifests, err := analyzeFiles(mustGlob(t, filepath.Join(dir, fileBasePattern+"*")))
+	require.NoError(t, err)
+	require.Len(t, manifests, 1)
+	require.Equal(t, fracStageSealed, manifests[0].Stage())
+	require.NoFileExists(t, base+consts.SkipMaskTmpFileSuffix)
+}
+
+func mustGlob(t *testing.T, pattern string) []string {
+	t.Helper()
+
+	files, err := filepath.Glob(pattern)
+	require.NoError(t, err)
+	return files
 }

@@ -111,6 +111,10 @@ func New(ctx context.Context, cfg *Config, s3cli *s3.Client) (*FracManager, func
 	return &fm, stop, nil
 }
 
+func (fm *FracManager) NewSealedPreloaded(name string, data *sealed.PreloadedData) *sealed.Sealed {
+	return fm.lc.provider.NewSealedPreloaded(name, data)
+}
+
 func (fm *FracManager) GenerateFractionName() string {
 	return fm.lc.provider.generateFractionName()
 }

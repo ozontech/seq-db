@@ -41,7 +41,7 @@ func TestReplacementCommit(t *testing.T) {
 			require.Equal(t, sourceNames, plan.Participants)
 
 			preloaded := buildReplacementOutput(t, fm, r.ProducedPath(), 7)
-			require.NoError(t, r.Commit(preloaded))
+			require.NoError(t, r.Commit(fm.NewSealedPreloaded(r.ProducedPath(), preloaded)))
 
 			producedName := filepath.Base(r.ProducedPath())
 			produced, release, ok := fm.AcquireFraction(producedName)
@@ -64,7 +64,7 @@ func TestReplacementCommit(t *testing.T) {
 
 			require.NoFileExists(t, r.ProducedPath()+consts.ReplacementPlan)
 			require.Empty(t, fm.lc.registry.replacing)
-			require.Error(t, r.Commit(preloaded))
+			require.Error(t, r.Commit(fm.NewSealedPreloaded(r.ProducedPath(), preloaded)))
 		})
 	}
 }
@@ -103,11 +103,13 @@ func TestReplacementCommitValidation(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Error(t, r.Commit(nil))
-	require.Error(t, r.Commit(&sealed.PreloadedData{}))
-	require.Error(t, r.Commit(&sealed.PreloadedData{Info: &frac.Info{Path: fm.GenerateFractionName()}}))
+	require.Error(t, r.Commit(&sealed.Sealed{}))
+
+	mismatch := &sealed.PreloadedData{Info: &frac.Info{Path: fm.GenerateFractionName()}}
+	require.Error(t, r.Commit(fm.NewSealedPreloaded(r.producedPath, mismatch)))
 
 	r.Release()
-	require.Error(t, r.Commit(&sealed.PreloadedData{Info: &frac.Info{Path: r.producedPath}}))
+	require.Error(t, r.Commit(fm.NewSealedPreloaded(r.producedPath, mismatch)))
 }
 
 func TestReplacementCommitWaitsForReader(t *testing.T) {
@@ -124,7 +126,7 @@ func TestReplacementCommitWaitsForReader(t *testing.T) {
 
 	committed := make(chan error, 1)
 	go func() {
-		committed <- r.Commit(preloaded)
+		committed <- r.Commit(fm.NewSealedPreloaded(r.ProducedPath(), preloaded))
 	}()
 
 	producedName := filepath.Base(r.ProducedPath())

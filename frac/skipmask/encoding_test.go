@@ -18,7 +18,7 @@ func TestMarshalUnMarshalSkipMask(t *testing.T) {
 		tail, err := UnmarshalSkipMask(&out, rawSkipMask)
 		require.NoError(t, err)
 		require.Equal(t, 0, len(tail))
-		assert.Equal(t, lidsToUint32s(df.LIDs), out.LIDs)
+		assert.Equal(t, df.LIDs, out.LIDs)
 	}
 
 	test(SkipMaskBinIn{LIDs: []seq.LID{0, 1, 2, 3}})

@@ -36,8 +36,8 @@ func (fm *FracManager) StartReplacement(sourceNames []string) (*Replacement, err
 
 	producedPath := fm.GenerateFractionName()
 	if err := writeReplacementPlan(producedPath, sourceNames); err != nil {
-		fm.lc.registry.releaseReplacement(claimed)
 		removeAllFiles(producedPath)
+		fm.lc.registry.releaseReplacement(claimed)
 		return nil, err
 	}
 
@@ -69,18 +69,20 @@ func (r *Replacement) Release() {
 	r.finalized = true
 	r.mu.Unlock()
 
-	r.lc.registry.releaseReplacement(r.claimed)
 	removeAllFiles(r.producedPath)
+	r.lc.registry.releaseReplacement(r.claimed)
 }
 
-func (r *Replacement) Commit(preloaded *sealed.PreloadedData) error {
-	if preloaded == nil || preloaded.Info == nil {
+func (r *Replacement) Commit(produced *sealed.Sealed) error {
+	if produced == nil || produced.Info() == nil {
 		return fmt.Errorf("replacement produced fraction info is required")
 	}
-	if filepath.Clean(preloaded.Info.Path) != filepath.Clean(r.producedPath) {
+
+	info := produced.Info()
+	if filepath.Clean(info.Path) != filepath.Clean(r.producedPath) {
 		return fmt.Errorf(
 			"replacement produced path mismatch: got %q, want %q",
-			preloaded.Info.Path,
+			info.Path,
 			r.producedPath,
 		)
 	}
@@ -93,14 +95,13 @@ func (r *Replacement) Commit(preloaded *sealed.PreloadedData) error {
 	r.finalized = true
 	r.mu.Unlock()
 
-	produced := r.lc.provider.NewSealedPreloaded(r.producedPath, preloaded)
 	r.lc.registry.replaceWithSealed(produced, r.claimed...)
 
 	consumedNames := make([]string, len(r.claimed))
 	for i, f := range r.claimed {
 		consumedNames[i] = f.Info().Name()
 	}
-	r.lc.infoCache.Replace(preloaded.Info, consumedNames...)
+	r.lc.infoCache.Replace(info, consumedNames...)
 
 	for _, f := range r.claimed {
 		f.Destroy()

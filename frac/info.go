@@ -26,7 +26,6 @@ type SkipMaskState byte
 const (
 	SkipMaskPartial SkipMaskState = iota + 1
 	SkipMaskComplete
-	SkipMaskRetired
 )
 
 func (s SkipMaskState) String() string {
@@ -35,8 +34,6 @@ func (s SkipMaskState) String() string {
 		return "partial"
 	case SkipMaskComplete:
 		return "complete"
-	case SkipMaskRetired:
-		return "retired"
 	default:
 		return "unknown"
 	}

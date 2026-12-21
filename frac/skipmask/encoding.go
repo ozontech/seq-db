@@ -20,9 +20,8 @@ type SkipMaskBinIn struct {
 }
 
 // SkipMaskBinOut is the output structure for deserialized skip mask data.
-// After unmarshaling, LIDs are converted to uint32 array.
 type SkipMaskBinOut struct {
-	LIDs []uint32
+	LIDs []seq.LID
 }
 
 type skipMaskBinVersion uint8
@@ -208,7 +207,7 @@ func UnmarshalSkipMask(dst *SkipMaskBinOut, src []byte) (_ []byte, err error) {
 	}
 
 	src, err = unmarshalLIDsBlocks(src, func(lid uint32) {
-		dst.LIDs = append(dst.LIDs, lid)
+		dst.LIDs = append(dst.LIDs, seq.LID(lid))
 	})
 	if err != nil {
 		return src, err

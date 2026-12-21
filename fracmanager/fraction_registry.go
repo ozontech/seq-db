@@ -551,6 +551,32 @@ func (r *fractionRegistry) sealedSnapshot() []*sealed.Sealed {
 	return result
 }
 
+func (r *fractionRegistry) headForDataID(dataID string) *sealed.Sealed {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	var head *sealed.Sealed
+	for f := range r.sealed.All() {
+		head = newerHeadForDataID(head, f, dataID)
+	}
+	for _, f := range r.replacing {
+		head = newerHeadForDataID(head, f, dataID)
+	}
+
+	return head
+}
+
+func newerHeadForDataID(head *sealed.Sealed, f *refCountedSealed, dataID string) *sealed.Sealed {
+	info := f.Info()
+	if info.DataID != dataID {
+		return head
+	}
+	if head == nil || info.Version > head.Info().Version {
+		return f.Sealed
+	}
+	return head
+}
+
 func (r *fractionRegistry) releaseReplacement(claimed []*refCountedSealed) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
