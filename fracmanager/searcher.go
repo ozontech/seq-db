@@ -28,7 +28,7 @@ type SearcherCfg struct {
 }
 
 type Searcher struct {
-	sched *searchScheduler
+	sched searchScheduler
 	cfg   SearcherCfg
 }
 
@@ -52,8 +52,8 @@ func (s *Searcher) SearchDocs(ctx context.Context, fracs []frac.Fraction, params
 	origLimit := params.Limit
 	scanAll := params.IsScanAllRequest()
 
-	client := s.sched.newClient()
-	defer s.sched.closeClient(client)
+	query := s.sched.newQuery()
+	defer s.sched.closeQuery(query)
 
 	total := &seq.QPR{
 		Histogram: make(map[seq.MID]uint64),
@@ -73,7 +73,7 @@ func (s *Searcher) SearchDocs(ctx context.Context, fracs []frac.Fraction, params
 	for len(remainingFracs) > 0 && (scanAll || params.Limit > 0) {
 		chunk := remainingFracs.Shift(fracsChunkSize)
 
-		subQPRs, timings, err := s.searchDocsAsync(ctx, client, chunk, params)
+		subQPRs, timings, err := s.searchDocsAsync(ctx, query, chunk, params)
 		if err != nil {
 			return nil, err
 		}
@@ -152,7 +152,7 @@ func calcEnsuredIDsCount(ids seq.IDSources, remainingFracs List, order seq.DocsO
 
 func (s *Searcher) searchDocsAsync(
 	ctx context.Context,
-	client *searchQuery,
+	query *searchQuery,
 	fracs []frac.Fraction,
 	params processor.SearchParams,
 ) ([]*seq.QPR, fracTimings, error) {
@@ -172,7 +172,7 @@ loop:
 	for i, f := range fracs {
 		acquireStart := time.Now()
 
-		acquireErr := s.sched.acquire(ctx, client)
+		acquireErr := s.sched.acquire(ctx, query)
 		wait := time.Since(acquireStart)
 		timings.semaphoreWait += wait
 		schedulerWaitSeconds.Observe(wait.Seconds())
@@ -184,7 +184,7 @@ loop:
 		wg.Go(func() {
 			searchStart := time.Now()
 			defer func() {
-				s.sched.release(client, time.Since(searchStart))
+				s.sched.release(query, time.Since(searchStart))
 			}()
 
 			qpr, fracErr := s.fracSearch(ctx, params, f)

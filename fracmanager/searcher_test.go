@@ -299,7 +299,7 @@ func TestSearcher_MergeAggregations(t *testing.T) {
 	assert.Equal(t, float64(5), proxySamples.Sum)
 }
 
-func waitForFreeSlots(t *testing.T, s *searchScheduler, want int) {
+func waitForFreeSlots(t *testing.T, s *fairSearchScheduler, want int) {
 	t.Helper()
 	require.Eventually(t, func() bool {
 		s.mu.Lock()
@@ -310,6 +310,7 @@ func waitForFreeSlots(t *testing.T, s *searchScheduler, want int) {
 
 func TestSearcher_FairSchedulingOfConcurrentSearches(t *testing.T) {
 	searcher := NewSearcher(2, SearcherCfg{FairScheduler: true})
+	scheduler := searcher.sched.(*fairSearchScheduler)
 
 	const fracsCount = 8
 	heavyFracs := make(List, 0, fracsCount)
@@ -329,7 +330,7 @@ func TestSearcher_FairSchedulingOfConcurrentSearches(t *testing.T) {
 		heavyDone <- err
 	}()
 
-	waitForFreeSlots(t, searcher.sched, 0)
+	waitForFreeSlots(t, scheduler, 0)
 
 	lightStart := time.Now()
 	_, err := searcher.SearchDocs(context.Background(), lightFracs, params, nil)
@@ -351,6 +352,7 @@ func TestSearcher_FairSchedulingOfConcurrentSearches(t *testing.T) {
 
 func TestSearcher_CancelledWhileWaitingForSlot(t *testing.T) {
 	searcher := NewSearcher(1, SearcherCfg{FairScheduler: true})
+	scheduler := searcher.sched.(*fairSearchScheduler)
 
 	heavyFracs := make(List, 0, 4)
 	for i := 0; i < 4; i++ {
@@ -366,7 +368,7 @@ func TestSearcher_CancelledWhileWaitingForSlot(t *testing.T) {
 		heavyDone <- err
 	}()
 
-	waitForFreeSlots(t, searcher.sched, 0)
+	waitForFreeSlots(t, scheduler, 0)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
@@ -374,9 +376,9 @@ func TestSearcher_CancelledWhileWaitingForSlot(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.NoError(t, <-heavyDone)
 
-	searcher.sched.mu.Lock()
-	freed := searcher.sched.free == 1 && searcher.sched.waiters.Len() == 0 && len(searcher.sched.clients) == 0
-	searcher.sched.mu.Unlock()
+	scheduler.mu.Lock()
+	freed := scheduler.free == 1 && scheduler.waiters.Len() == 0 && len(scheduler.queries) == 0
+	scheduler.mu.Unlock()
 	require.True(t, freed, "cancelled search must return its scheduler slot")
 
 	after := newFakeFrac(200, 300, newFakeQPR(250))

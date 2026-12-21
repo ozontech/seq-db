@@ -10,7 +10,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func waitForWaiters(t *testing.T, s *searchScheduler, want int) {
+func TestSearchScheduler_ChoosesImplementation(t *testing.T) {
+	_, ok := newSearchScheduler(1, true).(*fairSearchScheduler)
+	require.True(t, ok)
+
+	_, ok = newSearchScheduler(1, false).(*legacySearchScheduler)
+	require.True(t, ok)
+}
+
+func newFairTestScheduler(t *testing.T, workers int) *fairSearchScheduler {
+	t.Helper()
+	s, ok := newSearchScheduler(workers, true).(*fairSearchScheduler)
+	require.True(t, ok)
+	return s
+}
+
+func waitForWaiters(t *testing.T, s *fairSearchScheduler, want int) {
 	t.Helper()
 	require.Eventually(t, func() bool {
 		s.mu.Lock()
@@ -19,7 +34,7 @@ func waitForWaiters(t *testing.T, s *searchScheduler, want int) {
 	}, 5*time.Second, time.Millisecond)
 }
 
-func receiveClient(t *testing.T, ch chan *searchQuery) *searchQuery {
+func receiveQuery(t *testing.T, ch chan *searchQuery) *searchQuery {
 	t.Helper()
 	select {
 	case c := <-ch:
@@ -31,11 +46,11 @@ func receiveClient(t *testing.T, ch chan *searchQuery) *searchQuery {
 }
 
 func TestSearchScheduler_FairGrantOrder(t *testing.T) {
-	s := newSearchScheduler(1, true)
-	heavy := s.newClient()
-	light := s.newClient()
-	defer s.closeClient(heavy)
-	defer s.closeClient(light)
+	s := newFairTestScheduler(t, 1)
+	heavy := s.newQuery()
+	light := s.newQuery()
+	defer s.closeQuery(heavy)
+	defer s.closeQuery(light)
 
 	ctx := context.Background()
 	require.NoError(t, s.acquire(ctx, heavy))
@@ -54,12 +69,12 @@ func TestSearchScheduler_FairGrantOrder(t *testing.T) {
 
 	s.release(heavy, 100*time.Millisecond)
 
-	granted := receiveClient(t, acquired)
+	granted := receiveQuery(t, acquired)
 	require.Same(t, light, granted, "grant must bypass the client ahead in vruntime")
 
 	s.release(light, time.Millisecond)
 
-	granted = receiveClient(t, acquired)
+	granted = receiveQuery(t, acquired)
 	require.Same(t, heavy, granted)
 
 	s.release(heavy, time.Millisecond)
@@ -70,58 +85,28 @@ func TestSearchScheduler_FairGrantOrder(t *testing.T) {
 	require.Equal(t, 0, s.waiters.Len())
 }
 
-func TestSearchScheduler_FifoGrantOrderWithoutFairness(t *testing.T) {
-	s := newSearchScheduler(1, false)
-	holder := s.newClient()
-	earlier := s.newClient()
-	later := s.newClient()
-	defer s.closeClient(holder)
-	defer s.closeClient(earlier)
-	defer s.closeClient(later)
+func TestLegacySearchScheduler_CancelledContextDoesNotTakeFreeSlot(t *testing.T) {
+	s, ok := newSearchScheduler(1, false).(*legacySearchScheduler)
+	require.True(t, ok)
 
-	ctx := context.Background()
-	require.NoError(t, s.acquire(ctx, holder))
+	query := s.newQuery()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
 
-	acquired := make(chan *searchQuery, 2)
-	go func() {
-		_ = s.acquire(ctx, later)
-		acquired <- later
-	}()
-	waitForWaiters(t, s, 1)
-
-	go func() {
-		_ = s.acquire(ctx, earlier)
-		acquired <- earlier
-	}()
-	waitForWaiters(t, s, 2)
-
-	s.release(holder, 100*time.Millisecond)
-
-	granted := receiveClient(t, acquired)
-	require.Same(t, later, granted, "grants must follow wait order when fairness is disabled")
-
-	s.release(later, time.Millisecond)
-
-	granted = receiveClient(t, acquired)
-	require.Same(t, earlier, granted)
-
-	s.release(earlier, time.Millisecond)
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	require.Equal(t, 1, s.free)
-	require.Equal(t, 0, s.waiters.Len())
+	require.ErrorIs(t, s.acquire(ctx, query), context.Canceled)
+	require.NoError(t, s.acquire(context.Background(), s.newQuery()))
+	s.release(nil, 0)
 }
 
 func TestSearchScheduler_CancelledContextDoesNotTakeFreeSlot(t *testing.T) {
-	s := newSearchScheduler(1, true)
-	client := s.newClient()
-	defer s.closeClient(client)
+	s := newFairTestScheduler(t, 1)
+	query := s.newQuery()
+	defer s.closeQuery(query)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	require.ErrorIs(t, s.acquire(ctx, client), context.Canceled)
+	require.ErrorIs(t, s.acquire(ctx, query), context.Canceled)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -130,13 +115,13 @@ func TestSearchScheduler_CancelledContextDoesNotTakeFreeSlot(t *testing.T) {
 }
 
 func TestSearchScheduler_FairTieBreakerUsesWaitOrder(t *testing.T) {
-	s := newSearchScheduler(1, true)
-	holder := s.newClient()
-	earlier := s.newClient()
-	later := s.newClient()
-	defer s.closeClient(holder)
-	defer s.closeClient(earlier)
-	defer s.closeClient(later)
+	s := newFairTestScheduler(t, 1)
+	holder := s.newQuery()
+	earlier := s.newQuery()
+	later := s.newQuery()
+	defer s.closeQuery(holder)
+	defer s.closeQuery(earlier)
+	defer s.closeQuery(later)
 
 	require.NoError(t, s.acquire(context.Background(), holder))
 
@@ -155,12 +140,12 @@ func TestSearchScheduler_FairTieBreakerUsesWaitOrder(t *testing.T) {
 
 	s.release(holder, time.Millisecond)
 
-	granted := receiveClient(t, acquired)
+	granted := receiveQuery(t, acquired)
 	require.Same(t, later, granted, "equal vruntimes must use wait order")
 
 	s.release(later, time.Millisecond)
 
-	granted = receiveClient(t, acquired)
+	granted = receiveQuery(t, acquired)
 	require.Same(t, earlier, granted)
 
 	s.release(earlier, time.Millisecond)
@@ -172,30 +157,30 @@ func TestSearchScheduler_FairTieBreakerUsesWaitOrder(t *testing.T) {
 }
 
 func TestSearchScheduler_NewClientClampedToMinVruntime(t *testing.T) {
-	s := newSearchScheduler(2, true)
-	a := s.newClient()
-	defer s.closeClient(a)
+	s := newFairTestScheduler(t, 2)
+	a := s.newQuery()
+	defer s.closeQuery(a)
 
 	require.NoError(t, s.acquire(context.Background(), a))
 	s.release(a, 50*time.Millisecond)
 
-	b := s.newClient()
-	defer s.closeClient(b)
+	b := s.newQuery()
+	defer s.closeQuery(b)
 	require.Equal(t, 50*time.Millisecond, b.vruntime)
 
-	c := s.newClient()
-	defer s.closeClient(c)
+	c := s.newQuery()
+	defer s.closeQuery(c)
 	require.Equal(t, 50*time.Millisecond, c.vruntime)
 }
 
 func TestSearchScheduler_CancelWhileWaiting(t *testing.T) {
-	s := newSearchScheduler(1, true)
-	holder := s.newClient()
-	defer s.closeClient(holder)
+	s := newFairTestScheduler(t, 1)
+	holder := s.newQuery()
+	defer s.closeQuery(holder)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	waiter := s.newClient()
-	defer s.closeClient(waiter)
+	waiter := s.newQuery()
+	defer s.closeQuery(waiter)
 
 	require.NoError(t, s.acquire(context.Background(), holder))
 
@@ -208,8 +193,8 @@ func TestSearchScheduler_CancelWhileWaiting(t *testing.T) {
 
 	s.release(holder, time.Millisecond)
 
-	fresh := s.newClient()
-	defer s.closeClient(fresh)
+	fresh := s.newQuery()
+	defer s.closeQuery(fresh)
 	require.NoError(t, s.acquire(context.Background(), fresh))
 	s.release(fresh, time.Millisecond)
 
@@ -226,23 +211,23 @@ func TestSearchScheduler_NoTokenLeaksUnderStress(t *testing.T) {
 		iterations = 50
 	)
 
-	s := newSearchScheduler(workers, true)
+	s := newFairTestScheduler(t, workers)
 
 	var wg sync.WaitGroup
 	for i := 0; i < clientsNum; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c := s.newClient()
-			defer s.closeClient(c)
+			q := s.newQuery()
+			defer s.closeQuery(q)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(rand.Intn(30))*time.Millisecond)
 			defer cancel()
 			for j := 0; j < iterations; j++ {
-				if err := s.acquire(ctx, c); err != nil {
+				if err := s.acquire(ctx, q); err != nil {
 					return
 				}
 				time.Sleep(time.Duration(rand.Intn(100)) * time.Microsecond)
-				s.release(c, time.Duration(rand.Intn(10))*time.Millisecond)
+				s.release(q, time.Duration(rand.Intn(10))*time.Millisecond)
 			}
 		}()
 	}
@@ -252,5 +237,5 @@ func TestSearchScheduler_NoTokenLeaksUnderStress(t *testing.T) {
 	defer s.mu.Unlock()
 	require.Equal(t, workers, s.free, "all worker slots must return to the pool")
 	require.Equal(t, 0, s.waiters.Len())
-	require.Empty(t, s.clients)
+	require.Empty(t, s.queries)
 }
