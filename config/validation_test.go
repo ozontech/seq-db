@@ -77,10 +77,10 @@ limits:
 			expectErr: false,
 		},
 		{
-			name:      "Valid offloading.queue_size_percent 4",
+			name:      "Invalid offloading.queue_size_percent 4",
 			cfg:       baseCfg,
 			env:       map[string]string{"SEQDB_OFFLOADING_QUEUE_SIZE_PERCENT": "100"},
-			expectErr: false,
+			expectErr: true,
 		},
 		{
 			name:      "Valid offloading.queue_size_percent 5",

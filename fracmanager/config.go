@@ -119,9 +119,13 @@ func (cfg *Config) SuspendThreshold() uint64 {
 	if cfg.suspendThreshold == 0 {
 		cfg.suspendThreshold = cfg.TotalSize
 		cfg.suspendThreshold += cfg.TotalSize / 100 // small buffer
-		if cfg.OffloadingEnabled {
-			cfg.suspendThreshold += cfg.OffloadingQueueSize // offloading queue size
-		}
 	}
 	return cfg.suspendThreshold
+}
+
+func (cfg *Config) LocalSealedLimit() uint64 {
+	if cfg.OffloadingQueueSize >= cfg.TotalSize {
+		return 0
+	}
+	return cfg.TotalSize - cfg.OffloadingQueueSize
 }
