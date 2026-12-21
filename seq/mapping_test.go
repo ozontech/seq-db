@@ -262,3 +262,25 @@ func loadMapping(file string) (Mapping, error) {
 	}
 	return ReadMapping(data)
 }
+
+func TestMappingInNested(t *testing.T) {
+	testCases := []struct {
+		testName string
+		mapping  Mapping
+		field    string
+		expected bool
+	}{
+		{testName: "nested field", mapping: TestMapping, field: "spans", expected: true},
+		{testName: "field inside nested", mapping: TestMapping, field: "spans.span_id", expected: true},
+		{testName: "plain field", mapping: TestMapping, field: "service", expected: false},
+		{testName: "dotted plain field", mapping: TestMapping, field: "message.keyword", expected: false},
+		{testName: "empty field", mapping: TestMapping, field: "", expected: false},
+		{testName: "nil mapping", mapping: nil, field: "spans.span_id", expected: false},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.testName, func(t *testing.T) {
+			assert.Equal(t, testCase.expected, testCase.mapping.InNested(testCase.field))
+		})
+	}
+}

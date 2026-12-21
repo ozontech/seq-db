@@ -326,6 +326,7 @@ func (g *GrpcV1) buildProducer(
 		To:        seq.MillisToMID(uint64(seq.TimeToMID(req.To.AsTime()))),
 		OffsetID:  req.OffsetId,
 		WithTotal: req.WithTotal,
+		Mapping:   g.mappingProvider.GetMapping(),
 	})
 	if err != nil {
 		return nil, nil, err

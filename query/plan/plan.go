@@ -46,6 +46,8 @@ type BuildParams struct {
 	From, To  seq.MID
 	OffsetID  string
 	WithTotal bool
+
+	Mapping seq.Mapping
 }
 
 // Build converts a parsed SeqQL query into a validated logical plan.
@@ -76,7 +78,7 @@ func Build(params BuildParams) (*Plan, error) {
 	for _, pipe := range params.SeqQL.Pipes {
 		switch pipe := pipe.(type) {
 		case *parser.PipeStats:
-			aggQ, err := convertStatsAggToAggQuery(pipe.Agg)
+			aggQ, err := convertStatsAggToAggQuery(pipe.Agg, params.Mapping)
 			if err != nil {
 				return nil, fmt.Errorf("failed to convert stats aggs: %w", err)
 			}
@@ -122,7 +124,7 @@ var searchAllTerms = []parser.Term{{
 	Kind: parser.TermSymbol, Data: "*",
 }}
 
-func convertStatsAggToAggQuery(statsAgg parser.StatsAgg) (processor.AggQuery, error) {
+func convertStatsAggToAggQuery(statsAgg parser.StatsAgg, mapping seq.Mapping) (processor.AggQuery, error) {
 	aggFunc, err := convertStringToAggFunc(statsAgg.Func)
 	if err != nil {
 		return processor.AggQuery{}, err
@@ -159,12 +161,7 @@ func convertStatsAggToAggQuery(statsAgg parser.StatsAgg) (processor.AggQuery, er
 		}
 	}
 
-	procAgg := processor.AggQuery{
-		Field:     field,
-		GroupBy:   groupBy,
-		Func:      aggFunc,
-		Quantiles: statsAgg.Quantiles,
-	}
+	procAgg := processor.NewAggQuery(field, groupBy, aggFunc, statsAgg.Quantiles, 0, mapping)
 
 	if statsAgg.Interval != "" {
 		interval, err := util.ParseDuration(statsAgg.Interval)
