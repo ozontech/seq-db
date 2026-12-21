@@ -373,6 +373,7 @@ func iterateEvalTree(
 				total += n
 			}
 
+			// TODO(eqimd): with nested docs, sampling by LID before dedup biases hist and aggs towards docs with long nested arrays
 			lidsBatch = sample(lidsBatch)
 
 			if len(lidsBatch) == 0 {
