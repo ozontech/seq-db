@@ -490,9 +490,9 @@ func TestSingleTreeCountAggregator(t *testing.T) {
 	}
 
 	r.Equal(1, result.Count())
-	samples := result.Values[0].NewSamplesIter()
-	samples.Next()
-	r.Equal(int64(1), samples.Samples().Total)
+	rows := result.Values[0].NewAggBinIter()
+	rows.Next()
+	r.Equal(int64(1), rows.Row().Total)
 }
 
 func TestAggregatorLimitExceeded(t *testing.T) {

@@ -916,11 +916,11 @@ func (s *FractionTestSuite) TestBasicAggregation() {
 		s.Require().Equal(len(expected), len(qpr.Aggs))
 		for i := range expected {
 			tokens := qpr.Aggs[i].Tokens[0].NewIter()
-			samples := qpr.Aggs[i].Values[0].NewSamplesIter()
+			samples := qpr.Aggs[i].Values[0].NewAggBinIter()
 			for tokens.Next() {
 				samples.Next()
 				token := string(tokens.Value())
-				s.Require().Equalf(int64(expected[i][token]), samples.Samples().Total, "failed for token %s", token)
+				s.Require().Equalf(int64(expected[i][token]), samples.Row().Total, "failed for token %s", token)
 			}
 		}
 	}
@@ -3364,10 +3364,10 @@ func assertTotalScaled(s *FractionTestSuite, expTotal, actTotal uint64, ds uint3
 func samplesToMap(agg seq.AggregatableSamples) map[string]uint64 {
 	res := make(map[string]uint64, agg.Count())
 	tokens := agg.Tokens[0].NewIter()
-	samples := agg.Values[0].NewSamplesIter()
+	samples := agg.Values[0].NewAggBinIter()
 	for tokens.Next() {
 		samples.Next()
-		res[string(tokens.Value())] = uint64(samples.Samples().Total)
+		res[string(tokens.Value())] = uint64(samples.Row().Total)
 	}
 	return res
 }

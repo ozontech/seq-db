@@ -307,11 +307,11 @@ func buildSearchResponseVersion(qpr *seq.QPR, proxyProtocol config.ProxyProtocol
 }
 
 func aggValuesToLegacyProto(dst *storeapi.SearchResponse_Agg, fromAgg *seq.AggregatableSamples) *storeapi.SearchResponse_Agg {
-	rows := fromAgg.Count()
-	histograms := make(map[string]*storeapi.SearchResponse_Histogram, rows)
+	rowCnt := fromAgg.Count()
+	histograms := make(map[string]*storeapi.SearchResponse_Histogram, rowCnt)
 
 	// TODO(dkharms): We can remove this variable since [Agg] is deprecated.
-	counts := make(map[string]uint64, rows)
+	counts := make(map[string]uint64, rowCnt)
 
 	var tokens seq.Iter[[]byte]
 	var mids seq.Iter[int64]
@@ -322,16 +322,16 @@ func aggValuesToLegacyProto(dst *storeapi.SearchResponse_Agg, fromAgg *seq.Aggre
 		mids = fromAgg.MIDs.NewIter()
 		mids.Next()
 	}
-	samples := fromAgg.Values[0].NewSamplesIter()
-	samples.Next()
-	for ; tokens != nil && tokens.Next(); samples.Next() {
+	rows := fromAgg.Values[0].NewAggBinIter()
+	rows.Next()
+	for ; tokens != nil && tokens.Next(); rows.Next() {
 		token := string(tokens.Value())
 		mid := seq.MID(consts.DummyMID)
 		if mids != nil {
 			mid = seq.MID(mids.Value())
 			mids.Next()
 		}
-		hist := legacyHistogramProto(samples.Samples())
+		hist := legacyHistogramProto(rows.Row())
 
 		dst.Timeseries = append(dst.Timeseries, &storeapi.SearchResponse_Bin{
 			Label: token,
@@ -351,20 +351,15 @@ func aggValuesToLegacyProto(dst *storeapi.SearchResponse_Agg, fromAgg *seq.Aggre
 	return dst
 }
 
-func legacyHistogramProto(hist *seq.SamplesContainer) *storeapi.SearchResponse_Histogram {
+func legacyHistogramProto(row *seq.AggRow) *storeapi.SearchResponse_Histogram {
 	result := &storeapi.SearchResponse_Histogram{
-		Min:       hist.Min,
-		Max:       hist.Max,
-		Sum:       hist.Sum,
-		Total:     hist.Total,
-		Samples:   slices.Clone(hist.Samples),
-		NotExists: hist.NotExists,
-	}
-	if len(hist.Values) > 0 {
-		result.Values = make([]uint32, 0, len(hist.Values))
-		for id := range hist.Values {
-			result.Values = append(result.Values, id)
-		}
+		Min:       row.Min,
+		Max:       row.Max,
+		Sum:       row.Sum,
+		Total:     row.Total,
+		Samples:   slices.Clone(row.Quantiles),
+		NotExists: row.NotExists,
+		Values:    row.UniqueIDs,
 	}
 	return result
 }

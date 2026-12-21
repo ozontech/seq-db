@@ -137,10 +137,10 @@ func buildAgg(qpr *seq.QPR, timeseries bool) *storeapi.SearchResponse_Agg {
 		mids = fromAgg.MIDs.NewIter()
 		mids.Next()
 	}
-	samples := fromAgg.Values[0].NewSamplesIter()
-	samples.Next()
+	rows := fromAgg.Values[0].NewAggBinIter()
+	rows.Next()
 
-	for ; tokens != nil && tokens.Next(); samples.Next() {
+	for ; tokens != nil && tokens.Next(); rows.Next() {
 		mid := seq.MID(consts.DummyMID)
 		if mids != nil {
 			mid = seq.MID(mids.Value())
@@ -149,22 +149,16 @@ func buildAgg(qpr *seq.QPR, timeseries bool) *storeapi.SearchResponse_Agg {
 		if timeseries && mid == consts.DummyMID {
 			continue
 		}
-		hist := samples.Samples()
+		row := rows.Row()
 
 		pbhist := &storeapi.SearchResponse_Histogram{
-			Min:       hist.Min,
-			Max:       hist.Max,
-			Sum:       hist.Sum,
-			Total:     hist.Total,
-			Samples:   slices.Clone(hist.Samples),
-			NotExists: hist.NotExists,
-		}
-
-		if len(hist.Values) > 0 {
-			pbhist.Values = make([]uint32, 0, len(hist.Values))
-			for idx := range hist.Values {
-				pbhist.Values = append(pbhist.Values, idx)
-			}
+			Min:       row.Min,
+			Max:       row.Max,
+			Sum:       row.Sum,
+			Total:     row.Total,
+			Samples:   slices.Clone(row.Quantiles),
+			NotExists: row.NotExists,
+			Values:    row.UniqueIDs,
 		}
 
 		agg.Timeseries = append(agg.Timeseries,

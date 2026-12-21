@@ -190,8 +190,8 @@ func TestBuildSearchResponseColumns(t *testing.T) {
 
 func TestAggValuesToLegacyProtoQuantileSamples(t *testing.T) {
 	agg := seq.NewAggregatableSamples(seq.AggFuncQuantile, 1, 2)
-	agg.AppendSamples([]string{"a"}, consts.DummyMID, []seq.SamplesContainer{{Samples: []float64{1}}})
-	agg.AppendSamples([]string{"b"}, consts.DummyMID, []seq.SamplesContainer{{Samples: []float64{2, 3}}})
+	agg.AppendRows([]string{"a"}, consts.DummyMID, []seq.AggRow{{Quantiles: []float64{1}}})
+	agg.AppendRows([]string{"b"}, consts.DummyMID, []seq.AggRow{{Quantiles: []float64{2, 3}}})
 
 	dst := aggValuesToLegacyProto(&storeapi.SearchResponse_Agg{}, agg)
 
@@ -215,14 +215,14 @@ func TestAggValuesToProtoRequiredColumns(t *testing.T) {
 	for _, fn := range funcs {
 		t.Run(fn.String(), func(t *testing.T) {
 			agg := seq.NewAggregatableSamples(fn, 1, 1)
-			agg.AppendSamples([]string{"a"}, consts.DummyMID, []seq.SamplesContainer{{
+			agg.AppendRows([]string{"a"}, consts.DummyMID, []seq.AggRow{{
 				Total:     1,
 				NotExists: 2,
 				Sum:       3,
 				Min:       4,
 				Max:       5,
-				Samples:   []float64{6},
-				Values:    map[uint32]struct{}{7: {}},
+				Quantiles: []float64{6},
+				UniqueIDs: []uint32{7},
 			}})
 
 			encoded := aggValuesToProto(agg)
@@ -247,9 +247,9 @@ func TestAggValuesToProtoPerSlotValuesPool(t *testing.T) {
 		{Field: "pod", Func: seq.AggFuncUniqueCount},
 	})
 	agg := seq.NewAggregatableSamplesSlots(slots, 1, 1)
-	agg.AppendSamples([]string{"svc"}, consts.DummyMID, []seq.SamplesContainer{
+	agg.AppendRows([]string{"svc"}, consts.DummyMID, []seq.AggRow{
 		{Total: 1, Min: 1, Max: 1},
-		{Total: 1, Values: map[uint32]struct{}{0: {}}},
+		{Total: 1, UniqueIDs: []uint32{0}},
 	})
 	agg.Values[0].ValuesPool = seq.NewValuesPool([]string{"unused"})
 	agg.Values[1].ValuesPool = seq.NewValuesPool([]string{"pod-a"})
