@@ -197,11 +197,6 @@ func (n *TwoSourceAggregator) Aggregate() (seq.AggregatableSamples, error) {
 	}, nil
 }
 
-func (n *TwoSourceAggregator) Release() {
-	n.field.Release()
-	n.groupBy.Release()
-}
-
 func parseNum(str string) (float64, error) {
 	// TODO: allow time.Duration and data units (kb, mb, gb, etc) parsing.
 	num, err := strconv.ParseFloat(str, 64)
@@ -501,10 +496,6 @@ func (n *SingleSourceCountAggregator) Aggregate() (seq.AggregatableSamples, erro
 	}, nil
 }
 
-func (n *SingleSourceCountAggregator) Release() {
-	n.group.Release()
-}
-
 // SingleSourceUniqueAggregator aggregates unique values for a single source.
 type SingleSourceUniqueAggregator struct {
 	group     *TokenCachingSourcedNodeIterator
@@ -552,10 +543,6 @@ func (n *SingleSourceUniqueAggregator) Aggregate() (seq.AggregatableSamples, err
 		NotExists:    n.notExists,
 		SamplesByBin: aggMap,
 	}, nil
-}
-
-func (n *SingleSourceUniqueAggregator) Release() {
-	n.group.Release()
 }
 
 type SingleSourceHistogramAggregator struct {
@@ -632,15 +619,10 @@ func (n *SingleSourceHistogramAggregator) Aggregate() (seq.AggregatableSamples, 
 	return qprHist, nil
 }
 
-func (n *SingleSourceHistogramAggregator) Release() {
-	n.field.Release()
-}
-
 type SourcedIterator interface {
 	ConsumeTokenSource(lids []node.LID) ([]int, error)
 	ValueBySource(source uint32) string
 	UniqueSources() int
-	Release()
 }
 
 // SourcedNodeIterator can iterate the sourced node that returns source, which means index in a tids slice.
@@ -713,13 +695,6 @@ func (s *SourcedNodeIterator) ValueBySource(source uint32) string {
 
 func (s *SourcedNodeIterator) UniqueSources() int {
 	return s.uniqueSourcesCnt
-}
-
-func (s *SourcedNodeIterator) Release() {
-	if s.sourcedNode != nil {
-		s.sourcedNode.Release()
-		s.sourcedNode = nil
-	}
 }
 
 // TokenCachingSourcedNodeIterator caches token values for aggregators that resolve them repeatedly.

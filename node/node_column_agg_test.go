@@ -35,7 +35,7 @@ func TestColumnAgg_MatchesOrTree(t *testing.T) {
 	}
 
 	tree := BuildORTreeAgg(MakeStaticNodes(sources))
-	column := NewColumnAgg(&mockLIDsIter{lids: sources}, 1, 6, true)
+	column := NewColumnAgg(&mockLIDsIter{lids: sources}, 1, 6, true, NewTreeArena())
 
 	for _, lid := range []uint32{1, 2, 3, 4, 5, 6, 7} {
 		treeID, treeSource, treeOK := consumeAt(tree, lid, true)
@@ -58,7 +58,7 @@ func TestColumnAgg_MatchesOrTree_DescLIDOrder(t *testing.T) {
 		NewStatic(sources[0], false),
 		NewStatic(sources[1], false),
 	})
-	column := NewColumnAgg(&mockLIDsIter{lids: sources}, 1, 6, false)
+	column := NewColumnAgg(&mockLIDsIter{lids: sources}, 1, 6, false, NewTreeArena())
 
 	// Desc LID order (docs order asc): consume from high LID to low.
 	for _, lid := range []uint32{6, 5, 4, 3, 2, 1, 0} {
@@ -78,7 +78,7 @@ func TestColumnAgg_NextSourcedGeq(t *testing.T) {
 		{2, 3, 4, 6, 8, 14, 20},
 	}
 
-	column := NewColumnAgg(&mockLIDsIter{lids: sources}, 1, 20, true)
+	column := NewColumnAgg(&mockLIDsIter{lids: sources}, 1, 20, true, NewTreeArena())
 
 	id, source := column.NextSourcedGeq(NewAscLID(3))
 	assert.Equal(t, uint32(3), id.Unpack())
@@ -100,7 +100,7 @@ func TestColumnAgg_NextSourcedGeq_DescLIDOrder(t *testing.T) {
 		{2, 3, 4, 6, 8, 14, 20},
 	}
 
-	column := NewColumnAgg(&mockLIDsIter{lids: sources}, 1, 20, false)
+	column := NewColumnAgg(&mockLIDsIter{lids: sources}, 1, 20, false, NewTreeArena())
 
 	id, source := column.NextSourcedGeq(NewDescLID(17))
 	assert.Equal(t, uint32(15), id.Unpack())
