@@ -1420,7 +1420,7 @@ func MergeQPRs(dst *QPR, qprs []*QPR, limit int, histInterval MID, order DocsOrd
 
 // MergeQPRsTerminal is the last and final merge of QPRs. Since it's the last merge, that's the only place where we
 // can apply limit (top-k). We can also drop some memory from input QPRs data structures while doing merge. Provided qprs must never
-// be merged again, this is controlled by the flag AggregatableSamples.total.
+// be merged again, this is controlled by the flag AggregatableSamples.terminal.
 func MergeQPRsTerminal(dst *QPR, qprs []*QPR, limit int, histInterval MID, order DocsOrder, aggArgs []AggregateArgs) {
 	mergeQPRs(dst, qprs, limit, histInterval, order, aggArgs, true)
 }
