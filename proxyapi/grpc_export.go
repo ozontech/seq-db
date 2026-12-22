@@ -26,6 +26,10 @@ func (s *metricStream) Send(resp *seqproxyapi.ExportResponse) error {
 }
 
 func (g *grpcV1) Export(req *seqproxyapi.ExportRequest, stream seqproxyapi.SeqProxyApi_ExportServer) (retErr error) {
+	// TODO(moflotas): remove when remote cluster requests are supported.
+	if g.remote || len(req.Clusters) > 0 {
+		return errRemoteClustersUnsupported
+	}
 	ctx, cancel := context.WithTimeout(stream.Context(), g.config.ExportTimeout)
 	defer cancel()
 
@@ -47,6 +51,7 @@ func (g *grpcV1) Export(req *seqproxyapi.ExportRequest, stream seqproxyapi.SeqPr
 		Size:      req.Size,
 		Offset:    req.Offset,
 		WithTotal: false,
+		Clusters:  req.Clusters,
 	}
 	sResp, obs, err := g.doSearch(ctx, proxyReq, true, true, nil)
 	defer func() { obs.finish("Export", retErr) }()

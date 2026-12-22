@@ -76,26 +76,7 @@ func appendClients(clients map[string]storeapi.StoreApiClient, shards [][]string
 			if _, has := clients[replica]; has {
 				continue
 			}
-			// this doesn't block, and if store is down, it will try to reconnect in background
-			conn, err := grpc.NewClient(
-				replica,
-				grpc.WithTransportCredentials(insecure.NewCredentials()),
-				grpc.WithStatsHandler(&tracing.ClientHandler{}),
-				grpc.WithKeepaliveParams(keepalive.ClientParameters{
-					PermitWithoutStream: true,
-					Time:                time.Minute * 2,
-				}),
-				grpc.WithConnectParams(grpc.ConnectParams{
-					MinConnectTimeout: 100 * time.Millisecond,
-					Backoff: backoff.Config{
-						BaseDelay:  200 * time.Millisecond,
-						Multiplier: 2,
-						Jitter:     0.2,
-						MaxDelay:   2 * time.Second,
-					},
-				}),
-				grpc.WithUnaryInterceptor(grpcutil.PassMetadataUnaryClientInterceptor()),
-			)
+			conn, err := newStoreConn(replica)
 			if err != nil {
 				return err
 			}
@@ -106,6 +87,40 @@ func appendClients(clients map[string]storeapi.StoreApiClient, shards [][]string
 	return nil
 }
 
+func newStoreConn(address string) (*grpc.ClientConn, error) {
+	return grpc.NewClient(
+		address,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithStatsHandler(&tracing.ClientHandler{}),
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{
+			PermitWithoutStream: true,
+			Time:                time.Minute * 2,
+		}),
+		grpc.WithConnectParams(grpc.ConnectParams{
+			MinConnectTimeout: 100 * time.Millisecond,
+			Backoff: backoff.Config{
+				BaseDelay:  200 * time.Millisecond,
+				Multiplier: 2,
+				Jitter:     0.2,
+				MaxDelay:   2 * time.Second,
+			},
+		}),
+		grpc.WithUnaryInterceptor(grpcutil.PassMetadataUnaryClientInterceptor()),
+	)
+}
+
+func newGRPCGateway(ctx context.Context, address string) (*runtime.ServeMux, error) {
+	mux := runtime.NewServeMux(
+		runtime.WithMarshalerOption(runtime.MIMEWildcard, &humanReadableMarshaler{}),
+		runtime.WithForwardResponseRewriter(seqproxyapi.NewStreamSearchRewriter()),
+	)
+	if err := seqproxyapi.RegisterSeqProxyApiHandlerFromEndpoint(ctx, mux, address,
+		[]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}); err != nil {
+		return nil, fmt.Errorf("register grpc handler: %w", err)
+	}
+	return mux, nil
+}
+
 func NewIngestor(config IngestorConfig, store *storeapiclient.Store) (*Ingestor, error) {
 	config.setDefaults()
 
@@ -113,15 +128,10 @@ func NewIngestor(config IngestorConfig, store *storeapiclient.Store) (*Ingestor,
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	grpcGateway := runtime.NewServeMux(
-		runtime.WithMarshalerOption(runtime.MIMEWildcard, &humanReadableMarshaler{}),
-		runtime.WithForwardResponseRewriter(seqproxyapi.NewStreamSearchRewriter()),
-	)
-	err := seqproxyapi.RegisterSeqProxyApiHandlerFromEndpoint(ctx, grpcGateway, config.API.GatewayAddr,
-		[]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())})
+	grpcGateway, err := newGRPCGateway(ctx, config.API.GatewayAddr)
 	if err != nil {
 		cancel()
-		return nil, fmt.Errorf("register grpc handler: %s", err)
+		return nil, err
 	}
 
 	var clients map[string]storeapi.StoreApiClient
@@ -154,11 +164,12 @@ func NewIngestor(config IngestorConfig, store *storeapiclient.Store) (*Ingestor,
 	}
 
 	handler := newIngestorHandler(config.API.EsVersion, NewBulkHandler(bulkIngestor, config.Bulk.MaxDocumentSize), grpcGateway)
+	api := newGrpcV1(config.API, searchIngestor, config.Bulk.MappingProvider, rateLimiter, mirror)
 
 	return &Ingestor{
 		Config:         config,
 		httpServer:     newHTTPServer(handler),
-		grpcServer:     newGRPCServer(config.API, searchIngestor, config.Bulk.MappingProvider, rateLimiter, mirror),
+		grpcServer:     newGRPCServer(api),
 		BulkIngestor:   bulkIngestor,
 		SearchIngestor: searchIngestor,
 		rateLimiter:    rateLimiter,
@@ -199,7 +210,9 @@ func (i *Ingestor) Stop() {
 	}()
 	wg.Wait()
 
-	i.BulkIngestor.Stop()
+	if i.BulkIngestor != nil {
+		i.BulkIngestor.Stop()
+	}
 	i.rateLimiter.Stop()
 
 	i.cancel()

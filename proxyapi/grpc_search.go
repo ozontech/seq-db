@@ -26,6 +26,7 @@ func (g *grpcV1) Search(
 		OffsetId:  req.OffsetId,
 		WithTotal: req.WithTotal,
 		Order:     req.Order,
+		Clusters:  req.Clusters,
 	}
 	sResp, obs, err := g.doSearch(ctx, proxyReq, true, true, nil)
 	defer func() { obs.finish("Search", retErr) }()
@@ -40,8 +41,9 @@ func (g *grpcV1) Search(
 	}
 
 	resp := &seqproxyapi.SearchResponse{
-		Docs:  makeProtoDocs(sResp.qpr, sResp.docsStream),
-		Total: int64(sResp.qpr.Total),
+		Sources: sResp.sources,
+		Docs:    makeProtoDocs(sResp.qpr, sResp.docsStream),
+		Total:   int64(sResp.qpr.Total),
 		Error: &seqproxyapi.Error{
 			Code: seqproxyapi.ErrorCode_ERROR_CODE_NO,
 		},
