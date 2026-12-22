@@ -5,10 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
-	"path"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 
@@ -16,70 +13,66 @@ import (
 
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/frac/processor"
-	"github.com/ozontech/seq-db/frac/skipmask"
+	"github.com/ozontech/seq-db/frac/sealed"
 	"github.com/ozontech/seq-db/fracmanager"
 	"github.com/ozontech/seq-db/logger"
-	"github.com/ozontech/seq-db/parser"
 	"github.com/ozontech/seq-db/seq"
-	"github.com/ozontech/seq-db/util"
 )
 
 const (
-	fracInQueueExt = ".queue"
-	fracDoneExt    = ".skipmask"
-	tmpExt         = ".tmp"
-
-	tmpDirSuffix = "_tmp"
-)
-
-const (
-	defaultMaintenanceInterval = 30 * time.Second
-	defaultCacheCleanInterval  = 10 * time.Millisecond
-	defaultCacheGCDelay        = 1 * time.Second
+	defaultRetryDelay = time.Second
+	maxRetryDelay     = time.Minute
 )
 
 type MappingProvider interface {
 	GetMapping() seq.Mapping
 }
 
-type fractionAcquirer interface {
-	AcquireFractions() (fracmanager.List, func())
-	AcquireFraction(name string) (_ frac.Fraction, release func(), ok bool)
+type skipMaskCommitter interface {
+	AcquireFractionByDataID(dataID string) (_ frac.Fraction, release func(), ok bool)
+	CommitSkipMask(dataID, maskID string, candidate []seq.LID) error
 }
 
 // Config holds configuration parameters for SkipMaskManager.
 type Config struct {
-	DataDir string // Directory to store skip mask files
-	Workers int    // Number of concurrent workers for processing
+	Workers int // Number of concurrent workers for processing
 }
 
-// SkipMaskManager manages the lifecycle of skip masks across all fractions.
-// It processes skip mask queries, stores results to disk, and provides
-// iteration over matching document IDs.
+// SkipMaskManager calculates skip masks for sealed fractions and commits them
+// as new fraction versions.
 //
 // Skip masks are organized by query parameters (query string, from/to MID range).
-// Each skip mask maintains a directory containing files for each fraction:
-//   - .queue file: fraction is currently being processed
-//   - .skipmask file: processing complete, contains matching document LIDs
-//
-// The manager runs background maintenance tasks for disk usage monitoring
-// and cache cleanup.
+// On start the manager builds a queue of fraction and skip mask pairs that still
+// have to be calculated and processes it with a pool of workers.
 type SkipMaskManager struct {
 	ctx       context.Context
 	ctxCancel context.CancelFunc
 
-	config    Config
+	workers   int
 	skipMasks map[string]*SkipMask
+	mp        MappingProvider
+	committer skipMaskCommitter
 
-	fracs   map[string][]string
-	fracsMu *sync.RWMutex
+	backoff func(attempt int) time.Duration
+	now     func() time.Time
 
-	mp MappingProvider
+	mu      sync.Mutex
+	pending map[maskTask]maskTaskState
+	busy    map[string]struct{}
+	wake    chan struct{}
+	done    chan struct{}
 
-	rateLimit chan struct{}
+	wg sync.WaitGroup
+}
 
-	bgWG                *sync.WaitGroup
-	maintenanceInterval time.Duration
+type maskTask struct {
+	dataID string
+	maskID string
+}
+
+type maskTaskState struct {
+	attempts int
+	nextAt   time.Time
 }
 
 // New creates a new SkipMaskManager with the given configuration.
@@ -89,79 +82,72 @@ func New(
 	cfg Config,
 	params []SkipMaskParams,
 	mp MappingProvider,
-) *SkipMaskManager {
-	fmCtx, ctxCancel := context.WithCancel(ctx)
-
+) (*SkipMaskManager, error) {
 	workers := cfg.Workers
 	if workers <= 0 {
 		workers = runtime.GOMAXPROCS(0)
 	}
 
 	skipMasksMap := make(map[string]*SkipMask, len(params))
-
-	for _, p := range params {
-		sm := NewSkipMask(p)
-		skipMasksMap[sm.Hash()] = sm
+	for i, p := range params {
+		sm, err := newSkipMask(p)
+		if err != nil {
+			return nil, fmt.Errorf("skip mask %d (%s): %w", i, p.String(), err)
+		}
+		if _, ok := skipMasksMap[sm.MaskID()]; ok {
+			return nil, fmt.Errorf("skip mask %d (%s) duplicates another skip mask", i, p.String())
+		}
+		skipMasksMap[sm.MaskID()] = sm
 	}
+
+	fmCtx, ctxCancel := context.WithCancel(ctx)
 
 	return &SkipMaskManager{
-		ctx:                 fmCtx,
-		ctxCancel:           ctxCancel,
-		config:              cfg,
-		skipMasks:           skipMasksMap,
-		fracs:               make(map[string][]string),
-		fracsMu:             &sync.RWMutex{},
-		mp:                  mp,
-		rateLimit:           make(chan struct{}, workers),
-		bgWG:                &sync.WaitGroup{},
-		maintenanceInterval: defaultMaintenanceInterval,
-	}
+		ctx:       fmCtx,
+		ctxCancel: ctxCancel,
+		workers:   workers,
+		skipMasks: skipMasksMap,
+		mp:        mp,
+		backoff:   defaultBackoff,
+		now:       time.Now,
+		pending:   make(map[maskTask]maskTaskState),
+		busy:      make(map[string]struct{}),
+		wake:      make(chan struct{}, 1),
+		done:      make(chan struct{}),
+	}, nil
 }
 
 // Start initializes and starts the skip mask manager.
 // It performs the following steps:
-//   - Creates the data directory if it doesn't exist
-//   - Loads any existing skip masks from previous sessions
-//   - Builds the processing queue for all fractions
-//   - Starts background maintenance and cache cleanup loops
-//   - Begins asynchronous processing of all skip mask queries
+//   - Parses the query of each skip mask
+//   - Builds the processing queue for all fractions that intersect with skip masks
+//   - Begins asynchronous processing of the queue
 //
 // This method must be called before using the manager.
-func (smm *SkipMaskManager) Start(fracProvider fractionAcquirer) {
-	smm.createDataDir()
-
-	allFracs, release := fracProvider.AcquireFractions()
-	defer release()
-
-	if err := smm.loadSkipMasks(allFracs.Names()); err != nil {
-		logger.Fatal("failed to load previous skip masks", zap.Error(err))
-	}
-
-	if err := smm.buildQueue(allFracs); err != nil {
-		logger.Fatal("failed to build skip mask manager queue", zap.Error(err))
-	}
-
-	smm.startMaintenance()
-
+func (smm *SkipMaskManager) Start(committer skipMaskCommitter, fractions []*sealed.Sealed) error {
 	mapping := smm.mp.GetMapping()
-
-	smm.bgWG.Add(1)
-	go func() {
-		defer smm.bgWG.Done()
-
-		for _, sm := range smm.skipMasks {
-			ast, err := parser.ParseSeqQL(sm.params.Query, mapping)
-			if err != nil {
-				panic(fmt.Errorf("BUG: search query must be valid: %s", err))
-			}
-			if err := ast.ValidateStreamPipes(); err != nil {
-				panic(fmt.Errorf("BUG: search query must be valid: %s", err))
-			}
-			sm.ast = ast
-
-			smm.processSkipMask(sm, fracProvider)
+	for _, sm := range smm.skipMasks {
+		if err := sm.parseAST(mapping); err != nil {
+			return fmt.Errorf("skip mask %s: %w", sm.params.String(), err)
 		}
-	}()
+	}
+
+	smm.committer = committer
+	stored.Set(float64(len(smm.skipMasks)))
+
+	infos := make([]*frac.Info, 0, len(fractions))
+	for _, f := range fractions {
+		infos = append(infos, f.Info())
+	}
+	smm.enqueue(smm.loadPendingTasks(infos))
+
+	if smm.IsDone() {
+		smm.markDone()
+	} else {
+		smm.startWorkers()
+	}
+
+	return nil
 }
 
 // Stop gracefully stops the skip mask manager.
@@ -169,212 +155,100 @@ func (smm *SkipMaskManager) Start(fracProvider fractionAcquirer) {
 // and logs a message when fully stopped.
 func (smm *SkipMaskManager) Stop() {
 	smm.ctxCancel()
-	smm.bgWG.Wait()
+	smm.wg.Wait()
 	logger.Info("skip mask manager stopped")
 }
 
-// RefreshFrac recomputes skip mask files for a fraction after it has been sealed.
-// This is called when an active fraction becomes sealed.
-// The method:
-//   - Removes existing skip mask files for the fraction
-//   - Marks relevant skip masks as in-progress
-//   - Queues the fraction for reprocessing
-//   - Asynchronously processes the fraction through all matching skip masks
-
-// IsDone returns true if all skip masks have been processed and are in StatusDone state.
+// IsDone returns true when there are no pending, running or retrying skip mask tasks.
 // This is useful for determining when initial skip mask computation is complete.
 func (smm *SkipMaskManager) IsDone() bool {
-	for _, sm := range smm.skipMasks {
-		if sm.getStatus() != StatusDone {
-			return false
+	smm.mu.Lock()
+	defer smm.mu.Unlock()
+
+	return len(smm.pending) == 0
+}
+
+// Done returns a channel that is closed once all skip mask tasks are processed.
+func (smm *SkipMaskManager) Done() <-chan struct{} {
+	return smm.done
+}
+
+func (smm *SkipMaskManager) markDone() {
+	select {
+	case <-smm.done:
+	default:
+		close(smm.done)
+	}
+}
+
+func (smm *SkipMaskManager) loadPendingTasks(infos []*frac.Info) []maskTask {
+	var tasks []maskTask
+	for _, head := range dataHeads(infos) {
+		for _, rule := range smm.skipMasks {
+			if head.SkipMasks[rule.MaskID()] == frac.SkipMaskComplete {
+				continue
+			}
+			if !head.IsIntersecting(rule.params.From, rule.params.To) {
+				continue
+			}
+			tasks = append(tasks, maskTask{dataID: head.DataID, maskID: rule.MaskID()})
 		}
 	}
-	return true
+
+	return tasks
 }
 
-// addDoneFrac registers a completed fraction's skip mask file path.
-// Called when a fraction's skip mask processing finishes successfully.
-func (smm *SkipMaskManager) addDoneFrac(fracName, fracPath string) {
-	smm.fracsMu.Lock()
-	defer smm.fracsMu.Unlock()
+func dataHeads(infos []*frac.Info) map[string]*frac.Info {
+	heads := make(map[string]*frac.Info, len(infos))
+	for _, info := range infos {
+		if head, ok := heads[info.DataID]; !ok || info.Version > head.Version {
+			heads[info.DataID] = info
+		}
+	}
 
-	smm.fracs[fracName] = append(smm.fracs[fracName], fracPath)
+	return heads
 }
 
-// loadSkipMasks loads skip masks from a previous session.
-// It scans the data directory for existing skip mask files and:
-//   - Removes directories that are not in the current configuration
-//   - Marks in-progress skip masks based on .queue files
-//   - Registers completed skip masks (.skipmask files)
-//
-// This allows the manager to resume processing after a restart.
-func (smm *SkipMaskManager) loadSkipMasks(fracNames []string) error {
-	des, err := os.ReadDir(smm.config.DataDir)
+func (smm *SkipMaskManager) startWorkers() {
+	for range smm.workers {
+		smm.wg.Go(smm.worker)
+	}
+}
+
+func (smm *SkipMaskManager) worker() {
+	for smm.ctx.Err() == nil {
+		task, wait, ok := smm.take()
+		if !ok {
+			smm.waitWake(wait)
+			continue
+		}
+
+		smm.finish(task, smm.processTask(smm.ctx, task))
+	}
+}
+
+func (smm *SkipMaskManager) processTask(ctx context.Context, task maskTask) error {
+	f, release, ok := smm.committer.AcquireFractionByDataID(task.dataID)
+	if !ok {
+		return fmt.Errorf("%w %q", fracmanager.ErrNoSealedFractionForDataID, task.dataID)
+	}
+
+	if f.Info().SkipMasks[task.maskID] == frac.SkipMaskComplete {
+		release()
+		return nil
+	}
+
+	maskedLIDs, err := processFrac(ctx, f, smm.skipMasks[task.maskID])
+	release()
 	if err != nil {
 		return err
 	}
 
-	fracNamesSet := make(map[string]struct{}, len(fracNames))
-	for _, fracName := range fracNames {
-		fracNamesSet[fracName] = struct{}{}
-	}
-
-	var anyRemove bool
-
-	for _, de := range des {
-		if !de.IsDir() {
-			continue
-		}
-
-		if _, ok := smm.skipMasks[de.Name()]; !ok {
-			logger.Info("found skip mask folder on disk, but not in config. remove it", zap.String("path", de.Name()))
-			err := os.RemoveAll(path.Join(smm.config.DataDir, de.Name()))
-			if err != nil && !os.IsNotExist(err) {
-				return err
-			}
-			anyRemove = true
-			continue
-		}
-
-		sm := smm.skipMasks[de.Name()]
-		sm.setStatus(StatusInProgress)
-		sm.dirPath = path.Join(smm.config.DataDir, de.Name())
-
-		skipMaskDes, err := os.ReadDir(sm.dirPath)
-		if err != nil {
-			return fmt.Errorf("reading directory: %s", err)
-		}
-
-		var hasFracsInQueue bool
-
-		for _, smde := range skipMaskDes {
-			if smde.IsDir() {
-				continue
-			}
-
-			name := smde.Name()
-			fracName := fracNameFromFilePath(name)
-
-			// remove missed files
-			if _, ok := fracNamesSet[fracName]; !ok {
-				err := os.Remove(path.Join(sm.dirPath, name))
-				if err != nil && !os.IsNotExist(err) {
-					return err
-				}
-				logger.Info("found missed skip mask file. remove it", zap.String("path", name))
-				anyRemove = true
-				continue
-			}
-
-			switch path.Ext(name) {
-			case fracInQueueExt:
-				hasFracsInQueue = true
-			case fracDoneExt:
-				smm.addDoneFrac(fracName, path.Join(sm.dirPath, name))
-			}
-		}
-
-		if !hasFracsInQueue {
-			sm.setStatus(StatusDone)
-		}
-	}
-
-	if anyRemove {
-		util.MustFsyncFile(smm.config.DataDir)
-	}
-
-	return nil
+	return smm.committer.CommitSkipMask(task.dataID, task.maskID, maskedLIDs)
 }
 
-// buildQueue initializes the processing queue for newly created skip masks.
-// For each skip mask in StatusCreated state, it:
-//   - Creates a temporary directory
-//   - Generates .queue files for all fractions in the mask's range
-//   - Atomically renames the temp directory to the final name
-//
-// This sets up the files needed for parallel processing.
-func (smm *SkipMaskManager) buildQueue(fracs fracmanager.List) error {
-	for _, skipMask := range smm.skipMasks {
-		if skipMask.getStatus() != StatusCreated {
-			continue
-		}
-
-		// create tmp dir
-		tmpDir := path.Join(smm.config.DataDir, fmt.Sprintf("%s%s", skipMask.Hash(), tmpDirSuffix))
-		util.MustCreateDir(tmpDir)
-
-		skipMaskFracs := fracs.FilterInRange(skipMask.params.From, skipMask.params.To)
-		for _, f := range skipMaskFracs {
-			queueFilePath := path.Join(tmpDir, makeFileName(f.Info().Name(), fracInQueueExt))
-			util.MustWriteFileAtomic(queueFilePath, []byte{}, 0o666, tmpExt)
-		}
-
-		// rename tmp dir
-		dir := path.Join(smm.config.DataDir, skipMask.Hash())
-		if err := os.Rename(tmpDir, dir); err != nil {
-			return err
-		}
-		util.MustFsyncFile(smm.config.DataDir)
-		skipMask.dirPath = dir
-	}
-
-	return nil
-}
-
-// processSkipMask executes the skip mask query against all fractions in range.
-// It processes each fraction with a .queue file, running search queries in parallel
-// (limited by the rate limiter). Each successful search writes results to a .skipmask
-// file. The skip mask status is set to Done when all fractions are processed.
-func (smm *SkipMaskManager) processSkipMask(skipMask *SkipMask, fracProvider fractionAcquirer) {
-	skipMaskDes, err := os.ReadDir(skipMask.dirPath)
-	if err != nil {
-		panic(fmt.Errorf("BUG: reading directory must be successful: %s", err))
-	}
-
-	inProgress.Add(1)
-
-	processFracInQueue := func(name string) error {
-		select {
-		case <-smm.ctx.Done():
-			return nil
-		case smm.rateLimit <- struct{}{}:
-			skipMask.processWg.Add(1)
-			go func() {
-				defer skipMask.processWg.Done()
-				defer func() { <-smm.rateLimit }()
-
-				f, release, ok := fracProvider.AcquireFraction(fracNameFromFilePath(name))
-				if !ok { // skip missing fracs
-					return
-				}
-				defer release()
-
-				if err := smm.processFrac(f, skipMask); err != nil {
-					if errors.Is(err, context.Canceled) {
-						logger.Info("skip mask manager refresh frac context cancelled")
-						return
-					}
-					panic(fmt.Errorf("skip mask manager process frac err: %s", err))
-				}
-			}()
-		}
-		return nil
-	}
-	_ = util.VisitFilesWithExt(skipMaskDes, fracInQueueExt, processFracInQueue)
-
-	go func() {
-		skipMask.processWg.Wait()
-		skipMask.setStatus(StatusDone)
-		inProgress.Add(-1)
-	}()
-}
-
-// processFrac executes the skip mask query against a single fraction.
-// It performs a search to find matching document IDs, then converts them
-// to local IDs (LIDs), and writes the serialized skip mask to disk.
-// The .queue file is replaced with a .skipmask file upon completion.
-func (smm *SkipMaskManager) processFrac(f frac.Fraction, skipMask *SkipMask) error {
-	qpr, err := f.Search(smm.ctx, processor.SearchParams{
+func processFrac(ctx context.Context, f frac.Fraction, skipMask *SkipMask) ([]seq.LID, error) {
+	qpr, err := f.Search(ctx, processor.SearchParams{
 		AST:             skipMask.ast.Root,
 		From:            skipMask.params.From,
 		To:              skipMask.params.To,
@@ -382,15 +256,12 @@ func (smm *SkipMaskManager) processFrac(f frac.Fraction, skipMask *SkipMask) err
 		IgnoreSkipMasks: true,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	queueFilePath := path.Join(skipMask.dirPath, makeFileName(f.Info().Name(), fracInQueueExt))
-	doneFilePath := path.Join(skipMask.dirPath, makeFileName(f.Info().Name(), fracDoneExt))
-
-	if len(qpr.IDs) == 0 {
-		util.RemoveFile(queueFilePath)
-		return nil
+	ids := qpr.IDs.IDs()
+	if len(ids) == 0 {
+		return nil, nil
 	}
 
 	// TODO: here we doing part of the work twice:
@@ -398,90 +269,120 @@ func (smm *SkipMaskManager) processFrac(f frac.Fraction, skipMask *SkipMask) err
 	// Then we again find LIDs by earlier found IDs in f.FindLIDs().
 	// We did it like this because otherwise we had to do serious f.Search() rewrite.
 	// For now we're ok with some performance penalty.
-	lids, err := f.FindLIDs(smm.ctx, qpr.IDs.IDs())
-	if err != nil {
-		return err
-	}
-
-	skipMaskBin := skipmask.SkipMaskBinIn{LIDs: lids}
-	if err := writeSkipMask(&skipMaskBin, queueFilePath, doneFilePath); err != nil {
-		return err
-	}
-
-	smm.addDoneFrac(f.Info().Name(), doneFilePath)
-
-	return nil
+	return f.FindLIDs(ctx, ids)
 }
 
-// startMaintenance runs a background goroutine that periodically checks
-// disk usage metrics. It logs the total size of all skip mask files.
-func (smm *SkipMaskManager) startMaintenance() {
-	smm.bgWG.Go(func() {
-		logger.Info("start skip mask manager maintenance")
-		util.RunEvery(smm.ctx.Done(), smm.maintenanceInterval, func() {
-			logger.Info("skip mask manager maintenance iteration")
-			smm.checkDiskUsage()
-		})
-	})
+func defaultBackoff(attempt int) time.Duration {
+	delay := defaultRetryDelay << min(attempt-1, 6)
+	return min(delay, maxRetryDelay)
 }
 
-// checkDiskUsage calculates and reports the total disk space used by all
-// skip mask files. Updates the diskUsage and stored metrics.
-func (smm *SkipMaskManager) checkDiskUsage() {
-	du := int64(0)
+func (smm *SkipMaskManager) enqueue(tasks []maskTask) {
+	smm.mu.Lock()
+	defer smm.mu.Unlock()
 
-	for _, sm := range smm.skipMasks {
-		des, err := os.ReadDir(sm.dirPath)
-		if err != nil {
-			logger.Error("skip mask manager: can't read skip mask's dir",
-				zap.String("skip mask", sm.String()), zap.Error(err))
-			return
-		}
-
-		for _, smde := range des {
-			if smde.IsDir() {
-				continue
-			}
-			info, err := smde.Info()
-			if err != nil {
-				logger.Error("skip mask manager: can't read skip mask file info",
-					zap.String("skip mask", sm.String()), zap.Error(err))
-				return
-			}
-			du += info.Size()
+	for _, task := range tasks {
+		if _, ok := smm.pending[task]; !ok {
+			smm.pending[task] = maskTaskState{}
 		}
 	}
 
-	diskUsage.Set(float64(du))
-	stored.Set(float64(len(smm.skipMasks)))
+	inProgress.Set(float64(len(smm.pending)))
 }
 
-func makeFileName(name, ext string) string {
-	return name + ext
+// take returns the next task to process. Tasks of the same data ID are never
+// processed concurrently, so the returned task is marked as busy.
+// When there is nothing to process, it returns the duration until the earliest
+// pending task becomes ready.
+func (smm *SkipMaskManager) take() (maskTask, time.Duration, bool) {
+	smm.mu.Lock()
+	defer smm.mu.Unlock()
+
+	now := smm.now()
+	next := time.Duration(-1)
+
+	for candidate, state := range smm.pending {
+		delay := state.nextAt.Sub(now)
+		if next < 0 || delay < next {
+			next = delay
+		}
+
+		_, busy := smm.busy[candidate.dataID]
+		if busy || delay > 0 {
+			continue
+		}
+
+		smm.busy[candidate.dataID] = struct{}{}
+		return candidate, 0, true
+	}
+
+	return maskTask{}, max(next, 0), false
 }
 
-func fracNameFromFilePath(skipMaskFilePath string) string {
-	return strings.Split(path.Base(skipMaskFilePath), ".")[0]
+func (smm *SkipMaskManager) finish(task maskTask, err error) {
+	smm.mu.Lock()
+	defer smm.mu.Unlock()
+
+	delete(smm.busy, task.dataID)
+	defer smm.wakeWorkers()
+
+	if smm.ctx.Err() != nil {
+		return
+	}
+
+	switch {
+	case err == nil:
+		delete(smm.pending, task)
+		tasks.WithLabelValues("committed").Inc()
+	case errors.Is(err, fracmanager.ErrNoSealedFractionForDataID):
+		logger.Info("skip mask task is dropped, fraction is gone",
+			zap.String("data_id", task.dataID),
+			zap.String("mask_id", task.maskID),
+			zap.Error(err),
+		)
+		delete(smm.pending, task)
+		tasks.WithLabelValues("dropped").Inc()
+	default:
+		state := smm.pending[task]
+		state.attempts++
+		state.nextAt = smm.now().Add(smm.backoff(state.attempts))
+		smm.pending[task] = state
+
+		logger.Warn("skip mask task failed, retrying",
+			zap.String("data_id", task.dataID),
+			zap.String("mask_id", task.maskID),
+			zap.Int("attempt", state.attempts),
+			zap.Time("next_attempt", state.nextAt),
+			zap.Error(err),
+		)
+		tasks.WithLabelValues("failed").Inc()
+	}
+
+	inProgress.Set(float64(len(smm.pending)))
+
+	if len(smm.pending) == 0 {
+		smm.markDone()
+	}
 }
 
-var marshalBufferPool util.BufferPool
+func (smm *SkipMaskManager) waitWake(wait time.Duration) {
+	var timeout <-chan time.Time
+	if wait > 0 {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		timeout = timer.C
+	}
 
-// writeSkipMask serializes the skip mask data and atomically writes it to disk.
-// It removes the .queue file and creates the .skipmask file.
-func writeSkipMask(df *skipmask.SkipMaskBinIn, queueFilePath, doneFilePath string) error {
-	rawSkipMask := marshalBufferPool.Get()
-	defer marshalBufferPool.Put(rawSkipMask)
-
-	rawSkipMask.B = skipmask.MarshalSkipMask(rawSkipMask.B, df)
-	util.MustWriteFileAtomic(doneFilePath, rawSkipMask.B, 0o666, tmpExt)
-	util.RemoveFile(queueFilePath)
-
-	return nil
+	select {
+	case <-smm.ctx.Done():
+	case <-smm.wake:
+	case <-timeout:
+	}
 }
 
-// createDataDir ensures the data directory exists, creating it if necessary.
-func (smm *SkipMaskManager) createDataDir() {
-	if err := os.MkdirAll(smm.config.DataDir, 0o777); err != nil {
-		panic(err)
+func (smm *SkipMaskManager) wakeWorkers() {
+	select {
+	case smm.wake <- struct{}{}:
+	default:
 	}
 }

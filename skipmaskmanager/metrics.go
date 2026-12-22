@@ -10,18 +10,18 @@ var (
 		Namespace: "seq_db_store",
 		Subsystem: "skip_masks",
 		Name:      "in_progress",
-		Help:      "Number of skip masks in progress",
+		Help:      "Number of pending, running and retrying skip mask tasks",
 	})
-	diskUsage = promauto.NewGauge(prometheus.GaugeOpts{
+	tasks = promauto.NewCounterVec(prometheus.CounterOpts{
 		Namespace: "seq_db_store",
 		Subsystem: "skip_masks",
-		Name:      "disk_usage_bytes",
-		Help:      "Disk space used by skip mask files in bytes",
-	})
+		Name:      "tasks_total",
+		Help:      "Number of processed skip mask tasks by result",
+	}, []string{"result"})
 	stored = promauto.NewGauge(prometheus.GaugeOpts{
 		Namespace: "seq_db_store",
 		Subsystem: "skip_masks",
 		Name:      "stored",
-		Help:      "Number of active skip masks",
+		Help:      "Number of configured skip masks",
 	})
 )

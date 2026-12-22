@@ -32,10 +32,12 @@ var maskVersionHardLinkSuffixes = slices.Concat(
 	indexDataFileSuffixes,
 )
 
+var ErrNoSealedFractionForDataID = errors.New("no sealed fraction for data id")
+
 func (fm *FracManager) CommitSkipMask(dataID, maskID string, candidate []seq.LID) error {
 	head := fm.lc.registry.headForDataID(dataID)
 	if head == nil {
-		return fmt.Errorf("no sealed fraction for data id %q", dataID)
+		return fmt.Errorf("%w %q", ErrNoSealedFractionForDataID, dataID)
 	}
 
 	return fm.commitMask(head, maskID, candidate)
@@ -143,6 +145,9 @@ func readMaskUnion(sourcePath string, info *frac.Info) ([]seq.LID, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(info.SkipMasks) == 0 {
+		return nil, fmt.Errorf("skip mask %q has no records in fraction info", sourcePath+consts.SkipMaskFileSuffix)
 	}
 
 	var out skipmask.SkipMaskBinOut

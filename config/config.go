@@ -390,7 +390,6 @@ type Config struct {
 	Filtering SkipMaskParams `config:"filtering"`
 
 	SkipMaskManager struct {
-		DataDir   string           `config:"data_dir"`
 		Workers   int              `config:"workers" default:"1"`
 		SkipMasks []SkipMaskParams `config:"skip_masks"`
 		CacheSize Bytes            `config:"cache_size" default:"100MiB"`

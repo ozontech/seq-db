@@ -99,6 +99,15 @@ func (c *Config) storeValidations() []validateFn {
 		greaterThan("compaction.tick_interval", 0, c.Compaction.TickInterval),
 	}
 
+	for i, m := range c.SkipMaskManager.SkipMasks {
+		prefix := fmt.Sprintf("skip_mask_manager.skip_masks[%d]", i)
+		validations = append(validations,
+			notEmpty(prefix+".query", m.Query),
+			notEmpty(prefix+".from", m.From),
+			notEmpty(prefix+".to", m.To),
+		)
+	}
+
 	if c.Epoch.Enabled {
 		validations = append(validations,
 			greaterThan("epoch.period", 0, c.Epoch.Period),

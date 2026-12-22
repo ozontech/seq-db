@@ -120,6 +120,53 @@ func TestPlannerReleasesReplacementOnError(t *testing.T) {
 	require.Len(t, fm.SealedFractionsSnapshot(), 2)
 }
 
+func TestPlannerWaitsForStartGate(t *testing.T) {
+	fm, sealParams, stopManager := setupPlannerManager(t)
+	defer stopManager()
+
+	gate := make(chan struct{})
+	p := NewPlanner(t.Context(), fm, Config{
+		Enabled:          true,
+		MergeTrigger:     2,
+		MergeFanIn:       10,
+		MergeFanOutSize:  uint64(10 * units.MiB),
+		BucketLowerbound: 0,
+		BucketUpperbound: 1000,
+		TimeWindow:       time.Hour,
+		TickInterval:     10 * time.Millisecond,
+	}, gate)
+	executor := NewExecutor(1, sealParams, p)
+
+	compacted := func() bool { return len(fm.SealedFractionsSnapshot()) == 1 }
+	require.Never(t, compacted, 100*time.Millisecond, 10*time.Millisecond, "compaction started before the gate was opened")
+
+	close(gate)
+	require.Eventually(t, compacted, 10*time.Second, 10*time.Millisecond, "compaction did not start after the gate was opened")
+
+	executor.Stop()
+}
+
+func TestPlannerStopWhileGated(t *testing.T) {
+	fm, _, stopManager := setupPlannerManager(t)
+	defer stopManager()
+
+	p := NewPlanner(t.Context(), fm, Config{Enabled: true, TickInterval: time.Hour}, make(chan struct{}))
+
+	stopped := make(chan struct{})
+	go func() {
+		p.stop()
+		close(stopped)
+	}()
+
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "gated planner did not stop")
+	}
+
+	require.Len(t, fm.SealedFractionsSnapshot(), 2)
+}
+
 func setupPlannerManager(t *testing.T) (*fracmanager.FracManager, frac.SealParams, func()) {
 	t.Helper()
 	cfg := &fracmanager.Config{
@@ -156,7 +203,7 @@ func newTestPlanner(t *testing.T, fm *fracmanager.FracManager) *planner {
 		BucketLowerbound: 0,
 		BucketUpperbound: 1000,
 		TimeWindow:       time.Hour,
-	})
+	}, nil)
 }
 
 func plannerSourceNames(fm *fracmanager.FracManager) []string {

@@ -155,7 +155,64 @@ func TestCommitSkipMaskNoFraction(t *testing.T) {
 	defer tearDown()
 
 	err := fm.CommitSkipMask("seq-db-unknown", "mask-1", []seq.LID{7, 9})
+	require.ErrorIs(t, err, ErrNoSealedFractionForDataID)
 	require.ErrorContains(t, err, "seq-db-unknown")
+}
+
+func TestAcquireFractionByDataID(t *testing.T) {
+	fm, tearDown := setupReplacementTest(t)
+	defer tearDown()
+
+	_, _, ok := fm.AcquireFractionByDataID("seq-db-unknown")
+	require.False(t, ok)
+
+	sourcePath := addMaskedSource(t, fm, 10, "mask-1", []seq.LID{1})
+	dataID := filepath.Base(sourcePath)
+
+	f, release, ok := fm.AcquireFractionByDataID(dataID)
+	require.True(t, ok)
+	head := f.Info()
+	sourceVersion := head.Version
+	require.Equal(t, frac.SkipMaskComplete, head.SkipMasks["mask-1"])
+	require.Empty(t, head.SkipMasks["mask-2"])
+	release()
+
+	require.NoError(t, fm.CommitSkipMask(dataID, "mask-2", []seq.LID{7}))
+
+	f, release, ok = fm.AcquireFractionByDataID(dataID)
+	require.True(t, ok)
+	head = f.Info()
+	require.Equal(t, sourceVersion+1, head.Version)
+	require.Equal(t, frac.SkipMaskComplete, head.SkipMasks["mask-2"])
+	release()
+}
+
+func TestCommitSkipMaskRejectsOrphanUnion(t *testing.T) {
+	fm, tearDown := setupReplacementTest(t)
+	defer tearDown()
+
+	dataID := addReplacementSource(t, fm, 10)
+
+	f, release, ok := fm.AcquireFraction(dataID)
+	require.True(t, ok)
+	sourcePath := f.Info().Path
+	release()
+
+	writeUnionFile(t, sourcePath, []seq.LID{3, 7})
+
+	err := fm.CommitSkipMask(dataID, "mask-1", []seq.LID{9})
+	require.ErrorContains(t, err, "has no records in fraction info")
+
+	f, release, ok = fm.AcquireFractionByDataID(dataID)
+	require.True(t, ok)
+	require.Equal(t, sourcePath, f.Info().Path)
+	require.Empty(t, f.Info().SkipMasks)
+	release()
+
+	f, release, ok = fm.AcquireFraction(dataID)
+	require.True(t, ok)
+	require.Len(t, searchSealed(t, f, nil).IDs, 10, "orphan union must not hide documents")
+	release()
 }
 
 func TestCommitSkipMaskKeepsSourceForReader(t *testing.T) {

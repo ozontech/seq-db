@@ -128,9 +128,7 @@ func (cfg *TestingEnvConfig) GetStoreConfig(replicaID string, cold bool) storeap
 				LogThreshold:          0,
 			},
 		},
-		SkipMaskManagerConfig: skipmaskmanager.Config{
-			DataDir: filepath.Join(cfg.DataDir, replicaID, "skipmasks"),
-		},
+		SkipMaskManagerConfig: skipmaskmanager.Config{},
 	}
 }
 

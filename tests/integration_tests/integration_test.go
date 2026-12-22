@@ -1857,19 +1857,20 @@ func (s *IntegrationTestSuite) TestSkipMaskManager() {
 		`{"service":"visible", "message":"doc3"}`,
 		`{"service":"hidden", "message":"doc4"}`,
 	}
-	setup.Bulk(t, env.IngestorBulkAddr(), docs)
+	for range 4 {
+		setup.Bulk(t, env.IngestorBulkAddr(), docs)
+	}
+
 	env.WaitIdle()
 	env.SealAll()
-
-	// bulk docs one more time to have sealed and active fracs
-	setup.Bulk(t, env.IngestorBulkAddr(), docs)
 
 	// save hidden doc ids to test fetch later
 	qpr, _, err := env.Search(`service:hidden`, 10, setup.WithTotal(true))
 	r.NoError(err)
-	hiddenDocIDs := qpr.IDs.IDs()
 
-	env.WaitIdle()
+	hiddenDocIDs := qpr.IDs.IDs()
+	r.Len(hiddenDocIDs, 8)
+
 	env.StopAll()
 
 	cfg.SkipMaskParams = []skipmaskmanager.SkipMaskParams{
@@ -1879,26 +1880,25 @@ func (s *IntegrationTestSuite) TestSkipMaskManager() {
 			To:    seq.TimeToMID(time.Now()),
 		},
 	}
+
 	env = setup.NewTestingEnv(&cfg)
 	defer env.StopAll()
 
-	var checkSkipMasksStatus = func(stores setup.Stores) bool {
-		for _, ss := range stores {
-			for _, s := range ss {
-				if !s.SkipMaskManager.IsDone() {
-					return false
+	// wait for skip masks processing
+	r.Eventually(func() bool {
+		for _, stores := range []setup.Stores{env.HotStores, env.ColdStores} {
+			for _, ss := range stores {
+				for _, s := range ss {
+					if !s.SkipMaskManager.IsDone() {
+						return false
+					}
 				}
 			}
 		}
 		return true
-	}
-
-	// wait for skip masks processing
-	r.Eventually(func() bool {
-		return checkSkipMasksStatus(env.HotStores) && checkSkipMasksStatus(env.ColdStores)
 	}, 5*time.Second, 100*time.Millisecond)
 
-	// test search
+	// sealed fractions hide documents
 
 	qpr, _, err = env.Search(`service:hidden`, 10, setup.WithTotal(true))
 	r.NoError(err)
@@ -1906,9 +1906,7 @@ func (s *IntegrationTestSuite) TestSkipMaskManager() {
 
 	qpr, _, err = env.Search(`service:*`, 10, setup.WithTotal(true))
 	r.NoError(err)
-	r.Equal(uint64(4), qpr.Total)
-
-	// test fetch
+	r.Equal(uint64(8), qpr.Total) // only visible docs
 
 	fetchedDocs, err := env.Fetch(hiddenDocIDs)
 	r.NoError(err)
@@ -1916,20 +1914,6 @@ func (s *IntegrationTestSuite) TestSkipMaskManager() {
 	for _, doc := range fetchedDocs {
 		r.Len(doc, 0) // fetch hiddenID returns nothing
 	}
-
-	// refresh frac
-
-	env.WaitIdle()
-	env.SealAll()
-
-	// wait for skip masks processing
-	r.Eventually(func() bool {
-		return checkSkipMasksStatus(env.HotStores) && checkSkipMasksStatus(env.ColdStores)
-	}, 5*time.Second, 100*time.Millisecond)
-
-	qpr, _, err = env.Search(`service:hidden`, 10, setup.WithTotal(true))
-	r.NoError(err)
-	r.Equal(uint64(0), qpr.Total)
 }
 
 // newStreamSearchClient connects to a random ingestor's gRPC endpoint and opens

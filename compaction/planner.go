@@ -62,9 +62,13 @@ type planner struct {
 
 	fm    *fracmanager.FracManager
 	tasks chan task
+
+	startGate <-chan struct{}
 }
 
-func NewPlanner(ctx context.Context, fm *fracmanager.FracManager, cfg Config) *planner {
+// NewPlanner creates a new compaction planner. A non-nil startGate delays the
+// first compaction tick until the channel is closed or ctx is cancelled.
+func NewPlanner(ctx context.Context, fm *fracmanager.FracManager, cfg Config, startGate <-chan struct{}) *planner {
 	ctx, cancel := context.WithCancel(ctx)
 
 	p := planner{
@@ -75,6 +79,8 @@ func NewPlanner(ctx context.Context, fm *fracmanager.FracManager, cfg Config) *p
 
 		fm:    fm,
 		tasks: make(chan task),
+
+		startGate: startGate,
 	}
 
 	if cfg.Enabled {
@@ -87,6 +93,15 @@ func NewPlanner(ctx context.Context, fm *fracmanager.FracManager, cfg Config) *p
 
 func (p *planner) init() {
 	p.wg.Go(func() {
+		if p.startGate != nil {
+			select {
+			case <-p.ctx.Done():
+				close(p.tasks)
+				return
+			case <-p.startGate:
+			}
+		}
+
 		t := time.NewTicker(p.cfg.TickInterval)
 
 		for {

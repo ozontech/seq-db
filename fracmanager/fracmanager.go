@@ -127,6 +127,10 @@ func (fm *FracManager) AcquireFraction(name string) (frac.Fraction, func(), bool
 	return fm.lc.registry.acquireOneFraction(name)
 }
 
+func (fm *FracManager) AcquireFractionByDataID(dataID string) (frac.Fraction, func(), bool) {
+	return fm.lc.registry.acquireHeadByDataID(dataID)
+}
+
 func (fm *FracManager) AcquireFractions() (List, func()) {
 	return fm.lc.registry.acquireAllFractions()
 }

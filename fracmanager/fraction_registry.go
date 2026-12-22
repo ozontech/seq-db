@@ -551,10 +551,29 @@ func (r *fractionRegistry) sealedSnapshot() []*sealed.Sealed {
 	return result
 }
 
+func (r *fractionRegistry) acquireHeadByDataID(dataID string) (frac.Fraction, func(), bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	head := r.headForDataIDLocked(dataID)
+	if head == nil {
+		return nil, nil, false
+	}
+
+	r.muSnapshot.RLock()
+	defer r.muSnapshot.RUnlock()
+
+	return r.snapshot.AcquireOne(head.Info().Name())
+}
+
 func (r *fractionRegistry) headForDataID(dataID string) *sealed.Sealed {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
+	return r.headForDataIDLocked(dataID)
+}
+
+func (r *fractionRegistry) headForDataIDLocked(dataID string) *sealed.Sealed {
 	var head *sealed.Sealed
 	for f := range r.sealed.All() {
 		head = newerHeadForDataID(head, f, dataID)
