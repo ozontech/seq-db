@@ -388,13 +388,19 @@ func uniqueIDsColumnValues(col seq.Column[[]uint32]) [][]uint32 {
 
 func TestAggValuesToQPRRejectsMissingValuesPool(t *testing.T) {
 	tokens := seq.NewStringColumn(1)
+	tokens.Append([]byte("a"))
+	totals := seq.NewInt64Column(1)
+	totals.Append(1)
+	notExists := seq.NewInt64Column(1)
+	uniqueIDs := seq.NewArraysColumn[uint32](1)
+	uniqueIDs.Append([]uint32{0})
 	encoded := &storeapi.SearchResponse_AggValues{
 		Tokens: [][]byte{tokens.Pack()},
 		Fields: []*storeapi.SearchResponse_AggFieldValues{{
 			ColumnsMask: seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns().Mask(),
-			Totals:      seq.NewInt64Column(0).Pack(),
-			NotExists:   seq.NewInt64Column(0).Pack(),
-			UniqueIds:   seq.NewArraysColumn[uint32](0).Pack(),
+			Totals:      totals.Pack(),
+			NotExists:   notExists.Pack(),
+			UniqueIds:   uniqueIDs.Pack(),
 		}},
 	}
 
@@ -642,6 +648,26 @@ func TestAggValuesToQPRZeroRows(t *testing.T) {
 		Func:      seq.AggFuncQuantile,
 		Quantiles: []float64{0.5},
 	})
+	require.Empty(t, result.Buckets)
+	require.Zero(t, result.NotExists)
+}
+
+func TestAggValuesToQPRZeroRowsUniqueCount(t *testing.T) {
+	encoded := &storeapi.SearchResponse_AggValues{
+		Tokens: [][]byte{seq.NewStringColumn(0).Pack()},
+		Fields: []*storeapi.SearchResponse_AggFieldValues{{
+			ColumnsMask: seq.AggFunc(seq.AggFuncUniqueCount).RequiredValueColumns().Mask(),
+			Totals:      seq.NewEmptyInt64Column().Pack(),
+			NotExists:   seq.NewEmptyInt64Column().Pack(),
+			UniqueIds:   (&seq.ArraysColumn[uint32]{}).Pack(),
+		}},
+	}
+
+	agg, err := aggValuesToQPR(encoded)
+	require.NoError(t, err)
+	require.Zero(t, agg.Count())
+
+	result := agg.Aggregate(seq.AggregateArgs{Func: seq.AggFuncUniqueCount})
 	require.Empty(t, result.Buckets)
 	require.Zero(t, result.NotExists)
 }

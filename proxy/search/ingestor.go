@@ -676,7 +676,7 @@ func aggValuesToQPR(from *storeapi.SearchResponse_AggValues) (seq.AggregatableSa
 	for i, f := range from.Fields {
 		values := &agg.Values[i]
 		slotColumns := columns[i]
-		if slotColumns.UniqueIDs {
+		if slotColumns.UniqueIDs && tokenRows > 0 {
 			if len(f.ValuesPoolColumn) == 0 {
 				return seq.AggregatableSamples{}, fmt.Errorf("decode slot %d values pool: column is missing", i)
 			}
