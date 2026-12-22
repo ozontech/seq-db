@@ -30,9 +30,9 @@ func (g *grpcV1) ComplexSearch(
 		return nil, status.Error(codes.InvalidArgument, `one of "size", "hist" or "aggs" must be provided`)
 	}
 
-	tr := querytracer.New(req.Query.Explain, "proxy/ComplexSearch")
+	tr := querytracer.New(req.GetQuery().GetExplain(), "proxy/ComplexSearch")
 
-	if shouldUseStreamSearch(g.config.UseStreamSearch, req) {
+	if !g.remote && shouldUseStreamSearch(g.config.UseStreamSearch, req) {
 		return g.useStreamSearch(ctx, req, tr)
 	}
 
@@ -49,8 +49,9 @@ func (g *grpcV1) ComplexSearch(
 	}
 
 	resp := &seqproxyapi.ComplexSearchResponse{
-		Docs:  makeProtoDocs(sResp.qpr, sResp.docsStream),
-		Total: int64(sResp.qpr.Total),
+		Sources: sResp.sources,
+		Docs:    makeProtoDocs(sResp.qpr, sResp.docsStream),
+		Total:   int64(sResp.qpr.Total),
 		Error: &seqproxyapi.Error{
 			Code: seqproxyapi.ErrorCode_ERROR_CODE_NO,
 		},
@@ -194,7 +195,8 @@ func readAggregations(storesStream query.RecordProducer, out *query.Schema) []*s
 }
 
 func shouldUseStreamSearch(useStreamSearch bool, req *seqproxyapi.ComplexSearchRequest) bool {
-	if !useStreamSearch {
+	// TODO(moflotas): allow remote clusters when streaming is supported.
+	if !useStreamSearch || len(req.Clusters) > 0 {
 		return false
 	}
 	if (req.Hist != nil && req.Hist.Interval != "") || len(req.Aggs) > 1 {

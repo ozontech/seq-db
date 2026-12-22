@@ -20,11 +20,12 @@ func (g *grpcV1) GetAggregation(
 	}
 
 	proxyReq := &seqproxyapi.ComplexSearchRequest{
-		Query: req.Query,
-		Aggs:  req.Aggs,
+		Query:    req.Query,
+		Aggs:     req.Aggs,
+		Clusters: req.Clusters,
 	}
 
-	if len(req.Aggs) == 1 && shouldUseStreamSearch(g.config.UseStreamSearch, proxyReq) {
+	if !g.remote && len(req.Aggs) == 1 && shouldUseStreamSearch(g.config.UseStreamSearch, proxyReq) {
 		cResp, err := g.useStreamSearch(ctx, proxyReq, nil)
 		if err != nil {
 			return nil, err
@@ -51,8 +52,9 @@ func (g *grpcV1) GetAggregation(
 	allAggregations := sResp.qpr.Aggregate(aggregationArgsFromProto(req.Aggs))
 
 	resp := &seqproxyapi.GetAggregationResponse{
-		Aggs:  makeProtoAggregation(allAggregations),
-		Total: int64(sResp.qpr.Total),
+		Sources: sResp.sources,
+		Aggs:    makeProtoAggregation(allAggregations),
+		Total:   int64(sResp.qpr.Total),
 		Error: &seqproxyapi.Error{
 			Code: seqproxyapi.ErrorCode_ERROR_CODE_NO,
 		},

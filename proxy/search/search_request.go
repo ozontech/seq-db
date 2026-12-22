@@ -29,6 +29,7 @@ type SearchRequest struct {
 	ShouldFetch bool
 	Order       seq.DocsOrder
 	Downsample  uint32
+	Clusters    []string
 }
 
 func (sr *SearchRequest) GetAPISearchRequest() *storeapi.SearchRequest {

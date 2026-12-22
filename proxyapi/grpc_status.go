@@ -10,6 +10,9 @@ import (
 )
 
 func (g *grpcV1) Status(ctx context.Context, _ *seqproxyapi.StatusRequest) (*seqproxyapi.StatusResponse, error) {
+	if g.remote {
+		return nil, errRemoteClustersUnsupported
+	}
 	ingestorStatus := g.searchIngestor.Status(ctx)
 
 	var oldestStorageTime *timestamppb.Timestamp

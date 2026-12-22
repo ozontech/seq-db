@@ -30,8 +30,15 @@ import (
 	"github.com/ozontech/seq-db/util"
 )
 
-type SearchIngestor interface {
+// TODO(moflotas): remove when remote cluster requests are supported.
+var errRemoteClustersUnsupported = status.Error(codes.Unimplemented, "this method does not support remote clusters")
+
+type querySearcher interface {
 	Search(ctx context.Context, sr *search.SearchRequest, tr *querytracer.Tracer) (*seq.QPR, search.DocsIterator, *search.SearchStats, error)
+}
+
+type SearchIngestor interface {
+	querySearcher
 	StreamSearch(ctx context.Context, sr *search.StreamSearchRequest, tr *querytracer.Tracer) (*search.StreamResult, error)
 	Documents(ctx context.Context, r search.FetchRequest) (search.DocsIterator, error)
 	Status(ctx context.Context) *search.IngestorStatus
@@ -68,7 +75,9 @@ type grpcV1 struct {
 	seqproxyapi.UnimplementedSeqProxyApiServer
 
 	config          APIConfig
+	searcher        querySearcher
 	searchIngestor  SearchIngestor
+	remote          bool
 	mappingProvider MappingProvider
 	rateLimiter     RateLimiter
 	mirror          seqproxyapi.SeqProxyApiClient
@@ -84,11 +93,11 @@ func newGrpcV1(
 ) *grpcV1 {
 	return &grpcV1{
 		config:          apiConfig,
+		searcher:        si,
 		searchIngestor:  si,
 		mappingProvider: mappingProvider,
 		rateLimiter:     rl,
 		mirror:          mirror,
-		mirrorRequests:  atomic.Int64{},
 	}
 }
 
@@ -180,6 +189,7 @@ func getSearchQueryFromGRPCReqForRateLimiter(req *seqproxyapi.ComplexSearchReque
 }
 
 type proxySearchResponse struct {
+	sources    []*seqproxyapi.SearchSource
 	qpr        *seq.QPR
 	docsStream search.DocsIterator
 	err        *seqproxyapi.Error
@@ -199,6 +209,9 @@ func (g *grpcV1) doSearch(
 		stats: &search.SearchStats{
 			Size: int(req.Size) + int(req.Offset),
 		},
+	}
+	if !g.remote && len(req.Clusters) > 0 {
+		return nil, obs, status.Error(codes.FailedPrecondition, "remote clusters are not configured")
 	}
 
 	span := trace.FromContext(ctx)
@@ -263,6 +276,9 @@ func (g *grpcV1) doSearch(
 		return nil, obs, status.Error(codes.ResourceExhausted, consts.ErrRequestWasRateLimited.Error())
 	}
 
+	if req.Order != seqproxyapi.Order_ORDER_ASC && req.Order != seqproxyapi.Order_ORDER_DESC {
+		return nil, obs, status.Error(codes.InvalidArgument, "unknown order")
+	}
 	proxyReq := &search.SearchRequest{
 		Q:           []byte(req.Query.Query),
 		From:        seq.MID(fromTime.UnixNano()),
@@ -275,6 +291,7 @@ func (g *grpcV1) doSearch(
 		ShouldFetch: shouldFetch,
 		Order:       req.Order.MustDocsOrder(),
 		Downsample:  req.Query.Downsample,
+		Clusters:    req.Clusters,
 	}
 
 	if len(req.Aggs) > 0 {
@@ -298,16 +315,31 @@ func (g *grpcV1) doSearch(
 	}
 
 	psr := &proxySearchResponse{}
-	psr.qpr, psr.docsStream, obs.stats, obs.rawErr = g.searchIngestor.Search(ctx, proxyReq, tr)
-
+	psr.qpr, psr.docsStream, obs.stats, obs.rawErr = g.searcher.Search(ctx, proxyReq, tr)
 	err := obs.rawErr
-	if e, ok := parseProxyError(err); ok {
-		psr.err = e
+	if errors.Is(err, consts.ErrInvalidArgument) {
+		return nil, obs, status.Error(codes.InvalidArgument, err.Error())
+	}
+	if g.remote {
+		if ctx.Err() != nil {
+			return nil, obs, status.FromContextError(ctx.Err()).Err()
+		}
+		if err != nil && !errors.Is(err, consts.ErrPartialResponse) {
+			return nil, obs, err
+		}
+		if err := psr.setRegionSources(obs.stats.Regions, shouldFailPartialResponse(ctx)); err != nil {
+			metric.SearchErrors.Inc()
+			return nil, obs, err
+		}
+		if psr.err != nil {
+			metric.SearchPartial.Inc()
+		}
 		return psr, obs, nil
 	}
 
-	if errors.Is(err, consts.ErrInvalidArgument) {
-		return nil, obs, status.Error(codes.InvalidArgument, err.Error())
+	if e, ok := parseProxyError(err); ok {
+		psr.err = e
+		return psr, obs, nil
 	}
 
 	if st, ok := status.FromError(err); ok {

@@ -13,6 +13,16 @@ func (c *Config) Validate(mode string) error {
 		return fmt.Errorf("docs_sorting.field requires docs_sorting.enabled")
 	}
 
+	if len(c.RemoteClusters.Clusters) > 0 {
+		if mode != "proxy" {
+			return fmt.Errorf("remote_clusters are only supported in proxy mode")
+		}
+		local := c.Cluster
+		if len(local.HotStores)+len(local.HotReadStores)+len(local.ReadStores)+len(local.WriteStores) > 0 {
+			return fmt.Errorf("remote_clusters cannot be combined with local stores")
+		}
+	}
+
 	validations := []validateFn{
 		notEmpty("mapping.path", c.Mapping.Path),
 		inRange("tracing.sampling_rate", 0, 1, c.Tracing.SamplingRate),
@@ -42,6 +52,7 @@ func (c *Config) Validate(mode string) error {
 
 func (c *Config) proxyValidations() []validateFn {
 	return []validateFn{
+		c.RemoteClusters.validate,
 		inRange("compression.docs_zstd_compression_level", -7, 22, c.Compression.DocsZstdCompressionLevel),
 		inRange("compression.metas_zstd_compression_level", -7, 22, c.Compression.MetasZstdCompressionLevel),
 

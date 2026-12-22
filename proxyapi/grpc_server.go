@@ -15,9 +15,7 @@ import (
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/metric"
 	"github.com/ozontech/seq-db/network/grpcutil"
-	"github.com/ozontech/seq-db/network/ratelimiter"
 	"github.com/ozontech/seq-db/pkg/seqproxyapi/v1"
-	"github.com/ozontech/seq-db/proxy/search"
 	"github.com/ozontech/seq-db/tracing"
 )
 
@@ -25,17 +23,10 @@ type grpcServer struct {
 	server *grpc.Server
 }
 
-func newGRPCServer(
-	apiConfig APIConfig,
-	si *search.Ingestor,
-	mp MappingProvider,
-	rl *ratelimiter.RateLimiter,
-	mirror seqproxyapi.SeqProxyApiClient,
-) *grpcServer {
+func newGRPCServer(api seqproxyapi.SeqProxyApiServer) *grpcServer {
 	s := initServer()
 
-	apiV1 := newGrpcV1(apiConfig, si, mp, rl, mirror)
-	seqproxyapi.RegisterSeqProxyApiServer(s, apiV1)
+	seqproxyapi.RegisterSeqProxyApiServer(s, api)
 
 	return &grpcServer{
 		server: s,

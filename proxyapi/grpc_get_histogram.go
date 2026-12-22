@@ -20,8 +20,9 @@ func (g *grpcV1) GetHistogram(
 	}
 
 	proxyReq := &seqproxyapi.ComplexSearchRequest{
-		Query: req.Query,
-		Hist:  req.Hist,
+		Query:    req.Query,
+		Hist:     req.Hist,
+		Clusters: req.Clusters,
 	}
 	sResp, obs, err := g.doSearch(ctx, proxyReq, false, true, nil)
 	defer func() { obs.finish("GetHistogram", retErr) }()
@@ -36,8 +37,9 @@ func (g *grpcV1) GetHistogram(
 	}
 
 	resp := &seqproxyapi.GetHistogramResponse{
-		Hist:  makeProtoHistogram(sResp.qpr),
-		Total: int64(sResp.qpr.Total),
+		Sources: sResp.sources,
+		Hist:    makeProtoHistogram(sResp.qpr),
+		Total:   int64(sResp.qpr.Total),
 		Error: &seqproxyapi.Error{
 			Code: seqproxyapi.ErrorCode_ERROR_CODE_NO,
 		},
