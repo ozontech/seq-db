@@ -1354,6 +1354,8 @@ func (s *FractionTestSuite) runLargeFracTestCases(nestedIndexes bool) {
 
 	s.insertDocuments(bulks...)
 
+	fuzzyNestedCounts := nestedIndexes && !s.fraction.Info().HasNested
+
 	docJsons := make([]string, len(testDocs))
 	for i, td := range testDocs {
 		docJsons[i] = td.json
@@ -1809,8 +1811,7 @@ func (s *FractionTestSuite) runLargeFracTestCases(nestedIndexes bool) {
 				options = append(options, withTotal())
 			}
 
-			// TODO(cheb) total returns fuzzy results for nested indexes
-			if tc.withTotal && !nestedIndexes {
+			if tc.withTotal && !fuzzyNestedCounts {
 				s.AssertSearchWithTotal(s.query(tc.query, options...), docJsons, expectedIndexes, expectedTotal)
 			} else {
 				s.AssertSearch(s.query(tc.query, options...), docJsons, expectedIndexes)
@@ -2030,8 +2031,7 @@ func (s *FractionTestSuite) runLargeFracTestCases(nestedIndexes bool) {
 	})
 
 	s.Run("service:database AND level:3 | hist 1s", func() {
-		// TODO(cheb0) histogram returns fuzzy results with nested indexes enabled
-		if nestedIndexes {
+		if fuzzyNestedCounts {
 			return
 		}
 

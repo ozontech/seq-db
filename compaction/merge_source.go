@@ -97,6 +97,7 @@ func (s *MergeSource) Info() *frac.Info {
 			s.info.DocsRaw += sinfo.DocsRaw
 			s.info.DocsTotal += sinfo.DocsTotal
 			s.info.DocsOnDisk += sinfo.DocsOnDisk
+			s.info.HasNested = s.info.HasNested || sinfo.HasNested
 
 			// NOTE(dkharms): [IndexOnDisk] is calculated later.
 		}
