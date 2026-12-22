@@ -196,8 +196,7 @@ func TestConcurrentColdQueriesSealedFrac(t *testing.T) {
 	fillActiveFraction(t, a, bulks, mapping, tokenizers, numWriters)
 	stop()
 
-	activeSealingSource, err := active.NewActiveSealingSource(a, getTestSealParams(), nil)
-	assert.NoError(t, err)
+	activeSealingSource := active.NewActiveSealingSource(a)
 
 	preloaded, err := sealing.Seal(activeSealingSource, getTestSealParams())
 	assert.NoError(t, err)
@@ -656,10 +655,7 @@ func fillActiveFraction(t *testing.T, a *active.Active, bulks [][]string, mappin
 }
 
 func seal(a *active.Active) (*sealed.Sealed, error) {
-	activeSealingSource, err := active.NewActiveSealingSource(a, getTestSealParams(), nil)
-	if err != nil {
-		return nil, err
-	}
+	activeSealingSource := active.NewActiveSealingSource(a)
 	preloaded, err := sealing.Seal(activeSealingSource, getTestSealParams())
 	if err != nil {
 		return nil, err

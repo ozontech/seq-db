@@ -2881,8 +2881,10 @@ func (s *FractionTestSuite) newActive(bulks ...[]string) *active.Active {
 func (s *FractionTestSuite) newSealed(bulks ...[]string) *sealed.Sealed {
 	a := s.newActive(bulks...)
 
-	activeSealingSource, err := active.NewActiveSealingSource(a, s.sealParams, nil)
-	s.Require().NoError(err, "Sealing source creation failed")
+	activeSealingSource := active.NewActiveSealingSource(a)
+	if s.config.EnableSortDocs {
+		s.Require().NoError(activeSealingSource.SortDocs(s.sealParams, nil, s.config.SortDocsField), "Docs sorting failed")
+	}
 
 	preloaded, err := sealing.Seal(activeSealingSource, s.sealParams)
 	s.Require().NoError(err, "Sealing failed")

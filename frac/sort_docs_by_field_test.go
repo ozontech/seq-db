@@ -82,8 +82,8 @@ func TestSortDocsByField(t *testing.T) {
 			s.sealParams.DocBlockSize = 1
 			a := s.newActive(tc.docs)
 			defer a.Release()
-			src, err := active.NewActiveSealingSource(a, s.sealParams, nil)
-			require.NoError(t, err)
+			src := active.NewActiveSealingSource(a)
+			require.NoError(t, src.SortDocs(s.sealParams, nil, tc.field))
 			var blocksByLID []uint32
 			for loc, err := range src.IDs() {
 				require.NoError(t, err)

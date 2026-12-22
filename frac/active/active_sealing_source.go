@@ -3,43 +3,33 @@ package active
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
-	"io"
+	"errors"
 	"iter"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/alecthomas/units"
 	"github.com/bits-and-blooms/bitset"
-	"go.uber.org/zap"
 
-	"github.com/ozontech/seq-db/bytespool"
-	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
-	"github.com/ozontech/seq-db/logger"
+	"github.com/ozontech/seq-db/sealing"
 	"github.com/ozontech/seq-db/seq"
 	"github.com/ozontech/seq-db/storage"
-	"github.com/ozontech/seq-db/util"
 )
 
-type (
-	Document        = util.Pair[seq.ID, []byte]
-	IndexedDocBlock = util.Pair[[]byte, []seq.DocPos]
-)
+var _ frac.Source = (*ActiveSealingSource)(nil)
+var _ sealing.DocsSource = (*docsIterator)(nil)
 
 type ActiveSealingSource struct {
-	params frac.SealParams // Sealing parameters
-
 	info    *frac.Info // fraction Info
 	created time.Time  // Creation time of the source
 
 	blocksOffsets []uint64 // Document block offsets
 
-	sortedLIDs   []uint32 // Sorted LIDs (Local ID)
-	oldToNewLIDs []uint32 // Mapping from old LIDs to new ones (after sorting)
+	order        []uint32          // LIDs in the order documents are written to the sorted docs file
+	duplicates   map[uint32]uint32 // nested doc LID → parent LID (they share the same ID)
+	sortedLIDs   []uint32          // Sorted LIDs (Local ID)
+	oldToNewLIDs []uint32          // Mapping from old LIDs to new ones (after sorting)
 
 	mids *UInt64s // MIDs
 	rids *UInt64s // RIDs
@@ -53,20 +43,15 @@ type ActiveSealingSource struct {
 	docPosMap    map[seq.ID]seq.DocPos // Original document positions
 	docPosSorted []seq.DocPos          // Document positions after sorting
 	docsReader   storage.DocsReader    // Document storage reader
-
-	memoryLimiter *frac.MemoryLimiter
 }
 
-func NewActiveSealingSource(active *Active, params frac.SealParams, memoryLimiter *frac.MemoryLimiter) (*ActiveSealingSource, error) {
+func NewActiveSealingSource(active *Active) *ActiveSealingSource {
 	info := *active.info // copy
 
 	sortedLIDs := active.GetAllDocuments()
 	fields, fieldTIDs := sortFields(active.TokenList)
 
 	src := ActiveSealingSource{
-		params:        params,
-		memoryLimiter: memoryLimiter,
-
 		info:    &info,
 		created: time.Now(),
 
@@ -91,21 +76,38 @@ func NewActiveSealingSource(active *Active, params frac.SealParams, memoryLimite
 	src.prepareInfo()
 	src.prepareLids()
 
-	// Sort documents if not skipped in configuration
-	if active.Config.EnableSortDocs {
-		var err error
-		if active.Config.SortDocsField != "" {
-			err = src.sortDocsByField(active.Config.SortDocsField)
-		} else {
-			err = src.SortDocs()
-		}
-		if err != nil {
-			return nil, err
-		}
-		src.info.Sorting = &frac.SortingInfo{Enabled: true, Field: active.Config.SortDocsField}
+	return &src
+}
+
+// SortDocs re-sorts documents and compacts them into a new docs file:
+// by (field, ts) when sortField is set, by ts otherwise.
+// Must be called at most once before sealing.
+func (src *ActiveSealingSource) SortDocs(
+	params frac.SealParams,
+	memoryLimiter *frac.MemoryLimiter,
+	sortField string,
+) error {
+	if src.order != nil {
+		return errors.New("documents are already sorted")
 	}
 
-	return &src, nil
+	if sortField != "" {
+		src.order = src.fieldOrder(sortField)
+	} else {
+		src.order = src.tsOrder()
+	}
+
+	it := &docsIterator{src: src, order: src.order, memoryLimiter: memoryLimiter}
+	blocksOffsets, positions, onDiskSize, err := sealing.SortDocs(src.info.Path, params, it)
+	if err != nil {
+		return err
+	}
+
+	src.remapPositions(positions)
+	src.blocksOffsets = blocksOffsets
+	src.info.DocsOnDisk = uint64(onDiskSize)
+	src.info.Sorting = &frac.SortingInfo{Enabled: true, Field: sortField}
+	return nil
 }
 
 func sortFields(tl *TokenList) ([]string, [][]uint32) {
@@ -239,17 +241,56 @@ func makeInverser(sortedLIDs []uint32) []uint32 {
 	return inverser
 }
 
-// SortDocs sorts documents and writes them in compressed form to disk.
-// Creates a temporary file that is then renamed to the final one.
-func (src *ActiveSealingSource) SortDocs() error {
+// docsIterator yields raw documents in the source's sorted order; it feeds the sorting stage.
+type docsIterator struct {
+	src           *ActiveSealingSource
+	order         []uint32
+	memoryLimiter *frac.MemoryLimiter
+}
+
+// Docs loads all document blocks into memory under the memory limiter
+// and yields documents in the iterator's order.
+func (it *docsIterator) Docs() iter.Seq2[sealing.Document, error] {
+	return func(yield func(sealing.Document, error) bool) {
+		release, err := it.memoryLimiter.Acquire(context.Background(), it.src.info.DocsRaw)
+		if err != nil {
+			yield(sealing.Document{}, err)
+			return
+		}
+		defer release()
+
+		blocks := make([][]byte, len(it.src.blocksOffsets))
+		for i := range blocks {
+			block, _, err := it.src.docsReader.Load(uint32(i))
+			if err != nil {
+				yield(sealing.Document{}, err)
+				return
+			}
+			blocks[i] = block
+		}
+
+		if !yield(sealing.Document{ID: seq.SystemID}, nil) {
+			return
+		}
+		for _, lid := range it.order[1:] {
+			id := it.src.documentID(it.src.sortedLIDs[lid-1])
+			blockIndex, offset := it.src.docPosMap[id].Unpack()
+			if !yield(sealing.Document{ID: id, Body: storage.ExtractDoc(blocks[blockIndex], offset)}, nil) {
+				return
+			}
+		}
+	}
+}
+
+func (src *ActiveSealingSource) tsOrder() []uint32 {
 	order := make([]uint32, len(src.sortedLIDs)+1)
 	for i := range order {
 		order[i] = uint32(i)
 	}
-	return src.saveDocs(src.docsInOrder(order))
+	return order
 }
 
-func (src *ActiveSealingSource) sortDocsByField(field string) error {
+func (src *ActiveSealingSource) fieldOrder(field string) []uint32 {
 	var tids []uint32
 	if index, ok := slices.BinarySearch(src.fields, field); ok {
 		tids = src.fieldTIDs[index]
@@ -302,211 +343,22 @@ func (src *ActiveSealingSource) sortDocsByField(field string) error {
 		newOrder = append(newOrder, uint32(lid))
 	}
 
-	if err := src.saveDocs(src.docsInOrder(newOrder)); err != nil {
-		return err
-	}
-
-	positions := make([]seq.DocPos, lidCount)
-	for i, lid := range newOrder {
-		positions[lid] = src.docPosSorted[i]
-	}
-	for duplicate, duplOrigLID := range duplicates {
-		positions[duplicate] = positions[duplOrigLID]
-	}
-	src.docPosSorted = positions
-
-	return nil
+	src.duplicates = duplicates
+	return newOrder
 }
 
 func (src *ActiveSealingSource) documentID(lid uint32) seq.ID {
 	return seq.ID{MID: seq.MID(src.mids.vals[lid]), RID: seq.RID(src.rids.vals[lid])}
 }
 
-func (src *ActiveSealingSource) docsInOrder(order []uint32) iter.Seq2[Document, error] {
-	return func(yield func(Document, error) bool) {
-		release, err := src.memoryLimiter.Acquire(context.Background(), src.info.DocsRaw)
-		if err != nil {
-			yield(Document{}, err)
-			return
-		}
-		defer release()
-
-		blocks := make([][]byte, len(src.blocksOffsets))
-		for i := range blocks {
-			block, _, err := src.docsReader.Load(uint32(i))
-			if err != nil {
-				yield(Document{}, err)
-				return
-			}
-			blocks[i] = block
-		}
-
-		if !yield(Document{First: seq.SystemID}, nil) {
-			return
-		}
-		for _, lid := range order[1:] {
-			id := src.documentID(src.sortedLIDs[lid-1])
-			blockIndex, offset := src.docPosMap[id].Unpack()
-			if !yield(Document{First: id, Second: storage.ExtractDoc(blocks[blockIndex], offset)}, nil) {
-				return
-			}
-		}
+func (src *ActiveSealingSource) remapPositions(physical []seq.DocPos) {
+	positions := make([]seq.DocPos, len(src.sortedLIDs)+1)
+	for i, lid := range src.order[1:] {
+		positions[lid] = physical[i+1]
 	}
-}
-
-func (src *ActiveSealingSource) saveDocs(docs iter.Seq2[Document, error]) error {
-	start := time.Now()
-	logger.Info("sorting docs...")
-
-	// Create temporary file for sorted documents
-	sdocsFile, err := os.Create(src.info.Path + consts.SdocsTmpFileSuffix)
-	if err != nil {
-		return err
+	// nested docs are not in the order: they inherit the parent's position
+	for duplicate, origLID := range src.duplicates {
+		positions[duplicate] = positions[origLID]
 	}
-
-	bw := bytespool.AcquireWriterSize(sdocsFile, int(units.MiB))
-	defer bytespool.ReleaseWriter(bw)
-
-	// Group documents into blocks
-	blocks := docBlocks(docs, src.params.DocBlockSize)
-
-	// Write blocks and get new offsets and positions
-	blocksOffsets, positions, err := src.writeDocs(blocks, bw)
-	if err != nil {
-		return err
-	}
-
-	if err := bw.Flush(); err != nil {
-		return err
-	}
-
 	src.docPosSorted = positions
-	src.blocksOffsets = blocksOffsets
-
-	// Get file statistics
-	stat, err := sdocsFile.Stat()
-	if err != nil {
-		return err
-	}
-	src.info.DocsOnDisk = uint64(stat.Size())
-
-	// Synchronize and rename file
-	if err := sdocsFile.Sync(); err != nil {
-		return err
-	}
-
-	if err := sdocsFile.Close(); err != nil {
-		return err
-	}
-
-	if err := os.Rename(sdocsFile.Name(), src.info.Path+consts.SdocsFileSuffix); err != nil {
-		return err
-	}
-
-	if err := util.SyncPath(filepath.Dir(src.info.Path)); err != nil {
-		return err
-	}
-
-	// Log compression statistics
-	ratio := float64(src.info.DocsRaw) / float64(src.info.DocsOnDisk)
-	logger.Info("docs sorting stat",
-		util.ZapUint64AsSizeStr("raw", src.info.DocsRaw),
-		util.ZapUint64AsSizeStr("compressed", src.info.DocsOnDisk),
-		util.ZapFloat64WithPrec("ratio", ratio, 2),
-		zap.Int("blocks_count", len(blocksOffsets)),
-		zap.Int("docs_total", len(positions)),
-		util.ZapDurationWithPrec("write_duration_ms", time.Since(start), "ms", 0),
-	)
-
-	return nil
-}
-
-// writeDocs compresses and writes document blocks, calculating new offsets
-// and collecting document positions.
-func (src *ActiveSealingSource) writeDocs(blocks iter.Seq2[IndexedDocBlock, error], w io.Writer) ([]uint64, []seq.DocPos, error) {
-	offset := 0
-	buf := make([]byte, 0)
-	blocksOffsets := make([]uint64, 0)
-	allPositions := make([]seq.DocPos, 0, len(src.mids.vals))
-
-	// Process each document block
-	for docBlock, err := range blocks {
-		if err != nil {
-			return nil, nil, err
-		}
-
-		allPositions = append(allPositions, docBlock.Second...)
-		blocksOffsets = append(blocksOffsets, uint64(offset))
-
-		// Compress document block
-		buf = storage.CompressDocBlock(docBlock.First, buf[:0], src.params.DocBlocksZstdLevel)
-		if _, err := w.Write(buf); err != nil {
-			return nil, nil, err
-		}
-
-		offset += len(buf)
-	}
-
-	return blocksOffsets, allPositions, nil
-}
-
-// docBlocks groups documents into fixed-size blocks.
-// Returns an iterator for blocks and corresponding document positions.
-func docBlocks(docs iter.Seq2[Document, error], blockSize int) iter.Seq2[IndexedDocBlock, error] {
-	return func(yield func(IndexedDocBlock, error) bool) {
-		const defaultBlockSize = 128 * units.KiB
-
-		if blockSize <= 0 {
-			blockSize = int(defaultBlockSize)
-			logger.Warn("document block size not specified", zap.Int("default_size", blockSize))
-		}
-
-		var (
-			prev  seq.ID
-			index uint32 // Current block index
-		)
-
-		pos := make([]seq.DocPos, 0)
-		buf := make([]byte, 0, blockSize)
-
-		// Iterate through documents
-		for doc, err := range docs {
-			if err != nil {
-				yield(IndexedDocBlock{}, err)
-				return
-			}
-
-			id, doc := doc.First, doc.Second
-			if id == prev {
-				// Duplicate IDs (for nested indexes) - store document once,
-				// but create positions for each LID
-				pos = append(pos, seq.PackDocPos(index, uint64(len(buf))))
-				continue
-			}
-
-			prev = id
-
-			// If block is full, yield it
-			if len(buf) >= blockSize {
-				docBlock := IndexedDocBlock{First: buf, Second: pos}
-				if !yield(docBlock, nil) {
-					return
-				}
-
-				index++
-				buf = buf[:0]
-				pos = pos[:0]
-			}
-
-			// Add document position
-			pos = append(pos, seq.PackDocPos(index, uint64(len(buf))))
-
-			// Write document size and the document itself
-			buf = binary.LittleEndian.AppendUint32(buf, uint32(len(doc)))
-			buf = append(buf, doc...)
-		}
-
-		docBlock := IndexedDocBlock{First: buf, Second: pos}
-		yield(docBlock, nil)
-	}
 }
