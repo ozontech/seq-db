@@ -57,6 +57,10 @@ func parseSeqQLFieldFilter(lex *lexer, mapping seq.Mapping) (*ASTNode, error) {
 		return nil, fmt.Errorf("missing filter value for field %q", fieldName)
 	}
 
+	if t == seq.TokenizerTypeExists {
+		return parseExistsSearchFilter(lex, fieldName)
+	}
+
 	caseSensitive := config.CaseSensitive
 	if fieldName == seq.TokenExists {
 		caseSensitive = true
@@ -114,6 +118,21 @@ func parseSeqQLFieldFilter(lex *lexer, mapping seq.Mapping) (*ASTNode, error) {
 	return ast, nil
 }
 
+func parseExistsSearchFilter(lex *lexer, fieldName string) (*ASTNode, error) {
+	value, err := parseCompositeToken(lex)
+	if err != nil {
+		return nil, fmt.Errorf("parsing filter value for field %q: %s", fieldName, err)
+	}
+	if value != string(wildcardRune) {
+		return nil, fmt.Errorf(`field %q is indexed only by existence, the following queries are supported: %q:*, _exists_:%s`, fieldName, fieldName, fieldName)
+	}
+
+	return &ASTNode{Value: &Literal{
+		Field: seq.TokenExists,
+		Terms: []Term{newTextTerm(fieldName)},
+	}}, nil
+}
+
 func parseFulltextSearchFilter(lex *lexer, fieldName string, t seq.TokenizerType, caseSensitive bool) (*ASTNode, error) {
 	value, err := parseCompositeToken(lex)
 	if err != nil {
@@ -137,7 +156,7 @@ func parseFulltextSearchFilter(lex *lexer, fieldName string, t seq.TokenizerType
 		return buildAndTree(tokens), nil
 
 	default:
-		panic(fmt.Errorf("BUG: unexpected index type: %d", t))
+		return nil, fmt.Errorf("field %q has unsupported index type %q", fieldName, seq.TokenTypesToNames[t])
 	}
 }
 
