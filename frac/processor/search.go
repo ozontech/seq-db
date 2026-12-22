@@ -380,6 +380,7 @@ func iterateEvalTree(
 				continue
 			}
 
+			// TODO(eqimd): simplify this branchy logic
 			stale := !hasNested || params.Downsample > 1
 			if stale && (hasHist || needIDs > 0 || dedupAggs) {
 				needRIDs := (needIDs > 0 || hasNested)

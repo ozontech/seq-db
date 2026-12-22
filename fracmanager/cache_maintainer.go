@@ -25,7 +25,6 @@ const (
 	tokenTableName = "token_table"
 	exprTIDsName   = "expr_tids"
 	docsName       = "docblock"
-	sortName       = "sorting" // Used when sealing for sorting documents.
 )
 
 type cleanerConf struct {
@@ -34,7 +33,7 @@ type cleanerConf struct {
 	weight    uint64 // or relative size
 }
 
-func cleanerConfig(sortCacheSize uint64) []cleanerConf {
+func cleanerConfig() []cleanerConf {
 	return []cleanerConf{
 		{
 			layers: []string{indexName},
@@ -63,10 +62,6 @@ func cleanerConfig(sortCacheSize uint64) []cleanerConf {
 		{
 			layers: []string{docsName},
 			weight: 8,
-		},
-		{
-			layers:    []string{sortName},
-			sizeLimit: sortCacheSize,
 		},
 	}
 }
@@ -123,8 +118,8 @@ func cleanersToLayers(cfg []cleanerConf, cleaners []*cache.Cleaner, metrics *Cac
 	return res
 }
 
-func NewCacheMaintainer(totalCacheSize, sortCacheSize uint64, metrics *CacheMaintainerMetrics) *CacheMaintainer {
-	config := cleanerConfig(sortCacheSize)
+func NewCacheMaintainer(totalCacheSize uint64, metrics *CacheMaintainerMetrics) *CacheMaintainer {
+	config := cleanerConfig()
 	cleaners, labels := createCleaners(config, totalCacheSize, metrics)
 	return &CacheMaintainer{
 		cleanerLabels: labels,
@@ -140,10 +135,6 @@ func newCache[V any](cm *CacheMaintainer, layerName string) *cache.ConcurrentCac
 
 func (cm *CacheMaintainer) CreateDocBlockCache() *cache.ConcurrentCache[[]byte] {
 	return newCache[[]byte](cm, docsName)
-}
-
-func (cm *CacheMaintainer) CreateSortDocsCache() *cache.ConcurrentCache[[]byte] {
-	return newCache[[]byte](cm, sortName)
 }
 
 func (cm *CacheMaintainer) CreateIndexCache() *sealed.IndexCache {

@@ -67,6 +67,8 @@ var testMappingYAML = []byte(`mapping-list:
     name: level
   - type: text
     name: message
+  - type: exists
+    name: exists_field
   - type: keyword
     name: pod
   - type: keyword
@@ -131,6 +133,7 @@ func (s *FractionTestSuite) SetupTestCommon() {
 		seq.TokenizerTypeKeyword: tokenizer.NewKeywordTokenizer(20, false, true),
 		seq.TokenizerTypeText:    tokenizer.NewTextTokenizer(20, false, true, 100),
 		seq.TokenizerTypePath:    tokenizer.NewPathTokenizer(512, false, true),
+		seq.TokenizerTypeExists:  tokenizer.NewExistsTokenizer(),
 	}
 	s.mappingYAML = testMappingYAML
 
@@ -195,6 +198,20 @@ func (s *FractionTestSuite) TestSearchKeyword() {
 
 	s.AssertSearch("_exists_:message", docs, []int{4, 3, 2, 1, 0})
 	s.AssertSearch("_exists_:level", docs, []int{3, 2, 1, 0})
+}
+
+func (s *FractionTestSuite) TestSearchExists() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:25Z","exists_field":"value"}`,
+		`{"timestamp":"2000-01-01T13:00:32Z","message":"no exists field"}`,
+		`{"timestamp":"2000-01-01T13:00:43Z","exists_field":""}`,
+	}
+
+	s.insertDocuments(docs)
+
+	s.AssertSearch("exists_field:*", docs, []int{2, 0})
+	s.AssertSearch("_exists_:exists_field", docs, []int{2, 0})
+	s.AssertSearch("NOT exists_field:*", docs, []int{1})
 }
 
 func (s *FractionTestSuite) TestSearchMatchAll() {
@@ -2782,7 +2799,6 @@ func (s *FractionTestSuite) newActive(bulks ...[]string) *active.Active {
 		s.activeIndexer,
 		storage.NewReadLimiter(1, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
-		cache.NewConcurrentCache[[]byte](nil, nil),
 		s.config,
 		testSkipMaskProvider{},
 	)
@@ -2913,7 +2929,6 @@ func (s *ActiveReplayedFractionTestSuite) Replay(f *active.Active) frac.Fraction
 		fracFileName,
 		s.activeIndexer,
 		storage.NewReadLimiter(1, nil),
-		cache.NewConcurrentCache[[]byte](nil, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		&frac.Config{},
 		testSkipMaskProvider{},

@@ -84,7 +84,7 @@ func NewActiveSealingSource(active *Active, params frac.SealParams, memoryLimite
 		docPosMap:     active.DocsPositions.idToPos,
 		blocksOffsets: active.DocBlocks.vals,
 		docsReader: storage.NewDocsReader(
-			active.readLimiter, active.docsFile, active.sortCache, active.DocBlocks.vals,
+			active.readLimiter, active.docsFile, nil, active.DocBlocks.vals,
 		),
 	}
 
@@ -239,65 +239,14 @@ func makeInverser(sortedLIDs []uint32) []uint32 {
 	return inverser
 }
 
-// Docs returns an iterator for documents with their IDs.
-// Handles duplicate IDs (for nested indexes).
-func (src *ActiveSealingSource) Docs() iter.Seq2[Document, error] {
-	return func(yield func(Document, error) bool) {
-		var (
-			curdoc []byte
-			prev   seq.ID = seq.SystemID
-		)
-
-		for dloc, err := range src.IDs() {
-			if err != nil {
-				yield(Document{}, err)
-				return
-			}
-
-			id, pos := dloc.First, dloc.Second
-
-			if id != prev {
-				xcurdoc, xerr := src.doc(pos)
-				if xerr != nil {
-					yield(Document{}, xerr)
-					return
-				}
-				curdoc = xcurdoc
-			}
-
-			prev = id
-			doc := Document{First: id, Second: curdoc}
-
-			if !yield(doc, nil) {
-				return
-			}
-		}
-	}
-}
-
-// doc reads a document from storage by its position.
-func (src *ActiveSealingSource) doc(pos seq.DocPos) ([]byte, error) {
-	blockIndex, docOffset := pos.Unpack()
-
-	var doc []byte
-	err := src.docsReader.ReadDocsFunc(
-		blockIndex, []uint64{docOffset},
-		func(b []byte) error {
-			doc = b
-			return nil
-		},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	return doc, nil
-}
-
 // SortDocs sorts documents and writes them in compressed form to disk.
 // Creates a temporary file that is then renamed to the final one.
 func (src *ActiveSealingSource) SortDocs() error {
-	return src.saveDocs(src.Docs())
+	order := make([]uint32, len(src.sortedLIDs)+1)
+	for i := range order {
+		order[i] = uint32(i)
+	}
+	return src.saveDocs(src.docsInOrder(order))
 }
 
 func (src *ActiveSealingSource) sortDocsByField(field string) error {

@@ -77,7 +77,6 @@ func TestConcurrentAppendAndQuery(t *testing.T) {
 		activeIndexer,
 		storage.NewReadLimiter(numReaders/2, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
-		cache.NewConcurrentCache[[]byte](nil, nil),
 		&frac.Config{},
 		testSkipMaskProvider{},
 	)
@@ -593,7 +592,6 @@ func createActiveFraction(fracPath string, numIndexWorkers, numReaders int) (*ac
 		fracPath,
 		activeIndexer,
 		storage.NewReadLimiter(numReaders/2, nil),
-		cache.NewConcurrentCache[[]byte](nil, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		&frac.Config{},
 		testSkipMaskProvider{},

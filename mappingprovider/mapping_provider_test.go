@@ -55,66 +55,64 @@ func TestMappingProvider(t *testing.T) {
 }
 
 func TestMappingProviderSortingKeywordField(t *testing.T) {
-	keywordMapping := seq.Mapping{"k8s_pod": seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0)}
+	keyword := seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0)
+	keywordMapping := seq.Mapping{"k8s_pod": keyword}
 	for _, tc := range []struct {
 		name      string
 		mapping   seq.Mapping
 		field     string
 		indexAll  bool
 		expectErr bool
+		expected  seq.Mapping
 	}{
-		{name: "keyword", mapping: keywordMapping, field: "k8s_pod"},
-		{name: "missing", mapping: keywordMapping, field: "service", expectErr: true},
+		{name: "keyword", mapping: keywordMapping, field: "k8s_pod", expected: keywordMapping},
+		{name: "missing", mapping: keywordMapping, field: "service", expected: seq.Mapping{"k8s_pod": keyword, "service": keyword}},
 		{name: "text", mapping: seq.Mapping{"k8s_pod": seq.NewSingleType(seq.TokenizerTypeText, "", 0)}, field: "k8s_pod", expectErr: true},
 		{name: "path", mapping: seq.Mapping{"k8s_pod": seq.NewSingleType(seq.TokenizerTypePath, "", 0)}, field: "k8s_pod", expectErr: true},
-		{name: "sorting disabled", mapping: keywordMapping},
+		{name: "sorting disabled", mapping: keywordMapping, expected: keywordMapping},
 		{name: "index all", field: "service", indexAll: true},
 		{name: "index all with mapping", mapping: keywordMapping, field: "service", indexAll: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := New("", WithMapping(tc.mapping), WithSortingKeywordField(tc.field), WithIndexAllFields(tc.indexAll))
+			p, err := New("", WithMapping(tc.mapping), WithSortingKeywordField(tc.field), WithIndexAllFields(tc.indexAll))
 			if tc.expectErr {
-				require.ErrorContains(t, err, "must exist and have type keyword")
-			} else {
-				require.NoError(t, err)
+				require.ErrorContains(t, err, "must have type keyword")
+				return
 			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, p.GetMapping())
 		})
 	}
+	assert.Equal(t, seq.Mapping{"k8s_pod": keyword}, keywordMapping)
 }
 
-func TestMappingProviderRejectKeywordChange(t *testing.T) {
+func newSortingProvider(t *testing.T) (*MappingProvider, string) {
 	path := filepath.Join(t.TempDir(), "mapping.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(initialMappingData), 0o600))
 	p, err := New(path, WithSortingKeywordField("k8s_pod"))
 	require.NoError(t, err)
-	original := p.GetMapping()
-	raw := p.GetRawMapping().GetRawMappingBytes()
-	checksum := p.checksum
+	return p, path
+}
 
-	for _, tc := range []struct {
-		name string
-		data string
-	}{
-		{name: "deleted", data: strings.ReplaceAll(initialMappingData, "k8s_pod", "service")},
-		{name: "changed type", data: strings.ReplaceAll(initialMappingData, "keyword", "text")},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			require.NoError(t, os.WriteFile(path, []byte(tc.data), 0o600))
-			_, err := New(path, WithSortingKeywordField("k8s_pod"))
-			require.ErrorContains(t, err, "must exist and have type keyword")
+func TestMappingProviderReloadRejectsNonKeywordSortingField(t *testing.T) {
+	p, path := newSortingProvider(t)
+	original, checksum := p.GetMapping(), p.checksum
 
-			p.reloadMapping()
-			require.Equal(t, original, p.GetMapping())
-			require.Equal(t, raw, p.GetRawMapping().GetRawMappingBytes())
-			require.Equal(t, checksum, p.checksum)
-		})
-	}
-
-	require.NoError(t, os.WriteFile(path, []byte(changedMappingData), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte(strings.ReplaceAll(initialMappingData, "keyword", "text")), 0o600))
 	p.reloadMapping()
-	expected, err := seq.ReadMapping([]byte(changedMappingData))
-	require.NoError(t, err)
+
+	require.Equal(t, original, p.GetMapping())
+	require.Equal(t, checksum, p.checksum)
+}
+
+func TestMappingProviderReloadAddsMissingSortingField(t *testing.T) {
+	p, path := newSortingProvider(t)
+
+	require.NoError(t, os.WriteFile(path, []byte(strings.ReplaceAll(initialMappingData, "k8s_pod", "service")), 0o600))
+	p.reloadMapping()
+
+	keyword := seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0)
+	expected := seq.Mapping{"service": keyword, "k8s_pod": keyword}
 	require.Equal(t, expected, p.GetMapping())
 	require.Equal(t, seq.NewRawMapping(expected).GetRawMappingBytes(), p.GetRawMapping().GetRawMappingBytes())
-	require.Equal(t, p.calcChecksum([]byte(changedMappingData)), p.checksum)
 }

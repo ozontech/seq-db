@@ -48,7 +48,6 @@ type Active struct {
 
 	docsFile  *os.File
 	docsCache *cache.ConcurrentCache[[]byte]
-	sortCache *cache.ConcurrentCache[[]byte]
 
 	readLimiter *storage.ReadLimiter
 
@@ -66,7 +65,6 @@ func NewActive(
 	activeIndexer *ActiveIndexer,
 	readLimiter *storage.ReadLimiter,
 	docsCache *cache.ConcurrentCache[[]byte],
-	sortCache *cache.ConcurrentCache[[]byte],
 	cfg *frac.Config,
 	skipMaskProvider frac.SkipMaskProvider,
 ) *Active {
@@ -83,7 +81,6 @@ func NewActive(
 
 		docsFile:  docsFile,
 		docsCache: docsCache,
-		sortCache: sortCache,
 
 		readLimiter: readLimiter,
 
@@ -425,7 +422,6 @@ func (f *Active) releaseMem() {
 	f.TokenList.Stop()
 
 	f.docsCache.Release()
-	f.sortCache.Release()
 
 	if err := f.walFile.Close(); err != nil {
 		logger.Error("can't close wal file", zap.String("frac", f.BaseFileName), zap.Error(err))
