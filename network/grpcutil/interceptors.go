@@ -45,12 +45,12 @@ func TraceUnaryInterceptor() grpc.UnaryServerInterceptor {
 	}
 }
 
-func RecoverUnaryInterceptor(panicMetric prometheus.Counter, fullMethods ...string) grpc.UnaryServerInterceptor {
+func RecoverUnaryInterceptor(panicMetric prometheus.Counter, recoverMethods ...string) grpc.UnaryServerInterceptor {
 	return func(
 		ctx context.Context, req interface{}, info *grpc.UnaryServerInfo,
 		h grpc.UnaryHandler,
 	) (_ interface{}, err error) {
-		if !shouldRecover(info.FullMethod, fullMethods) {
+		if !shouldRecover(info.FullMethod, recoverMethods) {
 			return h(ctx, req)
 		}
 
@@ -95,8 +95,8 @@ func RecoverStreamInterceptor(panicMetric prometheus.Counter, fullMethods ...str
 	}
 }
 
-func shouldRecover(fullMethod string, fullMethods []string) bool {
-	return len(fullMethods) == 0 || slices.Contains(fullMethods, fullMethod)
+func shouldRecover(method string, recoverMethods []string) bool {
+	return len(recoverMethods) == 0 || slices.Contains(recoverMethods, method)
 }
 
 func LogUnaryInterceptor() grpc.UnaryServerInterceptor {
