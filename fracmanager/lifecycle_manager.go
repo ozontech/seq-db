@@ -58,7 +58,7 @@ func (lc *lifecycleManager) Maintain(ctx context.Context, cfg *Config, wg *sync.
 	if cfg.OffloadingEnabled {
 		lc.offloadLocal(ctx, cfg.TotalSize, cfg.OffloadingRetryDelay, wg)
 		if cfg.OffloadingQueueSize > 0 {
-			lc.removeOverflowed(cfg.OffloadingQueueSize, wg)
+			lc.removeOverflowedOffloads(cfg.OffloadingQueueSize, wg)
 		}
 		lc.cleanRemote(cfg.OffloadingRetention, cfg.OffloadingRemoteTotalSize)
 	} else {
@@ -277,10 +277,10 @@ func (lc *lifecycleManager) updateOldestMetric() {
 	oldestFracTime.WithLabelValues("local").Set((time.Duration(lc.registry.oldestLocal()) * time.Millisecond).Seconds())
 }
 
-// removeOverflowed removes fractions from offloading queue that exceed size limit
+// removeOverflowedOffloads removes fractions from offloading queue that exceed size limit
 // Stops ongoing offloading tasks and cleans up both local and remote resources.
-func (lc *lifecycleManager) removeOverflowed(sizeLimit uint64, wg *sync.WaitGroup) {
-	selected := lc.registry.selectOverflowed(sizeLimit)
+func (lc *lifecycleManager) removeOverflowedOffloads(sizeLimit uint64, wg *sync.WaitGroup) {
+	selected := lc.registry.selectOverflowedOffloads(sizeLimit)
 	for _, s := range selected {
 		wg.Add(1)
 		go func() {
