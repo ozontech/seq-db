@@ -13,6 +13,7 @@ import (
 
 	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/logger"
+	"github.com/ozontech/seq-db/metric"
 	"github.com/ozontech/seq-db/network/grpcutil"
 	"github.com/ozontech/seq-db/network/ratelimiter"
 	"github.com/ozontech/seq-db/pkg/seqproxyapi/v1"
@@ -44,12 +45,12 @@ func newGRPCServer(
 func initServer() *grpc.Server {
 	interceptors := []grpc.UnaryServerInterceptor{
 		grpcutil.TraceUnaryInterceptor(),
-		grpcutil.RecoverUnaryInterceptor(),
+		grpcutil.RecoverUnaryInterceptor(metric.IngestorPanics),
 		grpcutil.LogUnaryInterceptor(),
 		grpcutil.ReturnToVTPoolUnaryServerInterceptor(),
 	}
 	streamInterceptors := []grpc.StreamServerInterceptor{
-		grpcutil.RecoverStreamInterceptor(),
+		grpcutil.RecoverStreamInterceptor(metric.IngestorPanics),
 		grpcutil.LogStreamInterceptor(),
 	}
 	opts := []grpc.ServerOption{
