@@ -17,8 +17,8 @@ type AggValues struct {
 	Mins       Column[float64]
 	Maxs       Column[float64]
 	Quantiles  Column[[]float64]
-	UniqueIDs  Column[[]uint32]
-	ValuesPool Column[[]byte]
+	UniqueIDs  Column[[]uint32] // unique count values indices into the pool, each column entry has sorted ids
+	ValuesPool Column[[]byte]   // unique count pool of values, sorted asc
 }
 
 func newAggValues(fn AggFunc, capacity int) AggValues {
