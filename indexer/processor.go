@@ -251,7 +251,7 @@ func (p *Processor) ProcessBulk(
 func marshalAppendMeta(dst []byte, meta MetaData) []byte {
 	metaLenPosition := len(dst)
 	dst = append(dst, make([]byte, 4)...)
-	dst = meta.MarshalBinaryTo(dst)
+	dst = meta.MarshalTo(dst)
 	// Metadata length = len(slice after append) - len(slice before append).
 	metaLen := uint32(len(dst) - metaLenPosition - 4)
 	// Put metadata length before metadata bytes.

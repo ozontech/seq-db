@@ -10,7 +10,7 @@ type MetaToken struct {
 	Value []byte
 }
 
-func (m *MetaToken) MarshalBinaryTo(b []byte) []byte {
+func (m *MetaToken) MarshalTo(b []byte) []byte {
 	b = binary.LittleEndian.AppendUint32(b, uint32(len(m.Key)))
 	b = append(b, m.Key...)
 	b = binary.LittleEndian.AppendUint32(b, uint32(len(m.Value)))
@@ -18,7 +18,7 @@ func (m *MetaToken) MarshalBinaryTo(b []byte) []byte {
 	return b
 }
 
-func (m *MetaToken) UnmarshalBinary(b []byte) ([]byte, error) {
+func (m *MetaToken) Unmarshal(b []byte) ([]byte, error) {
 	keyLen := binary.LittleEndian.Uint32(b)
 	b = b[4:]
 	if int(keyLen) > len(b) {

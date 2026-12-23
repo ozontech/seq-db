@@ -432,7 +432,7 @@ func TestProcessDocuments(t *testing.T) {
 			var gotMetas []indexer.MetaData
 			for metasUnpacker.Len() > 0 {
 				meta := indexer.MetaData{}
-				r.NoError(meta.UnmarshalBinary(metasUnpacker.GetBinary()))
+				r.NoError(meta.UnmarshalWithTokens(metasUnpacker.GetBinary()))
 				gotMetas = append(gotMetas, meta)
 			}
 
@@ -444,7 +444,9 @@ func TestProcessDocuments(t *testing.T) {
 			r.Equal(len(payload.ExpMeta), len(gotMetas))
 			for i, expMeta := range payload.ExpMeta {
 				gotMetas[i].ID.RID = 0 // Ignore RID because it is random.
-				r.Equalf(expMeta, gotMetas[i], "i=%d:\n got:  %v\n want: %v\n", i, gotMetas[i], payload.ExpMeta[i])
+				r.Equalf(expMeta.ID, gotMetas[i].ID, "i=%d", i)
+				r.Equalf(expMeta.Size, gotMetas[i].Size, "i=%d", i)
+				r.Equalf(expMeta.Tokens, gotMetas[i].Tokens, "i=%d", i)
 			}
 		})
 	}

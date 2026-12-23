@@ -170,7 +170,7 @@ func TestIndexerDuplicateIDWithinBulk(t *testing.T) {
 	for _, m := range metas {
 		lenPos := len(raw)
 		raw = append(raw, 0, 0, 0, 0)
-		raw = m.MarshalBinaryTo(raw)
+		raw = m.MarshalTo(raw)
 		binary.LittleEndian.PutUint32(raw[lenPos:], uint32(len(raw)-lenPos-4))
 	}
 
