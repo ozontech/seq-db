@@ -871,6 +871,68 @@ func TestToCompressedCompressesSortedValuesPool(t *testing.T) {
 	require.Equal(t, [][]uint32{{0, 1, 2}}, uniqueIDsValues(qpr.Aggs[0].Values[0].UniqueIDs))
 }
 
+func TestCompressForMemoryLimitCompressesQPR(t *testing.T) {
+	rows := make([]testAggRow, 1000)
+	for i := range rows {
+		rows[i] = testAggRow{tokens: []string{fmt.Sprintf("service-aaaaaaaaaaaaaaaaaaaaaaaa%04d", i)}, total: int64(i)}
+	}
+	qpr := &QPR{Aggs: []AggregatableSamples{testAgg(AggFuncCount, rows...)}}
+	memUsage := qpr.MemUsage()
+
+	memoryLimit := qpr.CompressForMemoryLimit(memUsage - 1)
+
+	require.Less(t, qpr.MemUsage(), memUsage)
+	require.Greater(t, memoryLimit, memUsage)
+	require.IsType(t, &segmentedColumn[[]byte]{}, qpr.Aggs[0].Tokens[0])
+	require.IsType(t, &segmentedColumn[int64]{}, qpr.Aggs[0].Values[0].Totals)
+}
+
+func TestToCompressedIsIdempotent(t *testing.T) {
+	rows := make([]testAggRow, 100)
+	for i := range rows {
+		rows[i] = testAggRow{tokens: []string{fmt.Sprintf("service-%03d", i)}, total: int64(i)}
+	}
+	qpr := &QPR{Aggs: []AggregatableSamples{testAgg(AggFuncCount, rows...)}}
+	qpr.ToCompressed()
+	tokens := qpr.Aggs[0].Tokens[0]
+	totals := qpr.Aggs[0].Values[0].Totals
+
+	qpr.ToCompressed()
+
+	require.Same(t, tokens, qpr.Aggs[0].Tokens[0])
+	require.Same(t, totals, qpr.Aggs[0].Values[0].Totals)
+	require.Equal(t, 100, qpr.Aggs[0].Count())
+}
+
+func TestMergeCompressedQPRWithRawQPR(t *testing.T) {
+	left := &QPR{Aggs: []AggregatableSamples{
+		testAgg(AggFuncCount,
+			testAggRow{tokens: []string{"a"}, total: 2},
+			testAggRow{tokens: []string{"c"}, total: 1},
+		),
+	}}
+	right := &QPR{Aggs: []AggregatableSamples{
+		testAgg(AggFuncCount,
+			testAggRow{tokens: []string{"a"}, total: 3},
+			testAggRow{tokens: []string{"b"}, total: 4},
+		),
+	}}
+	left.ToCompressed()
+
+	MergeQPRs(left, []*QPR{right}, 10, 0, DocsOrderDesc)
+
+	require.IsType(t, &StringColumn{}, left.Aggs[0].Tokens[0])
+	require.IsType(t, &Int64Column{}, left.Aggs[0].Values[0].Totals)
+	result := left.Aggs[0].Aggregate(AggregateArgs{Func: AggFuncCount})
+	require.Len(t, result.Buckets, 3)
+	require.Equal(t, "a", result.Buckets[0].Name)
+	require.Equal(t, 5.0, result.Buckets[0].Value)
+	require.Equal(t, "b", result.Buckets[1].Name)
+	require.Equal(t, 4.0, result.Buckets[1].Value)
+	require.Equal(t, "c", result.Buckets[2].Name)
+	require.Equal(t, 1.0, result.Buckets[2].Value)
+}
+
 func TestMergeCompressedValuesPools(t *testing.T) {
 	left := pooledAgg([]string{"error", "info"}, uniqueRow("pod", 2, 0, 1))
 	right := pooledAgg([]string{"debug", "info"}, uniqueRow("pod", 2, 0, 1))

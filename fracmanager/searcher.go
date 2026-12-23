@@ -23,7 +23,7 @@ type SearcherCfg struct {
 	MaxFractionHits       int // the maximum number of fractions used in the search
 	FractionsPerIteration int
 	SlowLogThreshold      time.Duration
-	MaxQprMemory          int // max heap memory a single QPR can use. 0 if no limit set
+	MaxQprMemory          int // max compressed heap memory a single QPR can use. 0 if no limit set
 }
 
 type Searcher struct {
@@ -65,8 +65,10 @@ func (s *Searcher) SearchDocs(ctx context.Context, fracs []frac.Fraction, params
 	}
 
 	var (
-		stats       searchStats
-		qprMemUsage int
+		stats                   searchStats
+		qprMemUsage             int
+		maxQprMemory            = s.cfg.MaxQprMemory
+		qprCompressionEstimated bool
 	)
 
 	for len(remainingFracs) > 0 && (scanAll || params.Limit > 0) {
@@ -81,10 +83,14 @@ func (s *Searcher) SearchDocs(ctx context.Context, fracs []frac.Fraction, params
 		seq.MergeQPRs(total, subQPRs, origLimit, seq.MillisToMID(params.HistInterval), params.Order)
 
 		qprMemUsage = total.MemUsage()
-		if s.cfg.MaxQprMemory > 0 && qprMemUsage > s.cfg.MaxQprMemory {
+		if maxQprMemory > 0 && qprMemUsage > maxQprMemory && !qprCompressionEstimated {
+			maxQprMemory = total.CompressForMemoryLimit(s.cfg.MaxQprMemory)
+			qprCompressionEstimated = true
+		}
+		if maxQprMemory > 0 && qprMemUsage > maxQprMemory {
 			return nil, fmt.Errorf(
 				"%w: used %d bytes, limit %d",
-				consts.ErrMemoryLimitExceeded, qprMemUsage, s.cfg.MaxQprMemory,
+				consts.ErrMemoryLimitExceeded, qprMemUsage, maxQprMemory,
 			)
 		}
 

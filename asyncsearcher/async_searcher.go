@@ -943,6 +943,8 @@ func (as *AsyncSearcher) loadSearchResult(
 ) (seq.QPR, int, error) {
 	qpr := seq.QPR{}
 	size := 0
+	maxQprMemory := as.config.MaxQprMemory
+	qprCompressionEstimated := false
 	for _, qprPath := range qprsPaths {
 		if ctx.Err() != nil {
 			return seq.QPR{}, 0, ctx.Err()
@@ -976,13 +978,18 @@ func (as *AsyncSearcher) loadSearchResult(
 		}
 		seq.MergeQPRs(&qpr, []*seq.QPR{&tmp}, limit, histInterval, order)
 
-		if as.config.MaxQprMemory > 0 {
-			if memUsage := qpr.MemUsage(); memUsage > as.config.MaxQprMemory {
+		if maxQprMemory > 0 {
+			memUsage := qpr.MemUsage()
+			if memUsage > maxQprMemory && !qprCompressionEstimated {
+				maxQprMemory = qpr.CompressForMemoryLimit(as.config.MaxQprMemory)
+				qprCompressionEstimated = true
+			}
+			if memUsage > maxQprMemory {
 				return seq.QPR{}, 0, fmt.Errorf(
 					"%w: used %d bytes, limit %d",
 					consts.ErrMemoryLimitExceeded,
 					memUsage,
-					as.config.MaxQprMemory,
+					maxQprMemory,
 				)
 			}
 		}

@@ -453,6 +453,15 @@ func writeQPRFile(t *testing.T, dir, name string, qpr *seq.QPR) string {
 	return p
 }
 
+func newAggQPR(prefix string, rows int) seq.QPR {
+	agg := seq.NewAggregatableSamples(seq.AggFuncCount, 1, rows)
+	for i := range rows {
+		agg.Tokens[0].Append(fmt.Appendf(nil, "%s-aaaaaaaaaaaaaaaaaaaaaaaa%04d", prefix, i))
+		agg.Values[0].Totals.Append(int64(i))
+	}
+	return seq.QPR{Aggs: []seq.AggregatableSamples{*agg}}
+}
+
 func addToQueue(as *AsyncSearcher, id string) {
 	as.requestsMu.Lock()
 	defer as.requestsMu.Unlock()
@@ -606,6 +615,33 @@ func TestLoadSearchResultMemoryLimit(t *testing.T) {
 
 	_, _, err := as.loadSearchResult(context.Background(), id, []string{p}, 1000, seq.DocsOrderDesc, 0, nil)
 	r.ErrorIs(err, consts.ErrMemoryLimitExceeded)
+}
+
+func TestLoadSearchResultMemoryLimitUsesCompressionRatio(t *testing.T) {
+	r := require.New(t)
+
+	firstQPR := newAggQPR("first", 1000)
+	secondQPR := newAggQPR("second", 1000)
+	thirdQPR := newAggQPR("third", 1000)
+	cfg := AsyncSearcherConfig{
+		DataDir:      t.TempDir(),
+		MaxQprMemory: firstQPR.MemUsage() - 1,
+	}
+	as := newTestAsync(t, cfg)
+
+	paths := []string{
+		writeQPRFile(t, cfg.DataDir, "test0.qpr", &firstQPR),
+		writeQPRFile(t, cfg.DataDir, "test1.qpr", &secondQPR),
+		writeQPRFile(t, cfg.DataDir, "test2.qpr", &thirdQPR),
+	}
+
+	const id = "00000000-0000-0000-0000-000000000002"
+	addToQueue(as, id)
+
+	qpr, _, err := as.loadSearchResult(context.Background(), id, paths, 1000, seq.DocsOrderDesc, 0, []seq.AggFunc{seq.AggFuncCount})
+	r.NoError(err)
+	r.Len(qpr.Aggs, 1)
+	r.Equal(3000, qpr.Aggs[0].Count())
 }
 
 func TestLoadSearchResultStopsOnRemovedRequest(t *testing.T) {

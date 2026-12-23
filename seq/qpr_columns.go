@@ -61,6 +61,9 @@ const (
 )
 
 func compressWith[T any](c Column[T], codecs []Codec[T]) Column[T] {
+	if _, ok := c.(*compressedColumn[T]); ok {
+		return c
+	}
 	for _, codec := range codecs {
 		c = codec.Compress(c)
 	}
@@ -887,6 +890,17 @@ func (it *segmentedIter[T]) Value() T {
 }
 
 func compressSegmented[T any](c Column[T], codecs ...Codec[T]) Column[T] {
+	switch column := c.(type) {
+	case *compressedColumn[T]:
+		return column
+	case *segmentedColumn[T]:
+		for _, segment := range column.segments {
+			if _, ok := segment.(*compressedColumn[T]); !ok {
+				return column.Compress(codecs...)
+			}
+		}
+		return column
+	}
 	return segmentColumn(c).Compress(codecs...)
 }
 

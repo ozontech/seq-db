@@ -160,6 +160,16 @@ func (q *QPR) MemUsage() int {
 	return total
 }
 
+func (q *QPR) CompressForMemoryLimit(configuredLimit int) int {
+	uncompressedMemUsage := q.MemUsage()
+	q.ToCompressed()
+	compressedMemUsage := q.MemUsage()
+	if uncompressedMemUsage > math.MaxInt/configuredLimit {
+		return math.MaxInt
+	}
+	return configuredLimit * uncompressedMemUsage / compressedMemUsage
+}
+
 func (q *QPR) Aggregate(args []AggregateArgs) []AggregationResult {
 	allAggregations := make([]AggregationResult, len(q.Aggs))
 	for i := range q.Aggs {
