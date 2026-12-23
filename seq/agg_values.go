@@ -10,20 +10,25 @@ import (
 // Func are populated; AggFunc.RequiredValueColumns defines them.
 type AggValues struct {
 	Func      AggFunc
-	Totals    Int64Column
-	NotExists Int64Column
-	Sums      Float64Column
-	Mins      Float64Column
-	Maxs      Float64Column
-	Quantiles ArraysColumn[float64]
-	UniqueIDs ArraysColumn[uint32]
+	Totals    Column[int64]
+	NotExists Column[int64]
+	Sums      Column[float64]
+	Mins      Column[float64]
+	Maxs      Column[float64]
+	Quantiles Column[[]float64]
+	UniqueIDs Column[[]uint32]
 }
 
 func newAggValues(fn AggFunc, capacity int) AggValues {
 	values := AggValues{
 		Func:      fn,
-		Totals:    NewEmptyInt64Column(),
-		NotExists: NewEmptyInt64Column(),
+		Totals:    NewInt64Column(0),
+		NotExists: NewInt64Column(0),
+		Sums:      NewFloat64Column(0),
+		Mins:      NewFloat64Column(0),
+		Maxs:      NewFloat64Column(0),
+		Quantiles: NewArraysColumn[float64](0),
+		UniqueIDs: NewArraysColumn[uint32](0),
 	}
 	columns := fn.RequiredValueColumns()
 	if columns.Totals {
@@ -42,10 +47,18 @@ func newAggValues(fn AggFunc, capacity int) AggValues {
 		values.Maxs = NewFloat64Column(capacity)
 	}
 	if columns.Quantiles {
-		values.Quantiles = newArraysColumn[float64](capacity)
+		values.Quantiles = NewArraysColumn[float64](capacity)
 	}
 	if columns.UniqueIDs {
-		values.UniqueIDs = newArraysColumn[uint32](capacity)
+		values.UniqueIDs = NewArraysColumn[uint32](capacity)
+	}
+	return values
+}
+
+func NewAggValuesFromSamples(fn AggFunc, samples []SamplesContainer) AggValues {
+	values := newAggValues(fn, len(samples))
+	for i := range samples {
+		values.appendRow(&samples[i])
 	}
 	return values
 }
@@ -80,66 +93,109 @@ func (v *AggValues) appendRow(samples *SamplesContainer) {
 	}
 }
 
-func (v *AggValues) rowSamples(row int) *SamplesContainer {
+// NewSamplesIter walks the values row by row. The returned container is reused
+// between Next calls and must be consumed before the next one.
+func (v *AggValues) NewSamplesIter() *samplesIter {
+	it := &samplesIter{values: v}
 	columns := v.Func.RequiredValueColumns()
-	samples := &SamplesContainer{}
 	if columns.Totals {
-		samples.Total = v.Totals.At(row)
+		it.totals = v.Totals.NewIter()
 	}
 	if columns.NotExists {
-		samples.NotExists = v.NotExists.At(row)
+		it.notExists = v.NotExists.NewIter()
 	}
 	if columns.Sums {
-		samples.Sum = v.Sums.At(row)
+		it.sums = v.Sums.NewIter()
 	}
 	if columns.Mins {
-		samples.Min = v.Mins.At(row)
+		it.mins = v.Mins.NewIter()
 	}
 	if columns.Maxs {
-		samples.Max = v.Maxs.At(row)
+		it.maxs = v.Maxs.NewIter()
 	}
 	if columns.Quantiles {
-		samples.Samples = v.Quantiles.At(row)
+		it.quantiles = v.Quantiles.NewIter()
 	}
 	if columns.UniqueIDs {
-		samples.Values = make(map[uint32]struct{}, len(v.UniqueIDs.At(row)))
-		for _, id := range v.UniqueIDs.At(row) {
-			samples.Values[id] = struct{}{}
+		it.uniqueIDs = v.UniqueIDs.NewIter()
+	}
+	return it
+}
+
+type samplesIter struct {
+	values    *AggValues
+	totals    Iter[int64]
+	notExists Iter[int64]
+	sums      Iter[float64]
+	mins      Iter[float64]
+	maxs      Iter[float64]
+	quantiles Iter[[]float64]
+	uniqueIDs Iter[[]uint32]
+	samples   SamplesContainer
+}
+
+func (it *samplesIter) Next() bool {
+	s := &it.samples
+	s.Total = 0
+	s.NotExists = 0
+	s.Sum = 0
+	s.Min = 0
+	s.Max = 0
+	s.Samples = s.Samples[:0]
+	if s.Values != nil {
+		clear(s.Values)
+	}
+	if it.totals != nil && it.totals.Next() {
+		s.Total = it.totals.Value()
+	}
+	if it.notExists != nil && it.notExists.Next() {
+		s.NotExists = it.notExists.Value()
+	}
+	if it.sums != nil && it.sums.Next() {
+		s.Sum = it.sums.Value()
+	}
+	if it.mins != nil && it.mins.Next() {
+		s.Min = it.mins.Value()
+	}
+	if it.maxs != nil && it.maxs.Next() {
+		s.Max = it.maxs.Value()
+	}
+	if it.quantiles != nil && it.quantiles.Next() {
+		s.Samples = append(s.Samples, it.quantiles.Value()...)
+	}
+	if it.uniqueIDs != nil && it.uniqueIDs.Next() {
+		if s.Values == nil {
+			s.Values = make(map[uint32]struct{})
+		}
+		for _, id := range it.uniqueIDs.Value() {
+			s.Values[id] = struct{}{}
 		}
 	}
-	return samples
+	return true
 }
 
-func NewAggValuesFromSamples(fn AggFunc, samples []SamplesContainer) AggValues {
-	values := newAggValues(fn, len(samples))
-	for i := range samples {
-		values.appendRow(&samples[i])
-	}
-	return values
+func (it *samplesIter) Samples() *SamplesContainer {
+	return &it.samples
 }
 
-func (v *AggValues) quantile(row int, quantile float64) float64 {
-	if quantile < 0 || quantile > 1 {
+func quantile(samples *SamplesContainer, q float64) float64 {
+	if q < 0 || q > 1 {
 		panic("BUG: invalid quantile")
 	}
-	samples := v.Quantiles.At(row)
-	if len(samples) == 0 {
+	values := samples.Samples
+	if len(values) == 0 {
 		return math.NaN()
 	}
-	if quantile == 0 {
-		return v.Mins.At(row)
+	if q == 0 {
+		return samples.Min
 	}
-	if quantile == 1 {
-		return v.Maxs.At(row)
+	if q == 1 {
+		return samples.Max
 	}
-	samples = slices.Clone(samples)
-	slices.Sort(samples)
-	index := int(float64(len(samples)-1)*quantile + 0.5)
-	return samples[index]
-}
-
-func (v *AggValues) uniqueCount(row int) int {
-	return len(v.UniqueIDs.At(row))
+	values = slices.Clone(values)
+	slices.Sort(values)
+	index := int(float64(len(values)-1)*q + 0.5)
+	return values[index]
 }
 
 func (v *AggValues) memUsage() int {

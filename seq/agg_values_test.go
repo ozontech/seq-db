@@ -44,8 +44,10 @@ func TestMergeMinUsesMinColumnOnly(t *testing.T) {
 	left.Merge([]AggregatableSamples{*right})
 
 	require.Equal(t, 1, left.Count())
-	require.Equal(t, int64(3), left.Values.Totals.At(0))
-	require.Equal(t, float64(2), left.Values.Mins.At(0))
+	samples := left.Values.NewSamplesIter()
+	samples.Next()
+	require.Equal(t, int64(3), samples.Samples().Total)
+	require.Equal(t, float64(2), samples.Samples().Min)
 	require.Zero(t, left.Values.Sums.Len())
 	require.Zero(t, left.Values.Maxs.Len())
 }
