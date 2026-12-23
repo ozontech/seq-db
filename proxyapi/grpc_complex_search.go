@@ -84,6 +84,10 @@ func aggregationArgsFromProto(aggs []*seqproxyapi.AggQuery) []seq.AggregateArgs 
 			Func:                 agg.Func.MustAggFunc(),
 			Quantiles:            agg.Quantiles,
 			SkipWithoutTimestamp: agg.Interval != nil,
+			AggLimit: seq.AggLimit{
+				Limit: agg.Limit,
+				Order: agg.Order.MustAggOrder(),
+			},
 		}
 	}
 	return args
@@ -195,6 +199,10 @@ func readAggregations(storesStream query.RecordProducer, out *query.Schema) []*s
 
 func shouldUseStreamSearch(useStreamSearch bool, req *seqproxyapi.ComplexSearchRequest) bool {
 	if !useStreamSearch {
+		return false
+	}
+	// TODO(cheb0) support converting limit complex search to stream search
+	if hasAggLimit(req.Aggs) {
 		return false
 	}
 	if (req.Hist != nil && req.Hist.Interval != "") || len(req.Aggs) > 1 {

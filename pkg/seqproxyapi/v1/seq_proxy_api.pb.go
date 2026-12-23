@@ -663,6 +663,8 @@ type AggQuery struct {
 	Func          AggFunc                `protobuf:"varint,4,opt,name=func,proto3,enum=seqproxyapi.v1.AggFunc" json:"func,omitempty"` // Function to apply on aggregated field.
 	Quantiles     []float64              `protobuf:"fixed64,5,rep,packed,name=quantiles,proto3" json:"quantiles,omitempty"`           // Field used only for `AGG_FUNC_QUANTILE`. Represents list of quantiles to calculate.
 	Interval      *string                `protobuf:"bytes,6,opt,name=interval,proto3,oneof" json:"interval,omitempty"`                // Field used only for time series.
+	Limit         uint32                 `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`
+	Order         Order                  `protobuf:"varint,9,opt,name=order,proto3,enum=seqproxyapi.v1.Order" json:"order,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -730,6 +732,20 @@ func (x *AggQuery) GetInterval() string {
 		return *x.Interval
 	}
 	return ""
+}
+
+func (x *AggQuery) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *AggQuery) GetOrder() Order {
+	if x != nil {
+		return x.Order
+	}
+	return Order_ORDER_DESC
 }
 
 // Histogram query
@@ -3475,13 +3491,15 @@ const file_seqproxyapi_v1_seq_proxy_api_proto_rawDesc = "" +
 	"\aexplain\x18\x04 \x01(\bR\aexplain\x12\x1e\n" +
 	"\n" +
 	"downsample\x18\x05 \x01(\rR\n" +
-	"downsample\"\xba\x01\n" +
+	"downsample\"\xfd\x01\n" +
 	"\bAggQuery\x12\x14\n" +
 	"\x05field\x18\x01 \x01(\tR\x05field\x12\x19\n" +
 	"\bgroup_by\x18\x03 \x01(\tR\agroupBy\x12+\n" +
 	"\x04func\x18\x04 \x01(\x0e2\x17.seqproxyapi.v1.AggFuncR\x04func\x12\x1c\n" +
 	"\tquantiles\x18\x05 \x03(\x01R\tquantiles\x12\x1f\n" +
-	"\binterval\x18\x06 \x01(\tH\x00R\binterval\x88\x01\x01B\v\n" +
+	"\binterval\x18\x06 \x01(\tH\x00R\binterval\x88\x01\x01\x12\x14\n" +
+	"\x05limit\x18\b \x01(\rR\x05limit\x12+\n" +
+	"\x05order\x18\t \x01(\x0e2\x15.seqproxyapi.v1.OrderR\x05orderB\v\n" +
 	"\t_intervalJ\x04\b\x02\x10\x03\"'\n" +
 	"\tHistQuery\x12\x1a\n" +
 	"\binterval\x18\x01 \x01(\tR\binterval\"\x99\x01\n" +
@@ -3820,109 +3838,110 @@ var file_seqproxyapi_v1_seq_proxy_api_proto_depIdxs = []int32{
 	56, // 4: seqproxyapi.v1.SearchQuery.from:type_name -> google.protobuf.Timestamp
 	56, // 5: seqproxyapi.v1.SearchQuery.to:type_name -> google.protobuf.Timestamp
 	1,  // 6: seqproxyapi.v1.AggQuery.func:type_name -> seqproxyapi.v1.AggFunc
-	57, // 7: seqproxyapi.v1.ExplainEntry.duration:type_name -> google.protobuf.Duration
-	13, // 8: seqproxyapi.v1.ExplainEntry.children:type_name -> seqproxyapi.v1.ExplainEntry
-	10, // 9: seqproxyapi.v1.SearchRequest.query:type_name -> seqproxyapi.v1.SearchQuery
-	2,  // 10: seqproxyapi.v1.SearchRequest.order:type_name -> seqproxyapi.v1.Order
-	10, // 11: seqproxyapi.v1.ComplexSearchRequest.query:type_name -> seqproxyapi.v1.SearchQuery
-	11, // 12: seqproxyapi.v1.ComplexSearchRequest.aggs:type_name -> seqproxyapi.v1.AggQuery
-	12, // 13: seqproxyapi.v1.ComplexSearchRequest.hist:type_name -> seqproxyapi.v1.HistQuery
-	2,  // 14: seqproxyapi.v1.ComplexSearchRequest.order:type_name -> seqproxyapi.v1.Order
-	7,  // 15: seqproxyapi.v1.SearchResponse.docs:type_name -> seqproxyapi.v1.Document
-	6,  // 16: seqproxyapi.v1.SearchResponse.error:type_name -> seqproxyapi.v1.Error
-	7,  // 17: seqproxyapi.v1.ComplexSearchResponse.docs:type_name -> seqproxyapi.v1.Document
-	8,  // 18: seqproxyapi.v1.ComplexSearchResponse.aggs:type_name -> seqproxyapi.v1.Aggregation
-	9,  // 19: seqproxyapi.v1.ComplexSearchResponse.hist:type_name -> seqproxyapi.v1.Histogram
-	6,  // 20: seqproxyapi.v1.ComplexSearchResponse.error:type_name -> seqproxyapi.v1.Error
-	13, // 21: seqproxyapi.v1.ComplexSearchResponse.explain:type_name -> seqproxyapi.v1.ExplainEntry
-	57, // 22: seqproxyapi.v1.StartAsyncSearchRequest.retention:type_name -> google.protobuf.Duration
-	10, // 23: seqproxyapi.v1.StartAsyncSearchRequest.query:type_name -> seqproxyapi.v1.SearchQuery
-	11, // 24: seqproxyapi.v1.StartAsyncSearchRequest.aggs:type_name -> seqproxyapi.v1.AggQuery
-	12, // 25: seqproxyapi.v1.StartAsyncSearchRequest.hist:type_name -> seqproxyapi.v1.HistQuery
-	2,  // 26: seqproxyapi.v1.FetchAsyncSearchResultRequest.order:type_name -> seqproxyapi.v1.Order
-	3,  // 27: seqproxyapi.v1.FetchAsyncSearchResultResponse.status:type_name -> seqproxyapi.v1.AsyncSearchStatus
-	18, // 28: seqproxyapi.v1.FetchAsyncSearchResultResponse.request:type_name -> seqproxyapi.v1.StartAsyncSearchRequest
-	17, // 29: seqproxyapi.v1.FetchAsyncSearchResultResponse.response:type_name -> seqproxyapi.v1.ComplexSearchResponse
-	56, // 30: seqproxyapi.v1.FetchAsyncSearchResultResponse.started_at:type_name -> google.protobuf.Timestamp
-	56, // 31: seqproxyapi.v1.FetchAsyncSearchResultResponse.expires_at:type_name -> google.protobuf.Timestamp
-	56, // 32: seqproxyapi.v1.FetchAsyncSearchResultResponse.canceled_at:type_name -> google.protobuf.Timestamp
-	6,  // 33: seqproxyapi.v1.FetchAsyncSearchResultResponse.error:type_name -> seqproxyapi.v1.Error
-	56, // 34: seqproxyapi.v1.FetchAsyncSearchResultResponse.done_at:type_name -> google.protobuf.Timestamp
-	3,  // 35: seqproxyapi.v1.GetAsyncSearchesListRequest.status:type_name -> seqproxyapi.v1.AsyncSearchStatus
-	28, // 36: seqproxyapi.v1.GetAsyncSearchesListResponse.searches:type_name -> seqproxyapi.v1.AsyncSearchesListItem
-	6,  // 37: seqproxyapi.v1.GetAsyncSearchesListResponse.error:type_name -> seqproxyapi.v1.Error
-	3,  // 38: seqproxyapi.v1.AsyncSearchesListItem.status:type_name -> seqproxyapi.v1.AsyncSearchStatus
-	18, // 39: seqproxyapi.v1.AsyncSearchesListItem.request:type_name -> seqproxyapi.v1.StartAsyncSearchRequest
-	56, // 40: seqproxyapi.v1.AsyncSearchesListItem.started_at:type_name -> google.protobuf.Timestamp
-	56, // 41: seqproxyapi.v1.AsyncSearchesListItem.expires_at:type_name -> google.protobuf.Timestamp
-	56, // 42: seqproxyapi.v1.AsyncSearchesListItem.canceled_at:type_name -> google.protobuf.Timestamp
-	56, // 43: seqproxyapi.v1.AsyncSearchesListItem.done_at:type_name -> google.protobuf.Timestamp
-	10, // 44: seqproxyapi.v1.GetAggregationRequest.query:type_name -> seqproxyapi.v1.SearchQuery
-	11, // 45: seqproxyapi.v1.GetAggregationRequest.aggs:type_name -> seqproxyapi.v1.AggQuery
-	8,  // 46: seqproxyapi.v1.GetAggregationResponse.aggs:type_name -> seqproxyapi.v1.Aggregation
-	6,  // 47: seqproxyapi.v1.GetAggregationResponse.error:type_name -> seqproxyapi.v1.Error
-	10, // 48: seqproxyapi.v1.GetHistogramRequest.query:type_name -> seqproxyapi.v1.SearchQuery
-	12, // 49: seqproxyapi.v1.GetHistogramRequest.hist:type_name -> seqproxyapi.v1.HistQuery
-	9,  // 50: seqproxyapi.v1.GetHistogramResponse.hist:type_name -> seqproxyapi.v1.Histogram
-	6,  // 51: seqproxyapi.v1.GetHistogramResponse.error:type_name -> seqproxyapi.v1.Error
-	55, // 52: seqproxyapi.v1.FetchRequest.fields_filter:type_name -> seqproxyapi.v1.FetchRequest.FieldsFilter
-	56, // 53: seqproxyapi.v1.StatusResponse.oldest_storage_time:type_name -> google.protobuf.Timestamp
-	38, // 54: seqproxyapi.v1.StatusResponse.stores:type_name -> seqproxyapi.v1.StoreStatus
-	39, // 55: seqproxyapi.v1.StoreStatus.values:type_name -> seqproxyapi.v1.StoreStatusValues
-	56, // 56: seqproxyapi.v1.StoreStatusValues.oldest_time:type_name -> google.protobuf.Timestamp
-	10, // 57: seqproxyapi.v1.ExportRequest.query:type_name -> seqproxyapi.v1.SearchQuery
-	7,  // 58: seqproxyapi.v1.ExportResponse.doc:type_name -> seqproxyapi.v1.Document
-	44, // 59: seqproxyapi.v1.StreamSearchRequest.query:type_name -> seqproxyapi.v1.StreamSearchQuery
-	45, // 60: seqproxyapi.v1.StreamSearchRequest.control:type_name -> seqproxyapi.v1.StreamControl
-	56, // 61: seqproxyapi.v1.StreamSearchQuery.from:type_name -> google.protobuf.Timestamp
-	56, // 62: seqproxyapi.v1.StreamSearchQuery.to:type_name -> google.protobuf.Timestamp
-	4,  // 63: seqproxyapi.v1.StreamControl.action:type_name -> seqproxyapi.v1.ControlAction
-	47, // 64: seqproxyapi.v1.StreamSearchResponse.header:type_name -> seqproxyapi.v1.ResponseHeader
-	49, // 65: seqproxyapi.v1.StreamSearchResponse.data:type_name -> seqproxyapi.v1.ResponseData
-	52, // 66: seqproxyapi.v1.StreamSearchResponse.summary:type_name -> seqproxyapi.v1.ResponseSummary
-	48, // 67: seqproxyapi.v1.ResponseHeader.typing:type_name -> seqproxyapi.v1.Typing
-	5,  // 68: seqproxyapi.v1.Typing.type:type_name -> seqproxyapi.v1.DataType
-	50, // 69: seqproxyapi.v1.ResponseData.batch:type_name -> seqproxyapi.v1.RecordsBatch
-	51, // 70: seqproxyapi.v1.RecordsBatch.records:type_name -> seqproxyapi.v1.Record
-	6,  // 71: seqproxyapi.v1.ResponseSummary.error:type_name -> seqproxyapi.v1.Error
-	13, // 72: seqproxyapi.v1.ResponseSummary.explain:type_name -> seqproxyapi.v1.ExplainEntry
-	56, // 73: seqproxyapi.v1.Aggregation.Bucket.ts:type_name -> google.protobuf.Timestamp
-	56, // 74: seqproxyapi.v1.Histogram.Bucket.ts:type_name -> google.protobuf.Timestamp
-	14, // 75: seqproxyapi.v1.SeqProxyApi.Search:input_type -> seqproxyapi.v1.SearchRequest
-	15, // 76: seqproxyapi.v1.SeqProxyApi.ComplexSearch:input_type -> seqproxyapi.v1.ComplexSearchRequest
-	29, // 77: seqproxyapi.v1.SeqProxyApi.GetAggregation:input_type -> seqproxyapi.v1.GetAggregationRequest
-	31, // 78: seqproxyapi.v1.SeqProxyApi.GetHistogram:input_type -> seqproxyapi.v1.GetHistogramRequest
-	33, // 79: seqproxyapi.v1.SeqProxyApi.Fetch:input_type -> seqproxyapi.v1.FetchRequest
-	34, // 80: seqproxyapi.v1.SeqProxyApi.Mapping:input_type -> seqproxyapi.v1.MappingRequest
-	36, // 81: seqproxyapi.v1.SeqProxyApi.Status:input_type -> seqproxyapi.v1.StatusRequest
-	40, // 82: seqproxyapi.v1.SeqProxyApi.Export:input_type -> seqproxyapi.v1.ExportRequest
-	18, // 83: seqproxyapi.v1.SeqProxyApi.StartAsyncSearch:input_type -> seqproxyapi.v1.StartAsyncSearchRequest
-	20, // 84: seqproxyapi.v1.SeqProxyApi.FetchAsyncSearchResult:input_type -> seqproxyapi.v1.FetchAsyncSearchResultRequest
-	22, // 85: seqproxyapi.v1.SeqProxyApi.CancelAsyncSearch:input_type -> seqproxyapi.v1.CancelAsyncSearchRequest
-	24, // 86: seqproxyapi.v1.SeqProxyApi.DeleteAsyncSearch:input_type -> seqproxyapi.v1.DeleteAsyncSearchRequest
-	26, // 87: seqproxyapi.v1.SeqProxyApi.GetAsyncSearchesList:input_type -> seqproxyapi.v1.GetAsyncSearchesListRequest
-	41, // 88: seqproxyapi.v1.SeqProxyApi.ExportAsyncSearch:input_type -> seqproxyapi.v1.ExportAsyncSearchRequest
-	43, // 89: seqproxyapi.v1.SeqProxyApi.StreamSearch:input_type -> seqproxyapi.v1.StreamSearchRequest
-	16, // 90: seqproxyapi.v1.SeqProxyApi.Search:output_type -> seqproxyapi.v1.SearchResponse
-	17, // 91: seqproxyapi.v1.SeqProxyApi.ComplexSearch:output_type -> seqproxyapi.v1.ComplexSearchResponse
-	30, // 92: seqproxyapi.v1.SeqProxyApi.GetAggregation:output_type -> seqproxyapi.v1.GetAggregationResponse
-	32, // 93: seqproxyapi.v1.SeqProxyApi.GetHistogram:output_type -> seqproxyapi.v1.GetHistogramResponse
-	7,  // 94: seqproxyapi.v1.SeqProxyApi.Fetch:output_type -> seqproxyapi.v1.Document
-	35, // 95: seqproxyapi.v1.SeqProxyApi.Mapping:output_type -> seqproxyapi.v1.MappingResponse
-	37, // 96: seqproxyapi.v1.SeqProxyApi.Status:output_type -> seqproxyapi.v1.StatusResponse
-	42, // 97: seqproxyapi.v1.SeqProxyApi.Export:output_type -> seqproxyapi.v1.ExportResponse
-	19, // 98: seqproxyapi.v1.SeqProxyApi.StartAsyncSearch:output_type -> seqproxyapi.v1.StartAsyncSearchResponse
-	21, // 99: seqproxyapi.v1.SeqProxyApi.FetchAsyncSearchResult:output_type -> seqproxyapi.v1.FetchAsyncSearchResultResponse
-	23, // 100: seqproxyapi.v1.SeqProxyApi.CancelAsyncSearch:output_type -> seqproxyapi.v1.CancelAsyncSearchResponse
-	25, // 101: seqproxyapi.v1.SeqProxyApi.DeleteAsyncSearch:output_type -> seqproxyapi.v1.DeleteAsyncSearchResponse
-	27, // 102: seqproxyapi.v1.SeqProxyApi.GetAsyncSearchesList:output_type -> seqproxyapi.v1.GetAsyncSearchesListResponse
-	42, // 103: seqproxyapi.v1.SeqProxyApi.ExportAsyncSearch:output_type -> seqproxyapi.v1.ExportResponse
-	46, // 104: seqproxyapi.v1.SeqProxyApi.StreamSearch:output_type -> seqproxyapi.v1.StreamSearchResponse
-	90, // [90:105] is the sub-list for method output_type
-	75, // [75:90] is the sub-list for method input_type
-	75, // [75:75] is the sub-list for extension type_name
-	75, // [75:75] is the sub-list for extension extendee
-	0,  // [0:75] is the sub-list for field type_name
+	2,  // 7: seqproxyapi.v1.AggQuery.order:type_name -> seqproxyapi.v1.Order
+	57, // 8: seqproxyapi.v1.ExplainEntry.duration:type_name -> google.protobuf.Duration
+	13, // 9: seqproxyapi.v1.ExplainEntry.children:type_name -> seqproxyapi.v1.ExplainEntry
+	10, // 10: seqproxyapi.v1.SearchRequest.query:type_name -> seqproxyapi.v1.SearchQuery
+	2,  // 11: seqproxyapi.v1.SearchRequest.order:type_name -> seqproxyapi.v1.Order
+	10, // 12: seqproxyapi.v1.ComplexSearchRequest.query:type_name -> seqproxyapi.v1.SearchQuery
+	11, // 13: seqproxyapi.v1.ComplexSearchRequest.aggs:type_name -> seqproxyapi.v1.AggQuery
+	12, // 14: seqproxyapi.v1.ComplexSearchRequest.hist:type_name -> seqproxyapi.v1.HistQuery
+	2,  // 15: seqproxyapi.v1.ComplexSearchRequest.order:type_name -> seqproxyapi.v1.Order
+	7,  // 16: seqproxyapi.v1.SearchResponse.docs:type_name -> seqproxyapi.v1.Document
+	6,  // 17: seqproxyapi.v1.SearchResponse.error:type_name -> seqproxyapi.v1.Error
+	7,  // 18: seqproxyapi.v1.ComplexSearchResponse.docs:type_name -> seqproxyapi.v1.Document
+	8,  // 19: seqproxyapi.v1.ComplexSearchResponse.aggs:type_name -> seqproxyapi.v1.Aggregation
+	9,  // 20: seqproxyapi.v1.ComplexSearchResponse.hist:type_name -> seqproxyapi.v1.Histogram
+	6,  // 21: seqproxyapi.v1.ComplexSearchResponse.error:type_name -> seqproxyapi.v1.Error
+	13, // 22: seqproxyapi.v1.ComplexSearchResponse.explain:type_name -> seqproxyapi.v1.ExplainEntry
+	57, // 23: seqproxyapi.v1.StartAsyncSearchRequest.retention:type_name -> google.protobuf.Duration
+	10, // 24: seqproxyapi.v1.StartAsyncSearchRequest.query:type_name -> seqproxyapi.v1.SearchQuery
+	11, // 25: seqproxyapi.v1.StartAsyncSearchRequest.aggs:type_name -> seqproxyapi.v1.AggQuery
+	12, // 26: seqproxyapi.v1.StartAsyncSearchRequest.hist:type_name -> seqproxyapi.v1.HistQuery
+	2,  // 27: seqproxyapi.v1.FetchAsyncSearchResultRequest.order:type_name -> seqproxyapi.v1.Order
+	3,  // 28: seqproxyapi.v1.FetchAsyncSearchResultResponse.status:type_name -> seqproxyapi.v1.AsyncSearchStatus
+	18, // 29: seqproxyapi.v1.FetchAsyncSearchResultResponse.request:type_name -> seqproxyapi.v1.StartAsyncSearchRequest
+	17, // 30: seqproxyapi.v1.FetchAsyncSearchResultResponse.response:type_name -> seqproxyapi.v1.ComplexSearchResponse
+	56, // 31: seqproxyapi.v1.FetchAsyncSearchResultResponse.started_at:type_name -> google.protobuf.Timestamp
+	56, // 32: seqproxyapi.v1.FetchAsyncSearchResultResponse.expires_at:type_name -> google.protobuf.Timestamp
+	56, // 33: seqproxyapi.v1.FetchAsyncSearchResultResponse.canceled_at:type_name -> google.protobuf.Timestamp
+	6,  // 34: seqproxyapi.v1.FetchAsyncSearchResultResponse.error:type_name -> seqproxyapi.v1.Error
+	56, // 35: seqproxyapi.v1.FetchAsyncSearchResultResponse.done_at:type_name -> google.protobuf.Timestamp
+	3,  // 36: seqproxyapi.v1.GetAsyncSearchesListRequest.status:type_name -> seqproxyapi.v1.AsyncSearchStatus
+	28, // 37: seqproxyapi.v1.GetAsyncSearchesListResponse.searches:type_name -> seqproxyapi.v1.AsyncSearchesListItem
+	6,  // 38: seqproxyapi.v1.GetAsyncSearchesListResponse.error:type_name -> seqproxyapi.v1.Error
+	3,  // 39: seqproxyapi.v1.AsyncSearchesListItem.status:type_name -> seqproxyapi.v1.AsyncSearchStatus
+	18, // 40: seqproxyapi.v1.AsyncSearchesListItem.request:type_name -> seqproxyapi.v1.StartAsyncSearchRequest
+	56, // 41: seqproxyapi.v1.AsyncSearchesListItem.started_at:type_name -> google.protobuf.Timestamp
+	56, // 42: seqproxyapi.v1.AsyncSearchesListItem.expires_at:type_name -> google.protobuf.Timestamp
+	56, // 43: seqproxyapi.v1.AsyncSearchesListItem.canceled_at:type_name -> google.protobuf.Timestamp
+	56, // 44: seqproxyapi.v1.AsyncSearchesListItem.done_at:type_name -> google.protobuf.Timestamp
+	10, // 45: seqproxyapi.v1.GetAggregationRequest.query:type_name -> seqproxyapi.v1.SearchQuery
+	11, // 46: seqproxyapi.v1.GetAggregationRequest.aggs:type_name -> seqproxyapi.v1.AggQuery
+	8,  // 47: seqproxyapi.v1.GetAggregationResponse.aggs:type_name -> seqproxyapi.v1.Aggregation
+	6,  // 48: seqproxyapi.v1.GetAggregationResponse.error:type_name -> seqproxyapi.v1.Error
+	10, // 49: seqproxyapi.v1.GetHistogramRequest.query:type_name -> seqproxyapi.v1.SearchQuery
+	12, // 50: seqproxyapi.v1.GetHistogramRequest.hist:type_name -> seqproxyapi.v1.HistQuery
+	9,  // 51: seqproxyapi.v1.GetHistogramResponse.hist:type_name -> seqproxyapi.v1.Histogram
+	6,  // 52: seqproxyapi.v1.GetHistogramResponse.error:type_name -> seqproxyapi.v1.Error
+	55, // 53: seqproxyapi.v1.FetchRequest.fields_filter:type_name -> seqproxyapi.v1.FetchRequest.FieldsFilter
+	56, // 54: seqproxyapi.v1.StatusResponse.oldest_storage_time:type_name -> google.protobuf.Timestamp
+	38, // 55: seqproxyapi.v1.StatusResponse.stores:type_name -> seqproxyapi.v1.StoreStatus
+	39, // 56: seqproxyapi.v1.StoreStatus.values:type_name -> seqproxyapi.v1.StoreStatusValues
+	56, // 57: seqproxyapi.v1.StoreStatusValues.oldest_time:type_name -> google.protobuf.Timestamp
+	10, // 58: seqproxyapi.v1.ExportRequest.query:type_name -> seqproxyapi.v1.SearchQuery
+	7,  // 59: seqproxyapi.v1.ExportResponse.doc:type_name -> seqproxyapi.v1.Document
+	44, // 60: seqproxyapi.v1.StreamSearchRequest.query:type_name -> seqproxyapi.v1.StreamSearchQuery
+	45, // 61: seqproxyapi.v1.StreamSearchRequest.control:type_name -> seqproxyapi.v1.StreamControl
+	56, // 62: seqproxyapi.v1.StreamSearchQuery.from:type_name -> google.protobuf.Timestamp
+	56, // 63: seqproxyapi.v1.StreamSearchQuery.to:type_name -> google.protobuf.Timestamp
+	4,  // 64: seqproxyapi.v1.StreamControl.action:type_name -> seqproxyapi.v1.ControlAction
+	47, // 65: seqproxyapi.v1.StreamSearchResponse.header:type_name -> seqproxyapi.v1.ResponseHeader
+	49, // 66: seqproxyapi.v1.StreamSearchResponse.data:type_name -> seqproxyapi.v1.ResponseData
+	52, // 67: seqproxyapi.v1.StreamSearchResponse.summary:type_name -> seqproxyapi.v1.ResponseSummary
+	48, // 68: seqproxyapi.v1.ResponseHeader.typing:type_name -> seqproxyapi.v1.Typing
+	5,  // 69: seqproxyapi.v1.Typing.type:type_name -> seqproxyapi.v1.DataType
+	50, // 70: seqproxyapi.v1.ResponseData.batch:type_name -> seqproxyapi.v1.RecordsBatch
+	51, // 71: seqproxyapi.v1.RecordsBatch.records:type_name -> seqproxyapi.v1.Record
+	6,  // 72: seqproxyapi.v1.ResponseSummary.error:type_name -> seqproxyapi.v1.Error
+	13, // 73: seqproxyapi.v1.ResponseSummary.explain:type_name -> seqproxyapi.v1.ExplainEntry
+	56, // 74: seqproxyapi.v1.Aggregation.Bucket.ts:type_name -> google.protobuf.Timestamp
+	56, // 75: seqproxyapi.v1.Histogram.Bucket.ts:type_name -> google.protobuf.Timestamp
+	14, // 76: seqproxyapi.v1.SeqProxyApi.Search:input_type -> seqproxyapi.v1.SearchRequest
+	15, // 77: seqproxyapi.v1.SeqProxyApi.ComplexSearch:input_type -> seqproxyapi.v1.ComplexSearchRequest
+	29, // 78: seqproxyapi.v1.SeqProxyApi.GetAggregation:input_type -> seqproxyapi.v1.GetAggregationRequest
+	31, // 79: seqproxyapi.v1.SeqProxyApi.GetHistogram:input_type -> seqproxyapi.v1.GetHistogramRequest
+	33, // 80: seqproxyapi.v1.SeqProxyApi.Fetch:input_type -> seqproxyapi.v1.FetchRequest
+	34, // 81: seqproxyapi.v1.SeqProxyApi.Mapping:input_type -> seqproxyapi.v1.MappingRequest
+	36, // 82: seqproxyapi.v1.SeqProxyApi.Status:input_type -> seqproxyapi.v1.StatusRequest
+	40, // 83: seqproxyapi.v1.SeqProxyApi.Export:input_type -> seqproxyapi.v1.ExportRequest
+	18, // 84: seqproxyapi.v1.SeqProxyApi.StartAsyncSearch:input_type -> seqproxyapi.v1.StartAsyncSearchRequest
+	20, // 85: seqproxyapi.v1.SeqProxyApi.FetchAsyncSearchResult:input_type -> seqproxyapi.v1.FetchAsyncSearchResultRequest
+	22, // 86: seqproxyapi.v1.SeqProxyApi.CancelAsyncSearch:input_type -> seqproxyapi.v1.CancelAsyncSearchRequest
+	24, // 87: seqproxyapi.v1.SeqProxyApi.DeleteAsyncSearch:input_type -> seqproxyapi.v1.DeleteAsyncSearchRequest
+	26, // 88: seqproxyapi.v1.SeqProxyApi.GetAsyncSearchesList:input_type -> seqproxyapi.v1.GetAsyncSearchesListRequest
+	41, // 89: seqproxyapi.v1.SeqProxyApi.ExportAsyncSearch:input_type -> seqproxyapi.v1.ExportAsyncSearchRequest
+	43, // 90: seqproxyapi.v1.SeqProxyApi.StreamSearch:input_type -> seqproxyapi.v1.StreamSearchRequest
+	16, // 91: seqproxyapi.v1.SeqProxyApi.Search:output_type -> seqproxyapi.v1.SearchResponse
+	17, // 92: seqproxyapi.v1.SeqProxyApi.ComplexSearch:output_type -> seqproxyapi.v1.ComplexSearchResponse
+	30, // 93: seqproxyapi.v1.SeqProxyApi.GetAggregation:output_type -> seqproxyapi.v1.GetAggregationResponse
+	32, // 94: seqproxyapi.v1.SeqProxyApi.GetHistogram:output_type -> seqproxyapi.v1.GetHistogramResponse
+	7,  // 95: seqproxyapi.v1.SeqProxyApi.Fetch:output_type -> seqproxyapi.v1.Document
+	35, // 96: seqproxyapi.v1.SeqProxyApi.Mapping:output_type -> seqproxyapi.v1.MappingResponse
+	37, // 97: seqproxyapi.v1.SeqProxyApi.Status:output_type -> seqproxyapi.v1.StatusResponse
+	42, // 98: seqproxyapi.v1.SeqProxyApi.Export:output_type -> seqproxyapi.v1.ExportResponse
+	19, // 99: seqproxyapi.v1.SeqProxyApi.StartAsyncSearch:output_type -> seqproxyapi.v1.StartAsyncSearchResponse
+	21, // 100: seqproxyapi.v1.SeqProxyApi.FetchAsyncSearchResult:output_type -> seqproxyapi.v1.FetchAsyncSearchResultResponse
+	23, // 101: seqproxyapi.v1.SeqProxyApi.CancelAsyncSearch:output_type -> seqproxyapi.v1.CancelAsyncSearchResponse
+	25, // 102: seqproxyapi.v1.SeqProxyApi.DeleteAsyncSearch:output_type -> seqproxyapi.v1.DeleteAsyncSearchResponse
+	27, // 103: seqproxyapi.v1.SeqProxyApi.GetAsyncSearchesList:output_type -> seqproxyapi.v1.GetAsyncSearchesListResponse
+	42, // 104: seqproxyapi.v1.SeqProxyApi.ExportAsyncSearch:output_type -> seqproxyapi.v1.ExportResponse
+	46, // 105: seqproxyapi.v1.SeqProxyApi.StreamSearch:output_type -> seqproxyapi.v1.StreamSearchResponse
+	91, // [91:106] is the sub-list for method output_type
+	76, // [76:91] is the sub-list for method input_type
+	76, // [76:76] is the sub-list for extension type_name
+	76, // [76:76] is the sub-list for extension extendee
+	0,  // [0:76] is the sub-list for field type_name
 }
 
 func init() { file_seqproxyapi_v1_seq_proxy_api_proto_init() }

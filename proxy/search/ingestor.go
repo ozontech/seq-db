@@ -181,7 +181,7 @@ func (si *Ingestor) Search(
 		Histogram: make(map[seq.MID]uint64),
 		Aggs:      aggs,
 	}
-	seq.MergeQPRs(qpr, qprs, sr.Offset+sr.Size, sr.Interval, sr.Order)
+	seq.MergeQPRs(qpr, qprs, sr.Offset+sr.Size, sr.Interval, sr.Order, aggregateArgsFromAggQ(sr.AggQ))
 	mergeDuration := time.Since(t)
 	if len(qpr.Errors) > 0 {
 		for _, errSource := range qpr.Errors {
@@ -228,6 +228,21 @@ func (si *Ingestor) Search(
 	}
 
 	return qpr, docsStream, stats, partialRespErr
+}
+
+func aggregateArgsFromAggQ(aggs []AggQuery) []seq.AggregateArgs {
+	args := make([]seq.AggregateArgs, len(aggs))
+	for i, agg := range aggs {
+		args[i] = seq.AggregateArgs{
+			Func:      agg.Func,
+			Quantiles: agg.Quantiles,
+			AggLimit: seq.AggLimit{
+				Limit: agg.Limit,
+				Order: agg.Order,
+			},
+		}
+	}
+	return args
 }
 
 // tryParseFieldsFilter tries to parse seq-ql query to extract fields/remove pipe.
