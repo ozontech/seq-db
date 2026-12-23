@@ -1489,28 +1489,25 @@ func sortedAggBins(agg seq.AggregatableSamples) []aggBinRow {
 	if agg.MIDs != nil {
 		mids = agg.MIDs.NewIter()
 	}
-	samples := agg.Values[0].NewSamplesIter()
+	rows := agg.Values[0].NewAggBinIter()
 	for tokens.Next() {
 		mid := seq.MID(consts.DummyMID)
 		if mids != nil {
 			mids.Next()
 			mid = seq.MID(mids.Value())
 		}
-		samples.Next()
-		s := samples.Samples()
+		rows.Next()
+		row := rows.Row()
 		bin := aggBinRow{
 			token:   string(tokens.Value()),
 			mid:     mid,
-			total:   s.Total,
-			sum:     s.Sum,
-			min:     s.Min,
-			max:     s.Max,
-			samples: append([]float64(nil), s.Samples...),
+			total:   row.Total,
+			sum:     row.Sum,
+			min:     row.Min,
+			max:     row.Max,
+			samples: append([]float64(nil), row.Quantiles...),
 		}
-		for id := range s.Values {
-			bin.uniqueIDs = append(bin.uniqueIDs, id)
-		}
-		slices.Sort(bin.uniqueIDs)
+		bin.uniqueIDs = append(bin.uniqueIDs, row.UniqueIDs...)
 		bins = append(bins, bin)
 	}
 	slices.SortFunc(bins, func(a, b aggBinRow) int {
@@ -3289,7 +3286,7 @@ func aggTotal(agg seq.AggregatableSamples, token string) int64 {
 	return findAggBin(agg, seq.AggBin{Token: token}).Total
 }
 
-func findAggBin(agg seq.AggregatableSamples, bin seq.AggBin) *seq.SamplesContainer {
+func findAggBin(agg seq.AggregatableSamples, bin seq.AggBin) *seq.AggRow {
 	if len(agg.Tokens) != 1 {
 		return nil
 	}
@@ -3299,14 +3296,14 @@ func findAggBin(agg seq.AggregatableSamples, bin seq.AggBin) *seq.SamplesContain
 	if agg.MIDs != nil {
 		mids = agg.MIDs.NewIter()
 	}
-	samples := agg.Values[0].NewSamplesIter()
+	rows := agg.Values[0].NewAggBinIter()
 	for tokens.Next() {
 		mid := seq.MID(consts.DummyMID)
 		if mids != nil {
 			mids.Next()
 			mid = seq.MID(mids.Value())
 		}
-		samples.Next()
+		rows.Next()
 		c := 0
 		if bin.MID < mid {
 			c = -1
@@ -3320,7 +3317,7 @@ func findAggBin(agg seq.AggregatableSamples, bin seq.AggBin) *seq.SamplesContain
 			break
 		}
 		if c == 0 {
-			return samples.Samples()
+			return rows.Row()
 		}
 	}
 	return nil

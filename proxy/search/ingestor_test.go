@@ -22,6 +22,14 @@ import (
 	"github.com/ozontech/seq-db/seq"
 )
 
+func aggValuesFromRows(fn seq.AggFunc, rows ...seq.AggRow) seq.AggValues {
+	agg := seq.NewAggregatableSamples(fn, 1, len(rows))
+	for _, row := range rows {
+		agg.AppendRows([]string{""}, consts.DummyMID, []seq.AggRow{row})
+	}
+	return agg.Values[0]
+}
+
 func TestAggMin(t *testing.T) {
 	searchIngestor := NewIngestor(Config{}, map[string]storeapi.StoreApiClient{})
 	now, _ := time.Parse(time.RFC3339, "2050-01-01T10:00:00.000Z")
@@ -222,7 +230,7 @@ func TestAggValuesToQPR(t *testing.T) {
 		}
 		mids := seq.NewInt64Column(1)
 		mids.Append(1)
-		slotValues := seq.NewAggValuesFromSamples(seq.AggFuncSum, []seq.SamplesContainer{{}})
+		slotValues := aggValuesFromRows(seq.AggFuncSum, seq.AggRow{})
 		encoded := &storeapi.SearchResponse_AggValues{
 			Tokens: [][]byte{tokens.Pack()},
 			Mids:   mids.Pack(),
@@ -259,15 +267,15 @@ func TestAggValuesToQPRAllColumns(t *testing.T) {
 		t.Run(fn.String(), func(t *testing.T) {
 			tokens := seq.NewStringColumn(1)
 			tokens.Append([]byte("a"))
-			values := seq.NewAggValuesFromSamples(fn, []seq.SamplesContainer{{
+			values := aggValuesFromRows(fn, seq.AggRow{
 				Total:     1,
 				NotExists: 2,
 				Sum:       3,
 				Min:       4,
 				Max:       5,
-				Samples:   []float64{6},
-				Values:    map[uint32]struct{}{7: {}},
-			}})
+				Quantiles: []float64{6},
+				UniqueIDs: []uint32{7},
+			})
 			encoded := &storeapi.SearchResponse_AggValues{
 				Tokens: [][]byte{tokens.Pack()},
 				Fields: []*storeapi.SearchResponse_AggFieldValues{{
@@ -352,9 +360,9 @@ func TestAggValuesToQPRCompressedValuesPool(t *testing.T) {
 	tokens := seq.NewStringColumn(1)
 	tokens.Append([]byte("svc"))
 	agg := seq.NewAggregatableSamples(seq.AggFuncUniqueCount, 1, 1)
-	agg.AppendSamples([]string{"svc"}, consts.DummyMID, []seq.SamplesContainer{{
-		Total:  2,
-		Values: map[uint32]struct{}{0: {}, 1: {}},
+	agg.AppendRows([]string{"svc"}, consts.DummyMID, []seq.AggRow{{
+		Total:     2,
+		UniqueIDs: []uint32{0, 1},
 	}})
 	agg.Values[0].ValuesPool = seq.NewValuesPool([]string{"pod-a", "pod-b"})
 	qpr := &seq.QPR{Aggs: []seq.AggregatableSamples{*agg}}
@@ -461,11 +469,11 @@ func TestResponseToQPRLegacyAggregation(t *testing.T) {
 	require.Equal(t, []string{"a", "b", "z"}, tokens)
 
 	mids := agg.MIDs.NewIter()
-	samples := agg.Values[0].NewSamplesIter()
-	samples.Next()
+	rows := agg.Values[0].NewAggBinIter()
+	rows.Next()
 	mids.Next()
 	require.Equal(t, seq.MID(now.UnixNano()), seq.MID(mids.Value()))
-	require.Equal(t, map[uint32]struct{}{3: {}}, samples.Samples().Values)
+	require.Equal(t, []uint32{3}, rows.Row().UniqueIDs)
 	mids.Next()
 	mids.Next()
 	require.Equal(t, seq.MID(now.Add(-time.Minute).UnixNano()), seq.MID(mids.Value()))

@@ -216,8 +216,8 @@ func marshalLegacyAggregatableSamples(s seq.AggregatableSamples, dst []byte, ver
 	if s.MIDs != nil {
 		mids = s.MIDs.NewIter()
 	}
-	samples := s.Values[0].NewSamplesIter()
-	samples.Next()
+	bins := s.Values[0].NewAggBinIter()
+	bins.Next()
 	for range rows {
 		var token string
 		if tokens.Next() {
@@ -233,22 +233,22 @@ func marshalLegacyAggregatableSamples(s seq.AggregatableSamples, dst []byte, ver
 		dst = binary.AppendVarint(dst, delta)
 		dst = binary.AppendUvarint(dst, uint64(len(sample.Token)))
 		dst = append(dst, sample.Token...)
-		dst = marshalLegacySamplesContainer(samples.Samples(), dst)
-		samples.Next()
+		dst = marshalLegacyAggRow(bins.Row(), dst)
+		bins.Next()
 	}
 	dst = be.AppendUint64(dst, uint64(s.NotExists))
 	return dst
 }
 
-func marshalLegacySamplesContainer(h *seq.SamplesContainer, dst []byte) []byte {
-	dst = be.AppendUint64(dst, math.Float64bits(h.Min))
-	dst = be.AppendUint64(dst, math.Float64bits(h.Max))
-	dst = be.AppendUint64(dst, math.Float64bits(h.Sum))
-	dst = binary.AppendUvarint(dst, uint64(h.Total))
-	dst = binary.AppendUvarint(dst, uint64(h.NotExists))
+func marshalLegacyAggRow(row *seq.AggRow, dst []byte) []byte {
+	dst = be.AppendUint64(dst, math.Float64bits(row.Min))
+	dst = be.AppendUint64(dst, math.Float64bits(row.Max))
+	dst = be.AppendUint64(dst, math.Float64bits(row.Sum))
+	dst = binary.AppendUvarint(dst, uint64(row.Total))
+	dst = binary.AppendUvarint(dst, uint64(row.NotExists))
 
-	dst = binary.AppendUvarint(dst, uint64(len(h.Samples)))
-	for _, v := range h.Samples {
+	dst = binary.AppendUvarint(dst, uint64(len(row.Quantiles)))
+	for _, v := range row.Quantiles {
 		dst = be.AppendUint64(dst, math.Float64bits(v))
 	}
 	return dst
@@ -267,21 +267,21 @@ func TestQPRVersion1Compatibility(t *testing.T) {
 			seq.MID(1761812502573): 433,
 			seq.MID(1761812502463): 743,
 		},
-		Aggs: []seq.AggregatableSamples{{
-			Tokens: []seq.Column[[]byte]{stringColumn("_not_exists", "seq-db store", "seq-db store")},
-			MIDs: midsColumn(
-				consts.DummyMID,
-				seq.MID(1761812502456),
-				seq.MID(1761812502953),
+		Aggs: []seq.AggregatableSamples{
+			testAgg(seq.AggFuncQuantile, 1,
+				testAggRow{tokens: []string{"_not_exists"}, total: 1},
+				testAggRow{
+					tokens: []string{"seq-db store"}, mid: seq.MID(1761812502456),
+					total: 2, notExists: 3, sum: 544, min: 2, max: 6, samples: []float64{324},
+				},
+				testAggRow{
+					tokens: []string{"seq-db store"}, mid: seq.MID(1761812502953),
+					total: 1, notExists: 7, sum: 794, min: 3, max: 5, samples: []float64{324},
+				},
 			),
-			Values: []seq.AggValues{seq.NewAggValuesFromSamples(seq.AggFuncQuantile, []seq.SamplesContainer{
-				{Total: 1},
-				{Min: 2, Max: 6, Sum: 544, Total: 2, NotExists: 3, Samples: []float64{324}},
-				{Min: 3, Max: 5, Sum: 794, Total: 1, NotExists: 7, Samples: []float64{324}},
-			})},
-			NotExists: 5412,
-		}},
+		},
 	}
+	qpr.Aggs[0].NotExists = 5412
 
 	rawQPR := marshalLegacyQPR(&qpr, nil, qprBinVersion1)
 
@@ -327,13 +327,13 @@ func TestQPRSortsAggBins(t *testing.T) {
 
 	unsortedQPR := seq.QPR{
 		Histogram: map[seq.MID]uint64{},
-		Aggs: []seq.AggregatableSamples{{
-			Tokens: []seq.Column[[]byte]{stringColumn("b", "a", "a")},
-			MIDs:   midsColumn(2, 3, 1),
-			Values: []seq.AggValues{seq.NewAggValuesFromSamples(seq.AggFuncCount, []seq.SamplesContainer{
-				{}, {}, {},
-			})},
-		}},
+		Aggs: []seq.AggregatableSamples{
+			testAgg(seq.AggFuncCount, 1,
+				testAggRow{tokens: []string{"b"}, mid: 2},
+				testAggRow{tokens: []string{"a"}, mid: 3},
+				testAggRow{tokens: []string{"a"}, mid: 1},
+			),
+		},
 	}
 	rawQPR = slices.Clone(marshalLegacyQPR(&unsortedQPR, nil, qprBinVersion2))
 
@@ -448,10 +448,10 @@ func TestQPRVersion3MultiFieldAggregations(t *testing.T) {
 		{Field: "rps", Func: seq.AggFuncUniqueCount},
 	}
 	slots, _ := seq.PlanAggValueSlots(fields)
-	rows := [][]seq.SamplesContainer{
+	rows := [][]seq.AggRow{
 		{
 			{Total: 2, Min: 1, Max: 5, Sum: 6},
-			{Total: 2, Sum: 30, Values: map[uint32]struct{}{0: {}, 1: {}}},
+			{Total: 2, Sum: 30, UniqueIDs: []uint32{0, 1}},
 		},
 		{
 			{NotExists: 1},
@@ -460,7 +460,7 @@ func TestQPRVersion3MultiFieldAggregations(t *testing.T) {
 	expected := *seq.NewAggregatableSamplesSlots(slots, 1, len(rows))
 	for i, values := range rows {
 		token := string(rune('a' + i))
-		expected.AppendSamples([]string{token}, consts.DummyMID, values)
+		expected.AppendRows([]string{token}, consts.DummyMID, values)
 	}
 	expected.Values[1].ValuesPool = seq.NewValuesPool([]string{"10", "20"})
 	expected.NotExists = 3
@@ -525,8 +525,8 @@ func testAggRows(agg seq.AggregatableSamples) []testAggRow {
 		mids = agg.MIDs.NewIter()
 		mids.Next()
 	}
-	samples := agg.Values[0].NewSamplesIter()
-	samples.Next()
+	bins := agg.Values[0].NewAggBinIter()
+	bins.Next()
 	for range agg.Count() {
 		var mid seq.MID
 		if mids != nil {
@@ -537,22 +537,16 @@ func testAggRows(agg seq.AggregatableSamples) []testAggRow {
 		for i := range iters {
 			item.tokens = append(item.tokens, string(iters[i].Value()))
 		}
-		s := samples.Samples()
-		item.total = s.Total
-		item.notExists = s.NotExists
-		item.sum = s.Sum
-		item.min = s.Min
-		item.max = s.Max
-		item.samples = append([]float64(nil), s.Samples...)
-		if s.Values != nil {
-			item.uniqueIDs = make([]uint32, 0, len(s.Values))
-			for id := range s.Values {
-				item.uniqueIDs = append(item.uniqueIDs, id)
-			}
-			slices.Sort(item.uniqueIDs)
-		}
+		row := bins.Row()
+		item.total = row.Total
+		item.notExists = row.NotExists
+		item.sum = row.Sum
+		item.min = row.Min
+		item.max = row.Max
+		item.samples = append([]float64(nil), row.Quantiles...)
+		item.uniqueIDs = append([]uint32(nil), row.UniqueIDs...)
 		rows = append(rows, item)
-		samples.Next()
+		bins.Next()
 		for i := range iters {
 			iters[i].Next()
 		}
@@ -599,22 +593,6 @@ func getRandomQPR(size int) seq.QPR {
 		Total:     uint64(size),
 		Errors:    errs,
 	}
-}
-
-func stringColumn(values ...string) seq.Column[[]byte] {
-	column := seq.NewStringColumn(len(values))
-	for _, value := range values {
-		column.Append([]byte(value))
-	}
-	return column
-}
-
-func midsColumn(values ...seq.MID) seq.Column[int64] {
-	column := seq.NewInt64Column(len(values))
-	for _, value := range values {
-		column.Append(int64(value))
-	}
-	return column
 }
 
 func stringColumnValues(column seq.Column[[]byte]) []string {

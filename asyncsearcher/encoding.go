@@ -696,7 +696,7 @@ func readBool(src []byte) (bool, []byte, error) {
 
 func unmarshalAggregatableSamplesV1V2(q *seq.AggregatableSamples, src []byte, version qprBinVersion, aggFunc seq.AggFunc) ([]byte, error) {
 	aggs := be.Uint64(src)
-	bins := make([]seq.AggBinSamples, aggs)
+	bins := make([]seq.AggBinRow, aggs)
 	src = src[8:]
 	prev := int64(0)
 	for i := range bins {
@@ -719,7 +719,7 @@ func unmarshalAggregatableSamplesV1V2(q *seq.AggregatableSamples, src []byte, ve
 		token := string(src[:v])
 		src = src[v:]
 
-		tail, err := unmarshalSamplesContainer(&bins[i].Samples, src)
+		tail, err := unmarshalAggRow(&bins[i].Row, src)
 		if err != nil {
 			return nil, err
 		}
@@ -730,10 +730,10 @@ func unmarshalAggregatableSamplesV1V2(q *seq.AggregatableSamples, src []byte, ve
 		}
 		bins[i].Bin = seq.AggBin{MID: seq.MID(mid), Token: token}
 	}
-	seq.SortAggBinSamples(bins)
+	seq.SortAggBinRows(bins)
 	*q = *seq.NewAggregatableSamples(aggFunc, 1, len(bins))
 	for i := range bins {
-		q.AppendSamples([]string{bins[i].Bin.Token}, bins[i].Bin.MID, []seq.SamplesContainer{bins[i].Samples})
+		q.AppendRows([]string{bins[i].Bin.Token}, bins[i].Bin.MID, []seq.AggRow{bins[i].Row})
 	}
 
 	q.NotExists = int64(be.Uint64(src))
@@ -742,15 +742,15 @@ func unmarshalAggregatableSamplesV1V2(q *seq.AggregatableSamples, src []byte, ve
 	return src, nil
 }
 
-func unmarshalSamplesContainer(s *seq.SamplesContainer, src []byte) ([]byte, error) {
+func unmarshalAggRow(row *seq.AggRow, src []byte) ([]byte, error) {
 	if len(src) < 27 {
 		return src, fmt.Errorf("histogram size too low")
 	}
-	s.Min = math.Float64frombits(be.Uint64(src))
+	row.Min = math.Float64frombits(be.Uint64(src))
 	src = src[8:]
-	s.Max = math.Float64frombits(be.Uint64(src))
+	row.Max = math.Float64frombits(be.Uint64(src))
 	src = src[8:]
-	s.Sum = math.Float64frombits(be.Uint64(src))
+	row.Sum = math.Float64frombits(be.Uint64(src))
 	src = src[8:]
 
 	v, n := binary.Uvarint(src)
@@ -758,24 +758,24 @@ func unmarshalSamplesContainer(s *seq.SamplesContainer, src []byte) ([]byte, err
 	if n <= 0 {
 		return src, fmt.Errorf("malformed total: %d", n)
 	}
-	s.Total = int64(v)
+	row.Total = int64(v)
 
 	v, n = binary.Uvarint(src)
 	src = src[n:]
 	if n <= 0 {
 		return src, fmt.Errorf("malformed not_exists: %d", n)
 	}
-	s.NotExists = int64(v)
+	row.NotExists = int64(v)
 
 	samples, n := binary.Uvarint(src)
 	if n <= 0 {
 		return src, fmt.Errorf("malformed samples length: %d", n)
 	}
 	src = src[n:]
-	s.Samples = slices.Grow(s.Samples[:0], int(samples))
+	row.Quantiles = slices.Grow(row.Quantiles[:0], int(samples))
 	for i := 0; i < int(samples); i++ {
 		v := math.Float64frombits(be.Uint64(src))
-		s.Samples = append(s.Samples, v)
+		row.Quantiles = append(row.Quantiles, v)
 		src = src[8:]
 	}
 	return src, nil

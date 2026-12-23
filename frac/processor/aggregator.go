@@ -146,18 +146,39 @@ func (n *TwoSourceAggregator) Aggregate() (seq.AggregatableSamples, error) {
 	for i := range result.Values {
 		result.Values[i].ValuesPool = seq.NewValuesPool(pool.values[i])
 	}
-	samples := make([]seq.SamplesContainer, slotCnt)
+	rows := make([]seq.AggRow, slotCnt)
 	for i := range sortedBins {
-		for k := range samples {
-			samples[k] = *bins[sortedBins[i]][k]
+		for k := range rows {
+			rows[k] = aggRowFromSamples(bins[sortedBins[i]][k])
 		}
-		result.AppendSamples([]string{sortedBins[i].Token}, sortedBins[i].MID, samples)
+		result.AppendRows([]string{sortedBins[i].Token}, sortedBins[i].MID, rows)
 	}
 	for i := range result.Values {
 		seq.SortCompressValuePool(&result.Values[i])
 	}
 	result.NotExists = n.groupNotExists
 	return *result, nil
+}
+
+func aggRowFromSamples(samples *seq.SamplesContainer) seq.AggRow {
+	row := seq.AggRow{
+		Total:     samples.Total,
+		NotExists: samples.NotExists,
+		Sum:       samples.Sum,
+		Min:       samples.Min,
+		Max:       samples.Max,
+		Quantiles: samples.Samples,
+	}
+	if samples.Values == nil {
+		return row
+	}
+
+	row.UniqueIDs = make([]uint32, 0, len(samples.Values))
+	for id := range samples.Values {
+		row.UniqueIDs = append(row.UniqueIDs, id)
+	}
+	slices.Sort(row.UniqueIDs)
+	return row
 }
 
 func (n *TwoSourceAggregator) Release() {
@@ -446,7 +467,7 @@ func sortAggBinCounts(rows []aggBinCount) {
 func aggSamplesFromCounts(rows []aggBinCount) seq.AggregatableSamples {
 	result := seq.NewAggregatableSamples(seq.AggFuncCount, 1, len(rows))
 	for i := range rows {
-		result.AppendSamples([]string{rows[i].Token}, rows[i].MID, []seq.SamplesContainer{{Total: rows[i].count}})
+		result.AppendRows([]string{rows[i].Token}, rows[i].MID, []seq.AggRow{{Total: rows[i].count}})
 	}
 	return *result
 }
@@ -786,7 +807,7 @@ func (n *SingleSourceUniqueAggregator) Aggregate() (seq.AggregatableSamples, err
 
 	result := seq.NewAggregatableSamples(seq.AggFuncUnique, 1, len(tokens))
 	for _, token := range tokens {
-		result.AppendSamples([]string{token}, consts.DummyMID, []seq.SamplesContainer{{}})
+		result.AppendRows([]string{token}, consts.DummyMID, []seq.AggRow{{}})
 	}
 	result.NotExists = n.notExists
 	return *result, nil
@@ -867,7 +888,7 @@ func (n *SingleSourceHistogramAggregator) Aggregate() (seq.AggregatableSamples, 
 
 	result := seq.NewAggregatableSamples(n.aggFunc, 1, len(bins))
 	for i := range bins {
-		result.AppendSamples([]string{bins[i].Token}, bins[i].MID, []seq.SamplesContainer{*n.histogram[bins[i].MID]})
+		result.AppendRows([]string{bins[i].Token}, bins[i].MID, []seq.AggRow{aggRowFromSamples(n.histogram[bins[i].MID])})
 	}
 	return *result, nil
 }

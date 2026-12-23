@@ -151,8 +151,8 @@ func aggRows(agg AggregatableSamples) []testAggRow {
 		mids = agg.MIDs.NewIter()
 		mids.Next()
 	}
-	samples := agg.Values[0].NewSamplesIter()
-	samples.Next()
+	bins := agg.Values[0].NewAggBinIter()
+	bins.Next()
 	for idx := 0; idx < agg.Count(); idx++ {
 		next := true
 		for i := range iters {
@@ -169,21 +169,15 @@ func aggRows(agg AggregatableSamples) []testAggRow {
 		for i := range iters {
 			item.tokens = append(item.tokens, string(iters[i].Value()))
 		}
-		s := samples.Samples()
-		item.total = s.Total
-		item.notExists = s.NotExists
-		item.sum = s.Sum
-		item.min = s.Min
-		item.max = s.Max
-		item.samples = append([]float64(nil), s.Samples...)
-		if s.Values != nil {
-			item.uniqueIDs = make([]uint32, 0, len(s.Values))
-			for id := range s.Values {
-				item.uniqueIDs = append(item.uniqueIDs, id)
-			}
-			slices.Sort(item.uniqueIDs)
-		}
-		samples.Next()
+		row := bins.Row()
+		item.total = row.Total
+		item.notExists = row.NotExists
+		item.sum = row.Sum
+		item.min = row.Min
+		item.max = row.Max
+		item.samples = append([]float64(nil), row.Quantiles...)
+		item.uniqueIDs = append([]uint32(nil), row.UniqueIDs...)
+		bins.Next()
 		rows = append(rows, item)
 	}
 	return rows
@@ -1307,7 +1301,7 @@ func TestMultiColumnAggregatableSamplesOrder(t *testing.T) {
 type multiAggRow struct {
 	tokens []string
 	mid    MID
-	values []SamplesContainer
+	values []AggRow
 }
 
 func testMultiAgg(fields []AggFieldArg, rows ...multiAggRow) AggregatableSamples {
@@ -1318,7 +1312,7 @@ func testMultiAgg(fields []AggFieldArg, rows ...multiAggRow) AggregatableSamples
 	}
 	agg := NewAggregatableSamplesSlots(slots, tokenCnt, len(rows))
 	for _, row := range rows {
-		agg.AppendSamples(row.tokens, row.mid, row.values)
+		agg.AppendRows(row.tokens, row.mid, row.values)
 	}
 	return *agg
 }
@@ -1333,15 +1327,15 @@ func TestMultiFieldAggregateValues(t *testing.T) {
 		{Field: "rps", Func: AggFuncAvg},
 	}
 	agg := testMultiAgg(fields,
-		multiAggRow{tokens: []string{"a"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"a"}, values: []AggRow{
 			{Total: 1, Min: 2, Max: 5},
 			{Total: 2, Sum: 30},
 		}},
-		multiAggRow{tokens: []string{"b"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"b"}, values: []AggRow{
 			{NotExists: 1},
 			{Total: 2, Sum: 10},
 		}},
-		multiAggRow{tokens: []string{"c"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"c"}, values: []AggRow{
 			{Total: 1, Min: 1, Max: 1},
 			{NotExists: 2},
 		}},
@@ -1363,10 +1357,10 @@ func TestMultiFieldAggregateValues(t *testing.T) {
 func TestMultiFieldAggregateQuantileBounds(t *testing.T) {
 	fields := []AggFieldArg{{Field: "v", Func: AggFuncQuantile, Quantiles: []float64{0, 1}}}
 	agg := testMultiAgg(fields,
-		multiAggRow{tokens: []string{"a"}, values: []SamplesContainer{
-			{Total: 3, Min: 1, Max: 3, Samples: []float64{3, 1, 2}},
+		multiAggRow{tokens: []string{"a"}, values: []AggRow{
+			{Total: 3, Min: 1, Max: 3, Quantiles: []float64{3, 1, 2}},
 		}},
-		multiAggRow{tokens: []string{"b"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"b"}, values: []AggRow{
 			{NotExists: 2},
 		}},
 	)
@@ -1387,18 +1381,18 @@ func TestMultiFieldMergeSlots(t *testing.T) {
 		{Field: "rps", Func: AggFuncAvg},
 	}
 	left := testMultiAgg(fields,
-		multiAggRow{tokens: []string{"a"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"a"}, values: []AggRow{
 			{Total: 1, Min: 2, Max: 5},
 			{Total: 2, Sum: 30},
 		}},
-		multiAggRow{tokens: []string{"b"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"b"}, values: []AggRow{
 			{NotExists: 1},
 			{Total: 1, Sum: 10},
 		}},
 	)
 	left.NotExists = 1
 	right := testMultiAgg(fields,
-		multiAggRow{tokens: []string{"a"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"a"}, values: []AggRow{
 			{Total: 1, Min: 7, Max: 7},
 			{Total: 1, Sum: 10},
 		}},
@@ -1442,15 +1436,15 @@ func TestMultiFieldMergeLimitOrderBy(t *testing.T) {
 	}
 	newAgg := func() AggregatableSamples {
 		return testMultiAgg(fields,
-			multiAggRow{tokens: []string{"a"}, values: []SamplesContainer{
+			multiAggRow{tokens: []string{"a"}, values: []AggRow{
 				{Total: 1, Min: 10, Max: 10},
 				{Total: 2, Sum: 30},
 			}},
-			multiAggRow{tokens: []string{"b"}, values: []SamplesContainer{
+			multiAggRow{tokens: []string{"b"}, values: []AggRow{
 				{Total: 1, Min: 20, Max: 20},
 				{Total: 2, Sum: 80},
 			}},
-			multiAggRow{tokens: []string{"c"}, values: []SamplesContainer{
+			multiAggRow{tokens: []string{"c"}, values: []AggRow{
 				{Total: 1, Min: 30, Max: 30},
 				{Total: 2, Sum: 10},
 			}},
@@ -1490,17 +1484,17 @@ func TestMultiFieldMergeLimitSameFieldSlot(t *testing.T) {
 		{Field: "v", Func: AggFuncUniqueCount},
 	}
 	agg := testMultiAgg(fields,
-		multiAggRow{tokens: []string{"a"}, values: []SamplesContainer{{
-			Total: 2, Min: 1, Max: 2, Sum: 3, Samples: []float64{1, 2},
-			Values: map[uint32]struct{}{0: {}},
+		multiAggRow{tokens: []string{"a"}, values: []AggRow{{
+			Total: 2, Min: 1, Max: 2, Sum: 3, Quantiles: []float64{1, 2},
+			UniqueIDs: []uint32{0},
 		}}},
-		multiAggRow{tokens: []string{"b"}, values: []SamplesContainer{{
-			Total: 2, Min: 8, Max: 9, Sum: 17, Samples: []float64{8, 9},
-			Values: map[uint32]struct{}{1: {}},
+		multiAggRow{tokens: []string{"b"}, values: []AggRow{{
+			Total: 2, Min: 8, Max: 9, Sum: 17, Quantiles: []float64{8, 9},
+			UniqueIDs: []uint32{1},
 		}}},
-		multiAggRow{tokens: []string{"c"}, values: []SamplesContainer{{
-			Total: 2, Min: 4, Max: 5, Sum: 9, Samples: []float64{4, 5},
-			Values: map[uint32]struct{}{2: {}},
+		multiAggRow{tokens: []string{"c"}, values: []AggRow{{
+			Total: 2, Min: 4, Max: 5, Sum: 9, Quantiles: []float64{4, 5},
+			UniqueIDs: []uint32{2},
 		}}},
 	)
 	agg.Values[0].ValuesPool = NewValuesPool([]string{"va", "vb", "vc"})
@@ -1526,16 +1520,16 @@ func TestMultiFieldMergePerSlotValuesPool(t *testing.T) {
 	}
 	left := testMultiAgg(fields, multiAggRow{
 		tokens: []string{"svc"},
-		values: []SamplesContainer{
+		values: []AggRow{
 			{Total: 1, Min: 1, Max: 1},
-			{Total: 2, Values: map[uint32]struct{}{0: {}, 1: {}}},
+			{Total: 2, UniqueIDs: []uint32{0, 1}},
 		},
 	})
 	right := testMultiAgg(fields, multiAggRow{
 		tokens: []string{"svc"},
-		values: []SamplesContainer{
+		values: []AggRow{
 			{Total: 1, Min: 2, Max: 2},
-			{Total: 2, Values: map[uint32]struct{}{0: {}, 1: {}}},
+			{Total: 2, UniqueIDs: []uint32{0, 1}},
 		},
 	})
 	left.Values[1].ValuesPool = NewValuesPool([]string{"pod-a", "pod-b"})
@@ -1556,15 +1550,15 @@ func TestMultiFieldMergeLimitNaNRankedColumn(t *testing.T) {
 		{Field: "rps", Func: AggFuncAvg},
 	}
 	agg := testMultiAgg(fields,
-		multiAggRow{tokens: []string{"a"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"a"}, values: []AggRow{
 			{NotExists: 1},
 			{Total: 1, Sum: 100},
 		}},
-		multiAggRow{tokens: []string{"b"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"b"}, values: []AggRow{
 			{Total: 1, Min: 1, Max: 1},
 			{NotExists: 1},
 		}},
-		multiAggRow{tokens: []string{"c"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"c"}, values: []AggRow{
 			{Total: 1, Min: 2, Max: 2},
 			{NotExists: 1},
 		}},
@@ -1586,15 +1580,15 @@ func TestMultiFieldAggregateNoLimitKeepsColumnarOrder(t *testing.T) {
 		{Field: "rps", Func: AggFuncAvg},
 	}
 	agg := testMultiAgg(fields,
-		multiAggRow{tokens: []string{"a"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"a"}, values: []AggRow{
 			{Total: 1, Min: 1, Max: 1},
 			{Total: 1, Sum: 10},
 		}},
-		multiAggRow{tokens: []string{"b"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"b"}, values: []AggRow{
 			{Total: 1, Min: 2, Max: 2},
 			{Total: 1, Sum: 30},
 		}},
-		multiAggRow{tokens: []string{"c"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"c"}, values: []AggRow{
 			{Total: 1, Min: 3, Max: 3},
 			{Total: 1, Sum: 20},
 		}},
@@ -1618,11 +1612,11 @@ func TestMultiFieldToCompressedSlots(t *testing.T) {
 		{Field: "rps", Func: AggFuncAvg},
 	}
 	agg := testMultiAgg(fields,
-		multiAggRow{tokens: []string{"a"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"a"}, values: []AggRow{
 			{Total: 1, Min: 2, Max: 5},
 			{Total: 2, Sum: 30},
 		}},
-		multiAggRow{tokens: []string{"b"}, values: []SamplesContainer{
+		multiAggRow{tokens: []string{"b"}, values: []AggRow{
 			{Total: 1, Min: 1, Max: 7},
 			{Total: 1, Sum: 10},
 		}},
@@ -1729,7 +1723,7 @@ func TestMergeQPRsKWay(t *testing.T) {
 	}, aggBins(agg))
 
 	assert.Equal(t, []testAggRow{
-		{tokens: []string{"a"}, mid: 2, total: 1, uniqueIDs: []uint32{}},
+		{tokens: []string{"a"}, mid: 2, total: 1},
 		uniqueRowAt("c", 3, 2, 1),
 		uniqueRow("a", 1, 1),
 		uniqueRow("b", 2, 0, 2),

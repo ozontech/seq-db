@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"container/heap"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -50,7 +49,6 @@ const (
 	SizeOfIDSource            = int(unsafe.Sizeof(IDSource{}))
 	SizeOfErrorSource         = int(unsafe.Sizeof(ErrorSource{}))
 	SizeOfAggBin              = int(unsafe.Sizeof(AggBin{}))
-	SizeOfSamplesContainer    = int(unsafe.Sizeof(SamplesContainer{}))
 	SizeOfAggregatableSamples = int(unsafe.Sizeof(AggregatableSamples{}))
 	SizeOfQPR                 = int(unsafe.Sizeof(QPR{}))
 )
@@ -230,9 +228,9 @@ func (b *AggBin) MemUsage() int {
 	return SizeOfAggBin + len(b.Token)
 }
 
-type AggBinSamples struct {
-	Bin     AggBin
-	Samples SamplesContainer
+type AggBinRow struct {
+	Bin AggBin
+	Row AggRow
 }
 
 func CompareAggBin(a, b AggBin) int {
@@ -242,8 +240,8 @@ func CompareAggBin(a, b AggBin) int {
 	)
 }
 
-func SortAggBinSamples(bins []AggBinSamples) {
-	slices.SortFunc(bins, func(a, b AggBinSamples) int {
+func SortAggBinRows(bins []AggBinRow) {
+	slices.SortFunc(bins, func(a, b AggBinRow) int {
 		return CompareAggBin(a.Bin, b.Bin)
 	})
 }
@@ -287,8 +285,8 @@ func NewAggregatableSamplesFromColumns(columns []AggValueColumns, tokens []Colum
 	return agg
 }
 
-func (q *AggregatableSamples) AppendSamples(tokens []string, mid MID, samples []SamplesContainer) {
-	if len(tokens) != len(q.Tokens) || len(samples) != len(q.Values) {
+func (q *AggregatableSamples) AppendRows(tokens []string, mid MID, rows []AggRow) {
+	if len(tokens) != len(q.Tokens) || len(rows) != len(q.Values) {
 		return
 	}
 	for i, token := range tokens {
@@ -296,7 +294,7 @@ func (q *AggregatableSamples) AppendSamples(tokens []string, mid MID, samples []
 	}
 	q.appendMID(mid)
 	for i := range q.Values {
-		q.Values[i].appendRow(&samples[i])
+		q.Values[i].appendRow(&rows[i])
 	}
 }
 
@@ -413,8 +411,8 @@ func (q *AggregatableSamples) Aggregate(args AggregateArgs) AggregationResult {
 		mids = q.MIDs.NewIter()
 		mids.Next()
 	}
-	samples := q.Values[0].NewSamplesIter()
-	samples.Next()
+	rows := q.Values[0].NewAggBinIter()
+	rows.Next()
 	for tokens.Next() {
 		mid := MID(consts.DummyMID)
 		if mids != nil {
@@ -422,12 +420,12 @@ func (q *AggregatableSamples) Aggregate(args AggregateArgs) AggregationResult {
 			mids.Next()
 		}
 		if args.SkipWithoutTimestamp && mid == consts.DummyMID {
-			samples.Next()
+			rows.Next()
 			continue
 		}
 		bin := AggBin{MID: mid, Token: string(tokens.Value())}
-		buckets = append(buckets, aggBucket(bin, samples.Samples(), args))
-		samples.Next()
+		buckets = append(buckets, aggBucket(bin, rows.Row(), args))
+		rows.Next()
 	}
 
 	sortBuckets(args, buckets)
@@ -447,10 +445,10 @@ func (q *AggregatableSamples) aggregateMulti(args AggregateArgs) AggregationResu
 		mids = q.MIDs.NewIter()
 		mids.Next()
 	}
-	samples := make([]*samplesIter, len(q.Values))
+	rows := make([]*AggRowIter, len(q.Values))
 	for i := range q.Values {
-		samples[i] = q.Values[i].NewSamplesIter()
-		samples[i].Next()
+		rows[i] = q.Values[i].NewAggBinIter()
+		rows[i].Next()
 	}
 	for tokens.Next() {
 		mid := MID(consts.DummyMID)
@@ -459,8 +457,8 @@ func (q *AggregatableSamples) aggregateMulti(args AggregateArgs) AggregationResu
 			mids.Next()
 		}
 		if args.SkipWithoutTimestamp && mid == consts.DummyMID {
-			for i := range samples {
-				samples[i].Next()
+			for i := range rows {
+				rows[i].Next()
 			}
 			continue
 		}
@@ -470,11 +468,11 @@ func (q *AggregatableSamples) aggregateMulti(args AggregateArgs) AggregationResu
 			Values: make([]AggregationBucketValue, len(args.Fields)),
 		}
 		for i, f := range args.Fields {
-			bucket.Values[i] = aggBucketValue(samples[f.Slot].Samples(), f.Func, f.Quantiles)
+			bucket.Values[i] = aggBucketValue(rows[f.Slot].Row(), f.Func, f.Quantiles)
 		}
 		buckets = append(buckets, bucket)
-		for i := range samples {
-			samples[i].Next()
+		for i := range rows {
+			rows[i].Next()
 		}
 	}
 
@@ -547,8 +545,8 @@ func sortBuckets(args AggregateArgs, buckets []AggregationBucket) {
 	slices.SortFunc(buckets, sortFunc)
 }
 
-func aggBucket(bin AggBin, samples *SamplesContainer, args AggregateArgs) AggregationBucket {
-	value := aggBucketValue(samples, args.Func, args.Quantiles)
+func aggBucket(bin AggBin, row *AggRow, args AggregateArgs) AggregationBucket {
+	value := aggBucketValue(row, args.Func, args.Quantiles)
 	return AggregationBucket{
 		Name:      bin.Token,
 		MID:       bin.MID,
@@ -558,7 +556,7 @@ func aggBucket(bin AggBin, samples *SamplesContainer, args AggregateArgs) Aggreg
 	}
 }
 
-func aggBucketValue(samples *SamplesContainer, fn AggFunc, quantiles []float64) AggregationBucketValue {
+func aggBucketValue(row *AggRow, fn AggFunc, quantiles []float64) AggregationBucketValue {
 	var (
 		value     float64
 		quantileV []float64
@@ -570,17 +568,17 @@ func aggBucketValue(samples *SamplesContainer, fn AggFunc, quantiles []float64) 
 		}
 		quantileV = make([]float64, 0, len(quantiles))
 		for _, q := range quantiles {
-			quantileV = append(quantileV, quantile(samples, q))
+			quantileV = append(quantileV, quantileValues(row.Quantiles, row.Min, row.Max, q))
 		}
 		value = quantileV[0]
 	} else {
-		value = samples.getValue(fn, 0)
+		value = row.value(fn, 0)
 	}
 
 	return AggregationBucketValue{
 		Value:     value,
 		Quantiles: quantileV,
-		NotExists: samples.NotExists,
+		NotExists: row.NotExists,
 	}
 }
 
@@ -704,7 +702,7 @@ type mergeCursor struct {
 	aggs        *AggregatableSamples
 	tokensIters []Iter[[]byte]
 	midsIter    Iter[int64]
-	samples     []*samplesIter
+	rows        []*AggRowIter
 	idx         int
 	remaps      [][]uint32
 }
@@ -720,10 +718,10 @@ func (c *mergeCursor) init() {
 		c.midsIter = c.aggs.MIDs.NewIter()
 		c.midsIter.Next()
 	}
-	c.samples = make([]*samplesIter, len(c.aggs.Values))
+	c.rows = make([]*AggRowIter, len(c.aggs.Values))
 	for i := range c.aggs.Values {
-		c.samples[i] = c.aggs.Values[i].NewSamplesIter()
-		c.samples[i].Next()
+		c.rows[i] = c.aggs.Values[i].NewAggBinIter()
+		c.rows[i].Next()
 	}
 }
 
@@ -738,8 +736,8 @@ func (c *mergeCursor) next() bool {
 	if c.midsIter != nil {
 		c.midsIter.Next()
 	}
-	for i := range c.samples {
-		c.samples[i].Next()
+	for i := range c.rows {
+		c.rows[i].Next()
 	}
 	return true
 }
@@ -820,11 +818,10 @@ func kWayMergeColumns(dst *AggregatableSamples, cursors []mergeCursor, limiter *
 }
 
 type mergeBinAccumulator struct {
-	currBin     mergeAggBin        // current agg bin being merged
-	currSamples []SamplesContainer // current samples for currBin (one per field slot)
-	tmp         []SamplesContainer // temporary samples (reused on every merge)
-	merging     bool               // true if there is an active initialized currBin
-	limiter     *aggLimitProcessor
+	currBin mergeAggBin
+	rows    []aggRowMerger
+	merging bool
+	limiter *aggLimitProcessor
 }
 
 func (a *mergeBinAccumulator) add(dst *AggregatableSamples, cursor *mergeCursor) {
@@ -833,22 +830,22 @@ func (a *mergeBinAccumulator) add(dst *AggregatableSamples, cursor *mergeCursor)
 		return
 	}
 	if a.currBin.binEquals(cursor) {
-		setCursorSamples(a.tmp, cursor)
-		for i := range a.currSamples {
-			a.currSamples[i].Merge(&a.tmp[i])
+		for i := range a.rows {
+			a.rows[i].merge(cursor.rows[i].Row(), cursor.remaps[i])
 		}
 		return
 	}
-	appendMergedBin(dst, &a.currBin, a.currSamples, a.limiter)
+	appendMergedBin(dst, &a.currBin, a.rows, a.limiter)
 	a.setFrom(cursor)
 }
 
 func (a *mergeBinAccumulator) setFrom(cursor *mergeCursor) {
-	if a.currSamples == nil {
-		a.currSamples = make([]SamplesContainer, len(cursor.samples))
-		a.tmp = make([]SamplesContainer, len(cursor.samples))
+	if a.rows == nil {
+		a.rows = make([]aggRowMerger, len(cursor.rows))
 	}
-	setCursorSamples(a.currSamples, cursor)
+	for i := range a.rows {
+		a.rows[i].set(cursor.rows[i].Row(), cursor.remaps[i])
+	}
 	a.currBin.set(cursor)
 	a.merging = true
 }
@@ -857,7 +854,7 @@ func (a *mergeBinAccumulator) flush(dst *AggregatableSamples) {
 	if !a.merging {
 		return
 	}
-	appendMergedBin(dst, &a.currBin, a.currSamples, a.limiter)
+	appendMergedBin(dst, &a.currBin, a.rows, a.limiter)
 	a.merging = false
 	if a.limiter != nil {
 		a.limiter.finish(dst)
@@ -892,37 +889,9 @@ func (b *mergeAggBin) binEquals(c *mergeCursor) bool {
 	return true
 }
 
-func setCursorSamples(samples []SamplesContainer, cursor *mergeCursor) {
-	for i := range samples {
-		dst := &samples[i]
-		src := cursor.samples[i].Samples()
-		dst.Total = src.Total
-		dst.NotExists = src.NotExists
-		dst.Sum = src.Sum
-		dst.Min = src.Min
-		dst.Max = src.Max
-		dst.Samples = append(dst.Samples[:0], src.Samples...)
-		if dst.Values != nil {
-			clear(dst.Values)
-		}
-		if src.Values != nil {
-			for id := range src.Values {
-				if len(cursor.remaps[i]) > 0 {
-					id = cursor.remaps[i][id]
-				}
-				if dst.Values == nil {
-					dst.Values = make(map[uint32]struct{})
-				}
-				dst.Values[id] = struct{}{}
-			}
-		}
-		dst.rng.Seed(73)
-	}
-}
-
-func appendMergedBin(dst *AggregatableSamples, bin *mergeAggBin, samples []SamplesContainer, limiter *aggLimitProcessor) {
+func appendMergedBin(dst *AggregatableSamples, bin *mergeAggBin, rows []aggRowMerger, limiter *aggLimitProcessor) {
 	if limiter != nil {
-		limiter.add(dst, bin, samples)
+		limiter.add(dst, bin, rows)
 		return
 	}
 	for i := range dst.Tokens {
@@ -930,7 +899,7 @@ func appendMergedBin(dst *AggregatableSamples, bin *mergeAggBin, samples []Sampl
 	}
 	dst.appendMID(bin.mid)
 	for i := range dst.Values {
-		dst.Values[i].appendRow(&samples[i])
+		rows[i].appendTo(&dst.Values[i])
 	}
 }
 
@@ -953,9 +922,9 @@ type aggLimitHeap struct {
 }
 
 type aggLimitHeapItem struct {
-	bin     mergeAggBin
-	samples []SamplesContainer
-	value   aggLimitValue
+	bin   mergeAggBin
+	rows  []aggRowMerger
+	value aggLimitValue
 }
 
 // aggLimitValue keeps agg value to rank against other top-k participants in the heap. Can be either exact (value
@@ -993,23 +962,23 @@ func newLimitProcessor(args AggregateArgs) *aggLimitProcessor {
 	}
 }
 
-func (p *aggLimitProcessor) add(dst *AggregatableSamples, bin *mergeAggBin, samples []SamplesContainer) {
+func (p *aggLimitProcessor) add(dst *AggregatableSamples, bin *mergeAggBin, rows []aggRowMerger) {
 	if p.active && bin.mid != p.mid {
 		p.flush(dst)
 	}
 	p.active = true
 	p.mid = bin.mid
 
-	value := newAggLimitValue(p.fn, &samples[p.slot], p.quantile)
+	value := newAggLimitValue(p.fn, &rows[p.slot], p.quantile)
 	full := uint32(len(p.heap.items)) >= p.limit
 	if full && !p.heap.less(p.heap.items[0], aggLimitHeapItem{bin: *bin, value: value}) {
 		return
 	}
 
 	item := aggLimitHeapItem{
-		bin:     copyMergeAggBin(bin),
-		samples: copySamplesContainers(samples),
-		value:   value,
+		bin:   copyMergeAggBin(bin),
+		rows:  copyAggRowMergers(rows),
+		value: value,
 	}
 	if !full {
 		heap.Push(&p.heap, item)
@@ -1038,7 +1007,7 @@ func (p *aggLimitProcessor) appendItems(dst *AggregatableSamples) {
 	})
 	for i := range p.heap.items {
 		item := &p.heap.items[i]
-		appendMergedBin(dst, &item.bin, item.samples, nil)
+		appendMergedBin(dst, &item.bin, item.rows, nil)
 	}
 }
 
@@ -1073,17 +1042,17 @@ func (h *aggLimitHeap) less(left, right aggLimitHeapItem) bool {
 	return compareMergeAggBins(left.bin, right.bin) > 0
 }
 
-func newAggLimitValue(fn AggFunc, samples *SamplesContainer, quantile float64) aggLimitValue {
+func newAggLimitValue(fn AggFunc, row *aggRowMerger, quantile float64) aggLimitValue {
 	value := aggLimitValue{
-		floatValue: samples.getValue(fn, quantile),
+		floatValue: row.getValue(fn, quantile),
 	}
 	switch fn {
 	case AggFuncCount:
-		value.exactValue = samples.Total
+		value.exactValue = row.total
 		value.exact = true
 	case AggFuncUniqueCount:
-		if samples.Total != 0 {
-			value.exactValue = int64(len(samples.Values))
+		if row.total != 0 {
+			value.exactValue = int64(len(row.uniqueIDs.ids))
 			value.exact = true
 		}
 	}
@@ -1141,17 +1110,10 @@ func copyMergeAggBin(src *mergeAggBin) mergeAggBin {
 	return dst
 }
 
-func copySamplesContainers(src []SamplesContainer) []SamplesContainer {
-	dst := make([]SamplesContainer, len(src))
+func copyAggRowMergers(src []aggRowMerger) []aggRowMerger {
+	dst := make([]aggRowMerger, len(src))
 	for i := range src {
-		dst[i] = *NewSamplesContainers()
-		dst[i].NotExists = src[i].NotExists
-		dst[i].Sum = src[i].Sum
-		dst[i].Min = src[i].Min
-		dst[i].Max = src[i].Max
-		dst[i].Total = src[i].Total
-		dst[i].Samples = slices.Clone(src[i].Samples)
-		dst[i].Values = maps.Clone(src[i].Values)
+		dst[i] = src[i].clone()
 	}
 	return dst
 }
@@ -1228,109 +1190,12 @@ func NewSamplesContainers() *SamplesContainer {
 	return h
 }
 
-func (h *SamplesContainer) MemUsage() int {
-	if h == nil {
-		return 0
-	}
-	total := cap(h.Samples) * util.SizeOfFloat64
-	if h.Values != nil {
-		for range h.Values {
-			total += util.SizeOfUint32
-		}
-	}
-	return SizeOfSamplesContainer + total
-}
-
-func (h *SamplesContainer) getValue(fn AggFunc, quantileValue float64) float64 {
-	switch fn {
-	case AggFuncCount:
-		return float64(h.Total)
-	case AggFuncUnique:
-		return 0
-	case AggFuncSum:
-		if h.Total == 0 {
-			return math.NaN()
-		}
-		return h.Sum
-	case AggFuncMin:
-		if h.Total == 0 {
-			return math.NaN()
-		}
-		return h.Min
-	case AggFuncMax:
-		if h.Total == 0 {
-			return math.NaN()
-		}
-		return h.Max
-	case AggFuncAvg:
-		if h.Total == 0 {
-			return math.NaN()
-		}
-		return h.Sum / float64(h.Total)
-	case AggFuncQuantile:
-		return quantile(h, quantileValue)
-	case AggFuncUniqueCount:
-		if h.Total == 0 {
-			return math.NaN()
-		}
-		return float64(len(h.Values))
-	default:
-		panic(fmt.Errorf("unimplemented aggregation func"))
-	}
-}
-
 // Quantile calculates the quantile value of the histogram.
 // The argument should be in [0, 1] range.
 //
 // The implementation is taken and adapted from github.com/valyala/histogram.
 func (h *SamplesContainer) Quantile(quantile float64) float64 {
-	if quantile < 0 || quantile > 1 {
-		// Must be checked in seqproxy
-		panic(fmt.Errorf("BUG: invalid quantile: %f", quantile))
-	}
-
-	if len(h.Samples) == 0 {
-		return math.NaN()
-	}
-	if quantile == 1 {
-		return h.Max
-	}
-	if quantile == 0 {
-		return h.Min
-	}
-
-	slices.Sort(h.Samples)
-	index := int(float64(len(h.Samples)-1)*quantile + 0.5) // +0.5 to round up value
-	return h.Samples[index]
-}
-
-func (h *SamplesContainer) Merge(hist *SamplesContainer) {
-	h.NotExists += hist.NotExists
-
-	if hist.Total == 0 {
-		return
-	}
-
-	if h.Total == 0 {
-		h.Min = hist.Min
-		h.Max = hist.Max
-	} else {
-		h.Min = min(h.Min, hist.Min)
-		h.Max = max(h.Max, hist.Max)
-	}
-
-	h.Sum += hist.Sum
-	h.Total += hist.Total
-
-	for _, v := range hist.Samples {
-		h.InsertSample(v)
-	}
-	if len(hist.Values) > 0 {
-		if h.Values == nil {
-			h.Values = make(map[uint32]struct{}, len(hist.Values))
-		}
-		maps.Copy(h.Values, hist.Values)
-	}
+	return quantileValues(h.Samples, h.Min, h.Max, quantile)
 }
 
 func (h *SamplesContainer) InsertNTimes(num float64, cnt int64) {

@@ -277,13 +277,13 @@ func TestSearcher_MergeAggregations(t *testing.T) {
 	assert.Equal(t, 2, qpr.Aggs[0].Count())
 
 	agg := qpr.Aggs[0]
-	samples := agg.Values[0].NewSamplesIter()
-	samples.Next()
-	assert.Equal(t, int64(7), samples.Samples().Total)
-	assert.Equal(t, float64(107), samples.Samples().Sum)
-	samples.Next()
-	assert.Equal(t, int64(1), samples.Samples().Total)
-	assert.Equal(t, float64(5), samples.Samples().Sum)
+	rows := agg.Values[0].NewAggBinIter()
+	rows.Next()
+	assert.Equal(t, int64(7), rows.Row().Total)
+	assert.Equal(t, float64(107), rows.Row().Sum)
+	rows.Next()
+	assert.Equal(t, int64(1), rows.Row().Total)
+	assert.Equal(t, float64(5), rows.Row().Sum)
 }
 
 func TestFracsLimit(t *testing.T) {

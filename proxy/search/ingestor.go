@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -743,42 +744,37 @@ func aggValuesToQPR(from *storeapi.SearchResponse_AggValues) (seq.AggregatableSa
 }
 
 func legacyBinsToQPR(from []*storeapi.SearchResponse_Bin, fn seq.AggFunc) seq.AggregatableSamples {
-	bins := make([]seq.AggBinSamples, len(from))
+	bins := make([]seq.AggBinRow, len(from))
 	for i := range from {
-		bins[i] = seq.AggBinSamples{
+		bins[i] = seq.AggBinRow{
 			Bin: seq.AggBin{
 				Token: from[i].Label,
 				MID:   seq.MID(from[i].Ts.AsTime().UnixNano()),
 			},
-			Samples: legacySamplesContainer(from[i].Hist),
+			Row: legacyAggRow(from[i].Hist),
 		}
 	}
 
-	seq.SortAggBinSamples(bins)
+	seq.SortAggBinRows(bins)
 
 	to := seq.NewAggregatableSamples(fn, 1, len(bins))
 	for i := range bins {
-		to.AppendSamples([]string{bins[i].Bin.Token}, bins[i].Bin.MID, []seq.SamplesContainer{bins[i].Samples})
+		to.AppendRows([]string{bins[i].Bin.Token}, bins[i].Bin.MID, []seq.AggRow{bins[i].Row})
 	}
 	return *to
 }
 
-func legacySamplesContainer(from *storeapi.SearchResponse_Histogram) seq.SamplesContainer {
-	var values map[uint32]struct{}
-	if len(from.Values) > 0 {
-		values = make(map[uint32]struct{}, len(from.Values))
-		for _, idx := range from.Values {
-			values[idx] = struct{}{}
-		}
-	}
-	return seq.SamplesContainer{
+func legacyAggRow(from *storeapi.SearchResponse_Histogram) seq.AggRow {
+	uniqueIDs := slices.Clone(from.Values)
+	slices.Sort(uniqueIDs)
+	return seq.AggRow{
 		Min:       from.Min,
 		Max:       from.Max,
 		Sum:       from.Sum,
 		Total:     from.Total,
-		Samples:   from.Samples,
+		Quantiles: from.Samples,
 		NotExists: from.NotExists,
-		Values:    values,
+		UniqueIDs: uniqueIDs,
 	}
 }
 
