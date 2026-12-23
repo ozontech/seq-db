@@ -272,7 +272,7 @@ func makeGetAggRespData(totalSize int64, bucketsCnt int) *testGetAggResp {
 
 	bucketKey := "bucket0"
 	qprAgg.Tokens[0].Append([]byte(bucketKey))
-	qprAgg.Values.Totals.Append(remainCnt)
+	qprAgg.Values[0].Totals.Append(remainCnt)
 
 	bucket := &seqproxyapi.Aggregation_Bucket{
 		Value: float64(remainCnt), Key: bucketKey,
@@ -282,7 +282,7 @@ func makeGetAggRespData(totalSize int64, bucketsCnt int) *testGetAggResp {
 	for i := 1; i < bucketsCnt; i++ {
 		bucketKey = "bucket" + strconv.Itoa(i)
 		qprAgg.Tokens[0].Append([]byte(bucketKey))
-		qprAgg.Values.Totals.Append(docCnt)
+		qprAgg.Values[0].Totals.Append(docCnt)
 
 		bucket = &seqproxyapi.Aggregation_Bucket{
 			Value: float64(docCnt), Key: bucketKey,

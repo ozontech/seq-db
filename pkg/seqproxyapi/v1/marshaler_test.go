@@ -39,6 +39,89 @@ func TestAggregationBucketMarshalJSON(t *testing.T) {
 	test(&Aggregation_Bucket{Value: math.Inf(-1)}, `{"value":"-Inf"}`)
 }
 
+func TestMultiValueBucketMarshalJSON(t *testing.T) {
+	r := require.New(t)
+	test := func(bucket *Aggregation_Bucket, expected string) {
+		t.Helper()
+
+		raw, err := json.Marshal(bucket)
+		r.NoError(err)
+		r.Equal(expected, string(raw))
+
+		unmarshaled := &Aggregation_Bucket{}
+		r.NoError(json.Unmarshal(raw, unmarshaled))
+
+		for _, v := range [][]*Aggregation_Value{bucket.Values, unmarshaled.Values} {
+			for i := range v {
+				if math.IsNaN(v[i].Value) || math.IsInf(v[i].Value, 0) {
+					v[i].Value = 0
+				}
+			}
+		}
+		r.Equal(bucket, unmarshaled)
+	}
+
+	test(&Aggregation_Bucket{Values: []*Aggregation_Value{{Value: 42}}},
+		`{"values":[{"value":42}]}`)
+	test(&Aggregation_Bucket{
+		Key:       "svc",
+		NotExists: 3,
+		Values: []*Aggregation_Value{
+			{Value: 1},
+			{Value: 2, NotExists: 7},
+			{Value: 3, Quantiles: []float64{0.5}},
+		},
+	}, `{"key":"svc","not_exists":3,"values":[{"value":1},{"not_exists":7,"value":2},{"quantiles":[0.5],"value":3}]}`)
+
+	test(&Aggregation_Bucket{Values: []*Aggregation_Value{
+		{Value: math.NaN()},
+		{Value: math.Inf(1)},
+	}}, `{"values":[{"value":"NaN"},{"value":"+Inf"}]}`)
+}
+
+func TestAggregationValueMarshalJSON(t *testing.T) {
+	r := require.New(t)
+	test := func(value *Aggregation_Value, expected string) {
+		t.Helper()
+
+		raw, err := json.Marshal(value)
+		r.NoError(err)
+		r.Equal(expected, string(raw))
+
+		unmarshaled := &Aggregation_Value{}
+		r.NoError(json.Unmarshal(raw, unmarshaled))
+
+		if math.IsNaN(value.Value) || math.IsInf(value.Value, 0) {
+			r.True(math.IsNaN(unmarshaled.Value) || math.IsInf(unmarshaled.Value, 0))
+			value.Value = 0
+			unmarshaled.Value = 0
+		}
+		r.Equal(value, unmarshaled)
+	}
+
+	test(&Aggregation_Value{}, `{"value":0}`)
+	test(&Aggregation_Value{Value: 42}, `{"value":42}`)
+	test(&Aggregation_Value{Value: 2.5, NotExists: 3}, `{"not_exists":3,"value":2.5}`)
+	test(&Aggregation_Value{Value: 1, Quantiles: []float64{0.5, 1}}, `{"quantiles":[0.5,1],"value":1}`)
+	test(&Aggregation_Value{Value: math.NaN()}, `{"value":"NaN"}`)
+	test(&Aggregation_Value{Value: math.Inf(1)}, `{"value":"+Inf"}`)
+	test(&Aggregation_Value{Value: math.Inf(-1)}, `{"value":"-Inf"}`)
+}
+
+func TestMultiValueBucketUnmarshalLegacyJSON(t *testing.T) {
+	bucket := &Aggregation_Bucket{}
+	require.NoError(t, json.Unmarshal([]byte(`{"key":"svc","not_exists":2,"value":42}`), bucket))
+	require.Equal(t, &Aggregation_Bucket{Key: "svc", NotExists: 2, Value: 42}, bucket)
+
+	bucket = &Aggregation_Bucket{}
+	require.NoError(t, json.Unmarshal([]byte(`{"key":"svc","values":[{"value":1},{"value":"NaN"}]}`), bucket))
+	require.Equal(t, "svc", bucket.Key)
+	require.Len(t, bucket.Values, 2)
+	require.Equal(t, 1.0, bucket.Values[0].Value)
+	require.True(t, math.IsNaN(bucket.Values[1].Value))
+	require.Zero(t, bucket.Value)
+}
+
 func TestStoreStatusValuesMarshalJSON(t *testing.T) {
 	r := require.New(t)
 	test := func(storeStatus *StoreStatusValues, expected string) {

@@ -154,6 +154,14 @@ func makeProtoAggregation(allAggregations []seq.AggregationResult) []*seqproxyap
 				bucket.Ts = timestamppb.New(item.MID.Time())
 			}
 
+			for _, value := range item.Values {
+				bucket.Values = append(bucket.Values, &seqproxyapi.Aggregation_Value{
+					Value:     value.Value,
+					NotExists: value.NotExists,
+					Quantiles: value.Quantiles,
+				})
+			}
+
 			buckets[i] = bucket
 		}
 
@@ -171,6 +179,9 @@ func getSearchQueryFromGRPCReqForRateLimiter(req *seqproxyapi.ComplexSearchReque
 	if req.Aggs != nil {
 		for _, q := range req.Aggs {
 			rlQuery = append(rlQuery, q.Field, q.GroupBy, q.Func.String())
+			for _, f := range q.Fields {
+				rlQuery = append(rlQuery, f.Field, f.Func.String())
+			}
 		}
 	}
 	if req.Hist != nil {
@@ -359,6 +370,18 @@ func convertAggsQuery(aggs []*seqproxyapi.AggQuery) ([]search.AggQuery, error) {
 		}
 		aggQuery.Limit = agg.Limit
 		aggQuery.Order = aggOrder
+		aggQuery.OrderBy = agg.OrderBy
+		for _, f := range agg.Fields {
+			fieldFunc, err := f.Func.ToAggFunc()
+			if err != nil {
+				return nil, status.Error(codes.InvalidArgument, err.Error())
+			}
+			aggQuery.Fields = append(aggQuery.Fields, search.AggField{
+				Field:     f.Field,
+				Func:      fieldFunc,
+				Quantiles: f.Quantiles,
+			})
+		}
 
 		if agg.Interval == nil {
 			result = append(result, aggQuery)
@@ -415,10 +438,21 @@ func validateAgg(agg *seqproxyapi.AggQuery) error {
 	if _, err := agg.Order.ToAggOrder(); err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
+	if len(agg.Fields) > 0 {
+		if err := validateAggFields(agg); err != nil {
+			return err
+		}
+	}
+	if agg.OrderBy != 0 {
+		fieldsCnt := max(len(agg.Fields), 1)
+		if agg.OrderBy >= uint32(fieldsCnt) {
+			return status.Errorf(codes.InvalidArgument, "'order_by' (%d) must be less than the number of 'fields' (%d)", agg.OrderBy, fieldsCnt)
+		}
+	}
 	switch agg.Func {
 	case seqproxyapi.AggFunc_AGG_FUNC_COUNT:
 		// Expect COUNT to support legacy format in which 'field' means 'groupBy'
-		if agg.GroupBy == "" && agg.Field == "" {
+		if len(agg.Fields) == 0 && agg.GroupBy == "" && agg.Field == "" {
 			return status.Error(codes.InvalidArgument, "'groupBy' or 'field' must be set")
 		}
 
@@ -452,6 +486,46 @@ func validateAgg(agg *seqproxyapi.AggQuery) error {
 		for _, q := range agg.Quantiles {
 			if q < 0 || q > 1 {
 				return status.Error(codes.InvalidArgument, "quantile must be between 0 and 1")
+			}
+		}
+	}
+	return nil
+}
+
+func validateAggFields(agg *seqproxyapi.AggQuery) error {
+	if agg.GroupBy == "" {
+		return status.Error(codes.InvalidArgument, "'groupBy' must be set for multi-field aggregation")
+	}
+	if agg.Field != "" || len(agg.Quantiles) > 0 || agg.Func != seqproxyapi.AggFunc_AGG_FUNC_COUNT {
+		return status.Error(codes.InvalidArgument, "deprecated 'field', 'func' and 'quantiles' must not be mixed with 'fields'")
+	}
+	for _, f := range agg.Fields {
+		aggFunc, err := f.Func.ToAggFunc()
+		if err != nil {
+			return status.Error(codes.InvalidArgument, err.Error())
+		}
+		switch aggFunc {
+		case seq.AggFuncCount:
+			if f.Field != "" {
+				return status.Error(codes.InvalidArgument, "'field' must not be set for the count function")
+			}
+		case seq.AggFuncUnique:
+			return status.Error(codes.InvalidArgument, "'unique' function is not supported in multi-field aggregation")
+		case seq.AggFuncSum, seq.AggFuncMin, seq.AggFuncMax, seq.AggFuncAvg, seq.AggFuncUniqueCount:
+			if f.Field == "" {
+				return status.Error(codes.InvalidArgument, "'field' must be set")
+			}
+		case seq.AggFuncQuantile:
+			if f.Field == "" {
+				return status.Error(codes.InvalidArgument, "'field' must be set")
+			}
+			if len(f.Quantiles) == 0 {
+				return status.Error(codes.InvalidArgument, "aggregation field with QUANTILE function must contain at least one quantile")
+			}
+			for _, q := range f.Quantiles {
+				if q < 0 || q > 1 {
+					return status.Error(codes.InvalidArgument, "quantile must be between 0 and 1")
+				}
 			}
 		}
 	}

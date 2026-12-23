@@ -184,6 +184,11 @@ func IndexSearch(
 					queryStats, queryOpt,
 				)
 				if err != nil {
+					for _, agg := range aggs {
+						if agg != nil {
+							agg.Release()
+						}
+					}
 					return nil, err
 				}
 			}
@@ -254,7 +259,7 @@ func emptyQPR(params SearchParams) *seq.QPR {
 	if params.HasAgg() {
 		qpr.Aggs = make([]seq.AggregatableSamples, len(params.AggQ))
 		for i, query := range params.AggQ {
-			qpr.Aggs[i] = *seq.NewAggregatableSamples(query.Func, 1, 0)
+			qpr.Aggs[i] = *seq.NewAggregatableSamplesSlots(query.ValueColumns(), 1, 0)
 		}
 	}
 	return qpr
@@ -542,7 +547,7 @@ func MergeQPRs(qprs []*seq.QPR, params SearchParams) *seq.QPR {
 			Aggs:      make([]seq.AggregatableSamples, len(params.AggQ)),
 		}
 		for i, query := range params.AggQ {
-			result.Aggs[i] = *seq.NewAggregatableSamples(query.Func, 1, 0)
+			result.Aggs[i] = *seq.NewAggregatableSamplesSlots(query.ValueColumns(), 1, 0)
 		}
 		return result
 	}

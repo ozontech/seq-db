@@ -6,6 +6,12 @@ import (
 	"github.com/ozontech/seq-db/util"
 )
 
+type AggField struct {
+	Field     string
+	Func      seq.AggFunc
+	Quantiles []float64
+}
+
 type AggQuery struct {
 	Field     string
 	GroupBy   string
@@ -14,6 +20,24 @@ type AggQuery struct {
 	Interval  seq.MID
 	Limit     uint32
 	Order     seq.AggOrder
+	OrderBy   uint32
+	Fields    []AggField
+}
+
+func (q AggQuery) FieldArgs() []seq.AggFieldArg {
+	args := make([]seq.AggFieldArg, len(q.Fields))
+	for i, f := range q.Fields {
+		args[i] = seq.AggFieldArg{Field: f.Field, Func: f.Func, Quantiles: f.Quantiles}
+	}
+	return args
+}
+
+func (q AggQuery) ValueColumns() []seq.AggValueColumns {
+	if len(q.Fields) == 0 {
+		return []seq.AggValueColumns{q.Func.RequiredValueColumns()}
+	}
+	columns, _ := seq.PlanAggValueSlots(q.FieldArgs())
+	return columns
 }
 
 //nolint:revive // TODO: ***REMOVED***
@@ -50,14 +74,6 @@ func (sr *SearchRequest) GetAPISearchRequest() *storeapi.SearchRequest {
 	}
 }
 
-func (sr *SearchRequest) aggFuncs() []seq.AggFunc {
-	aggFuncs := make([]seq.AggFunc, len(sr.AggQ))
-	for i, aggQ := range sr.AggQ {
-		aggFuncs[i] = aggQ.Func
-	}
-	return aggFuncs
-}
-
 func convertToAggsQuery(aggs []AggQuery) []*storeapi.AggQuery {
 	buf := make([]storeapi.AggQuery, len(aggs))
 	aggQ := make([]*storeapi.AggQuery, len(aggs))
@@ -80,6 +96,15 @@ func convertToAggsQuery(aggs []AggQuery) []*storeapi.AggQuery {
 		buf[i].Interval = int64(seq.MIDToMillis(query.Interval))
 		buf[i].Limit = query.Limit
 		buf[i].Order = storeapi.MustProtoAggOrder(query.Order)
+		buf[i].OrderBy = query.OrderBy
+		for _, f := range query.Fields {
+			fieldBuf := storeapi.AggField{
+				Field:     f.Field,
+				Func:      storeapi.AggFunc(f.Func),
+				Quantiles: f.Quantiles,
+			}
+			buf[i].Fields = append(buf[i].Fields, &fieldBuf)
+		}
 
 		aggQ[i] = &buf[i]
 	}
