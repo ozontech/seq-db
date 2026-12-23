@@ -129,7 +129,7 @@ message SearchResponse {
     bytes quantiles = 6;
     bytes unique_ids = 7;
     bytes totals = 8;
-    repeated string values_pool = 9;
+    bytes values_pool_column = 9;
   }
 
   message AggValues {

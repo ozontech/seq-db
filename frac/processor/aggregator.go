@@ -144,7 +144,7 @@ func (n *TwoSourceAggregator) Aggregate() (seq.AggregatableSamples, error) {
 	}
 	result := seq.NewAggregatableSamplesSlots(columns, 1, len(sortedBins))
 	for i := range result.Values {
-		result.Values[i].ValuesPool = pool.values[i]
+		result.Values[i].ValuesPool = seq.NewValuesPool(pool.values[i])
 	}
 	samples := make([]seq.SamplesContainer, slotCnt)
 	for i := range sortedBins {
@@ -152,6 +152,9 @@ func (n *TwoSourceAggregator) Aggregate() (seq.AggregatableSamples, error) {
 			samples[k] = *bins[sortedBins[i]][k]
 		}
 		result.AppendSamples([]string{sortedBins[i].Token}, sortedBins[i].MID, samples)
+	}
+	for i := range result.Values {
+		seq.SortCompressValuePool(&result.Values[i])
 	}
 	result.NotExists = n.groupNotExists
 	return *result, nil

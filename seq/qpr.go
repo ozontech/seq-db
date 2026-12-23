@@ -255,6 +255,7 @@ type AggregatableSamples struct {
 	MIDs      Column[int64] // nil for ordinary aggs
 	Values    []AggValues
 	NotExists int64
+	terminal  bool // terminal marks that this samples is results of terminal QPR merge, no further merge is allowed
 }
 
 func NewAggregatableSamples(fn AggFunc, tokens, capacity int) *AggregatableSamples {
@@ -584,7 +585,19 @@ func aggBucketValue(samples *SamplesContainer, fn AggFunc, quantiles []float64) 
 }
 
 func (q *AggregatableSamples) Merge(aggs []AggregatableSamples, args AggregateArgs) {
-	if len(aggs) == 0 {
+	q.merge(aggs, args, false)
+}
+
+func (q *AggregatableSamples) mergeTerminal(aggs []AggregatableSamples, args AggregateArgs) {
+	q.merge(aggs, args, true)
+}
+
+func (q *AggregatableSamples) IsTerminal() bool {
+	return q.terminal
+}
+
+func (q *AggregatableSamples) merge(aggs []AggregatableSamples, args AggregateArgs, terminal bool) {
+	if q.validateTerminalMode(aggs, args, terminal) {
 		return
 	}
 	if len(q.Values) == 0 {
@@ -598,19 +611,6 @@ func (q *AggregatableSamples) Merge(aggs []AggregatableSamples, args AggregateAr
 			}
 		}
 	}
-	for i := range aggs {
-		if err := checkSlotsCompatible(q.Values, aggs[i].Values); err != nil {
-			panic(err)
-		}
-	}
-
-	poolIndexes := make([]map[string]uint32, len(q.Values))
-	for i := range q.Values {
-		poolIndexes[i] = make(map[string]uint32, len(q.Values[i].ValuesPool))
-		for idx, value := range q.Values[i].ValuesPool {
-			poolIndexes[i][value] = uint32(idx)
-		}
-	}
 
 	tokenCnt := len(q.Tokens)
 	for i := range aggs {
@@ -621,18 +621,28 @@ func (q *AggregatableSamples) Merge(aggs []AggregatableSamples, args AggregateAr
 		Tokens:    make([]Column[[]byte], tokenCnt),
 		Values:    make([]AggValues, len(q.Values)),
 		NotExists: q.NotExists,
+		terminal:  terminal,
 	}
 	for i := range out.Tokens {
 		out.Tokens[i] = NewStringColumn(0)
 	}
+
+	poolRemaps := make([][][]uint32, len(q.Values))
 	for i := range out.Values {
 		out.Values[i] = NewAggValues(q.Values[i].Columns, 0)
-		out.Values[i].ValuesPool = q.Values[i].ValuesPool
+		if !out.Values[i].Columns.UniqueIDs {
+			continue
+		}
+		out.Values[i].ValuesPool, poolRemaps[i] = mergeSortedValuesPools(q, aggs, i, terminal)
 	}
 
 	cursors := make([]mergeCursor, 0, len(aggs)+1)
 	if q.Count() > 0 {
-		cursors = append(cursors, mergeCursor{aggs: q, remaps: make([][]uint32, len(q.Values))})
+		qRemaps := make([][]uint32, len(q.Values))
+		for slot := range q.Values {
+			qRemaps[slot] = poolRemapsForSource(poolRemaps[slot], 0)
+		}
+		cursors = append(cursors, mergeCursor{aggs: q, remaps: qRemaps})
 	}
 	haveRows := q.Count() > 0
 	for i := range aggs {
@@ -640,7 +650,7 @@ func (q *AggregatableSamples) Merge(aggs []AggregatableSamples, args AggregateAr
 
 		remaps := make([][]uint32, len(aggs[i].Values))
 		for slot := range aggs[i].Values {
-			remaps[slot] = appendValuesPool(&out.Values[slot].ValuesPool, poolIndexes[slot], aggs[i].Values[slot].ValuesPool)
+			remaps[slot] = poolRemapsForSource(poolRemaps[slot], i+1)
 		}
 		if aggs[i].Count() == 0 {
 			continue
@@ -664,33 +674,30 @@ func (q *AggregatableSamples) Merge(aggs []AggregatableSamples, args AggregateAr
 	*q = *out
 }
 
-func checkSlotsCompatible(dst, src []AggValues) error {
-	if len(dst) != len(src) {
-		return fmt.Errorf("cannot merge aggregation with %d field slots into %d field slots", len(src), len(dst))
+func (q *AggregatableSamples) validateTerminalMode(aggs []AggregatableSamples, args AggregateArgs, terminal bool) bool {
+	if q.terminal {
+		panic("merge terminal aggregation")
 	}
-	for i := range dst {
-		if dst[i].Columns != src[i].Columns {
-			return fmt.Errorf("cannot merge aggregation field slot %d with different columns", i)
+	for i := range aggs {
+		if aggs[i].terminal {
+			panic(fmt.Errorf("merge terminal aggregation %d", i))
 		}
 	}
-	return nil
-}
-
-func appendValuesPool(pool *[]string, index map[string]uint32, src []string) []uint32 {
-	if len(src) == 0 {
-		return nil
+	if !terminal && args.Limit.Limit != 0 {
+		panic("limit aggregation is allowed only in terminal merge")
 	}
-	oldToNew := make([]uint32, len(src))
-	for oldIdx, v := range src {
-		newIdx, ok := index[v]
-		if !ok {
-			newIdx = uint32(len(*pool))
-			*pool = append(*pool, v)
-			index[v] = newIdx
+	if len(aggs) == 0 {
+		if terminal {
+			for i := range q.Values {
+				if q.Values[i].Columns.UniqueIDs {
+					q.Values[i].ValuesPool = nil
+				}
+			}
+			q.terminal = true
 		}
-		oldToNew[oldIdx] = newIdx
+		return true
 	}
-	return oldToNew
+	return false
 }
 
 type mergeCursor struct {
@@ -931,14 +938,13 @@ func appendMergedBin(dst *AggregatableSamples, bin *mergeAggBin, samples []Sampl
 // All QPR data is sorted by MID first, hence at most heap needed. Heap is flushed (top-k winners are appended
 // to the final QPR) and is reset when new MID (not seen so far) arrives.
 type aggLimitProcessor struct {
-	fn          AggFunc
-	slot        int // field slot the top-k is ranked by
-	limit       uint32
-	active      bool
-	mid         MID                   // current MID under process
-	heap        aggLimitHeap          // top-k heap for current MID
-	selectedIDs []map[uint32]struct{} // only used for unique count aggs
-	quantile    float64               // only used for quantile agg
+	fn       AggFunc
+	slot     int // field slot the top-k is ranked by
+	limit    uint32
+	active   bool
+	mid      MID          // current MID under process
+	heap     aggLimitHeap // top-k heap for current MID
+	quantile float64      // only used for quantile agg
 }
 
 type aggLimitHeap struct {
@@ -1024,15 +1030,6 @@ func (p *aggLimitProcessor) flush(dst *AggregatableSamples) {
 
 func (p *aggLimitProcessor) finish(dst *AggregatableSamples) {
 	p.flush(dst)
-	for i := range dst.Values {
-		var selectedIDs map[uint32]struct{}
-		if i < len(p.selectedIDs) {
-			selectedIDs = p.selectedIDs[i]
-		}
-		usedPool, remap := compactValuesPool(dst.Values[i].ValuesPool, selectedIDs)
-		dst.Values[i].ValuesPool = usedPool
-		dst.Values[i].UniqueIDs = remapUniqueIDs(dst.Values[i].UniqueIDs, remap)
-	}
 }
 
 func (p *aggLimitProcessor) appendItems(dst *AggregatableSamples) {
@@ -1042,50 +1039,7 @@ func (p *aggLimitProcessor) appendItems(dst *AggregatableSamples) {
 	for i := range p.heap.items {
 		item := &p.heap.items[i]
 		appendMergedBin(dst, &item.bin, item.samples, nil)
-		// track ValuesPool IDs referenced by resulting top-k winners bins
-		if p.selectedIDs == nil {
-			p.selectedIDs = make([]map[uint32]struct{}, len(item.samples))
-		}
-		for k := range item.samples {
-			if p.selectedIDs[k] == nil {
-				p.selectedIDs[k] = make(map[uint32]struct{})
-			}
-			maps.Copy(p.selectedIDs[k], item.samples[k].Values)
-		}
 	}
-}
-
-func compactValuesPool(pool []string, usedIDs map[uint32]struct{}) ([]string, map[uint32]uint32) {
-	if len(pool) == 0 {
-		return nil, nil
-	}
-	usedPool := make([]string, 0, len(usedIDs))
-	remap := make(map[uint32]uint32, len(usedIDs))
-	for id, value := range pool {
-		if _, ok := usedIDs[uint32(id)]; !ok {
-			continue
-		}
-		remap[uint32(id)] = uint32(len(usedPool))
-		usedPool = append(usedPool, value)
-	}
-	return usedPool, remap
-}
-
-func remapUniqueIDs(ids Column[[]uint32], remap map[uint32]uint32) Column[[]uint32] {
-	if len(remap) == 0 {
-		return ids
-	}
-	remapped := NewArraysColumn[uint32](ids.Len())
-	it := ids.NewIter()
-	for it.Next() {
-		row := it.Value()
-		newRow := make([]uint32, len(row))
-		for i, id := range row {
-			newRow[i] = remap[id]
-		}
-		remapped.Append(newRow)
-	}
-	return remapped
 }
 
 func (h *aggLimitHeap) Len() int {
@@ -1425,6 +1379,11 @@ func (h *SamplesContainer) AddValueIndex(poolIdx uint32) {
 // ToCompressed compresses nested columns so that proxy can merge several QPRs with minimum memory footprint
 func (q *QPR) ToCompressed() {
 	for i := range q.Aggs {
+		if q.Aggs[i].terminal {
+			panic(fmt.Errorf("compress terminal aggregation %d", i))
+		}
+	}
+	for i := range q.Aggs {
 		for j := range q.Aggs[i].Tokens {
 			codecs := []Codec[[]byte]{zstdCodec[[]byte]{}}
 			// If agg is not timeseries, then sort order is same as (tokens[0] asc, tokens[1] asc).
@@ -1447,12 +1406,26 @@ func (q *QPR) ToCompressed() {
 			values.Maxs = compressSegmented(values.Maxs, zstdCodec[float64]{})
 			values.Quantiles = compressSegmented(values.Quantiles, zstdCodec[[]float64]{})
 			values.UniqueIDs = compressSegmented(values.UniqueIDs, zstdCodec[[]uint32]{})
+			if values.Columns.UniqueIDs {
+				values.ValuesPool = compressValuesPool(values.ValuesPool)
+			}
 		}
 	}
 }
 
 // MergeQPRs merges several qprs into dst. The provided qprs are not modified.
-func MergeQPRs(dst *QPR, qprs []*QPR, limit int, histInterval MID, order DocsOrder, aggArgs []AggregateArgs) {
+func MergeQPRs(dst *QPR, qprs []*QPR, limit int, histInterval MID, order DocsOrder) {
+	mergeQPRs(dst, qprs, limit, histInterval, order, nil, false)
+}
+
+// MergeQPRsTerminal is the last and final merge of QPRs. Since it's the last merge, that's the only place where we
+// can apply limit (top-k). We can also drop some memory from input QPRs data structures while doing merge. Provided qprs must never
+// be merged again, this is controlled by the flag AggregatableSamples.terminal.
+func MergeQPRsTerminal(dst *QPR, qprs []*QPR, limit int, histInterval MID, order DocsOrder, aggArgs []AggregateArgs) {
+	mergeQPRs(dst, qprs, limit, histInterval, order, aggArgs, true)
+}
+
+func mergeQPRs(dst *QPR, qprs []*QPR, limit int, histInterval MID, order DocsOrder, aggArgs []AggregateArgs, terminal bool) {
 	if len(qprs) == 0 {
 		return
 	}
@@ -1498,7 +1471,11 @@ func MergeQPRs(dst *QPR, qprs []*QPR, limit int, histInterval MID, order DocsOrd
 		if i < len(aggArgs) {
 			aggArg = aggArgs[i]
 		}
-		dst.Aggs[i].Merge(inputs, aggArg)
+		if terminal {
+			dst.Aggs[i].mergeTerminal(inputs, aggArg)
+		} else {
+			dst.Aggs[i].Merge(inputs, aggArg)
+		}
 	}
 
 	if order.IsReverse() {

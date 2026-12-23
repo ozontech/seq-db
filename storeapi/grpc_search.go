@@ -346,7 +346,7 @@ func aggValuesToLegacyProto(dst *storeapi.SearchResponse_Agg, fromAgg *seq.Aggre
 	dst.AggHistogram = histograms
 	dst.Agg = counts
 	if len(fromAgg.Values) > 0 {
-		dst.ValuesPool = fromAgg.Values[0].ValuesPool
+		dst.ValuesPool = fromAgg.Values[0].ValuesPoolSlice()
 	}
 	return dst
 }
@@ -387,7 +387,9 @@ func aggValuesToProto(from *seq.AggregatableSamples) *storeapi.SearchResponse_Ag
 func aggFieldValuesToProto(values *seq.AggValues) *storeapi.SearchResponse_AggFieldValues {
 	encoded := &storeapi.SearchResponse_AggFieldValues{
 		ColumnsMask: values.Columns.Mask(),
-		ValuesPool:  values.ValuesPool,
+	}
+	if values.Columns.UniqueIDs && values.ValuesPool != nil {
+		encoded.ValuesPoolColumn = values.ValuesPool.Pack()
 	}
 	if values.Columns.Totals {
 		encoded.Totals = values.Totals.Pack()

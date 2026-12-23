@@ -462,7 +462,7 @@ func TestQPRVersion3MultiFieldAggregations(t *testing.T) {
 		token := string(rune('a' + i))
 		expected.AppendSamples([]string{token}, consts.DummyMID, values)
 	}
-	expected.Values[1].ValuesPool = []string{"10", "20"}
+	expected.Values[1].ValuesPool = seq.NewValuesPool([]string{"10", "20"})
 	expected.NotExists = 3
 
 	qpr := seq.QPR{
@@ -479,6 +479,18 @@ func TestQPRVersion3MultiFieldAggregations(t *testing.T) {
 	requireAggsEqual(t, expected, actual.Aggs[0])
 }
 
+func TestMarshalQPRRejectsTerminalAggregation(t *testing.T) {
+	source := &seq.QPR{Aggs: []seq.AggregatableSamples{
+		testAgg(seq.AggFuncCount, 1, testAggRow{tokens: []string{"a"}, total: 1}),
+	}}
+	dst := &seq.QPR{}
+	seq.MergeQPRsTerminal(dst, []*seq.QPR{source}, 0, 0, seq.DocsOrderDesc, nil)
+
+	require.Panics(t, func() {
+		marshalQPR(dst, nil)
+	})
+}
+
 func requireAggsEqual(t *testing.T, expected, actual seq.AggregatableSamples) {
 	t.Helper()
 	require.Equal(t, expected.Count(), actual.Count())
@@ -488,7 +500,7 @@ func requireAggsEqual(t *testing.T, expected, actual seq.AggregatableSamples) {
 	}
 	require.Equal(t, expected.NotExists, actual.NotExists)
 	for slot := range expected.Values {
-		require.Equal(t, expected.Values[slot].ValuesPool, actual.Values[slot].ValuesPool)
+		require.Equal(t, expected.Values[slot].ValuesPoolSlice(), actual.Values[slot].ValuesPoolSlice())
 	}
 	for slot := range expected.Values {
 		require.Equal(t, testAggSlotRows(expected, slot), testAggSlotRows(actual, slot))

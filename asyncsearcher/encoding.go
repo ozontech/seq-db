@@ -418,6 +418,9 @@ func unmarshalAggs(dst []seq.AggregatableSamples, src []byte, version qprBinVers
 }
 
 func marshalAggregatableSamples(s seq.AggregatableSamples, dst []byte) []byte {
+	if s.IsTerminal() {
+		panic("marshal terminal aggregation")
+	}
 	rows := s.Count()
 	dst = appendInt(dst, len(s.Tokens))
 	dst = be.AppendUint64(dst, uint64(rows))
@@ -449,11 +452,7 @@ func marshalAggregatableSamples(s seq.AggregatableSamples, dst []byte) []byte {
 		pool := s.Values[i].ValuesPool
 		dst = appendBool(dst, pool != nil)
 		if pool != nil {
-			dst = binary.AppendUvarint(dst, uint64(len(pool)))
-			for _, value := range pool {
-				dst = binary.AppendUvarint(dst, uint64(len(value)))
-				dst = append(dst, value...)
-			}
+			dst = appendColumn(dst, pool)
 		}
 	}
 	return be.AppendUint64(dst, uint64(s.NotExists))
@@ -554,7 +553,7 @@ func unmarshalAggregatableSamplesV3(q *seq.AggregatableSamples, src []byte) ([]b
 		}
 	}
 	for i := range agg.Values {
-		agg.Values[i].ValuesPool, src, err = unmarshalValuesPool(src)
+		agg.Values[i].ValuesPool, src, err = unmarshalValuesPoolColumn(src)
 		if err != nil {
 			return nil, fmt.Errorf("invalid field slot %d values pool: %w", i, err)
 		}
@@ -645,27 +644,18 @@ func unmarshalAggValues(src []byte, columns seq.AggValueColumns) (seq.AggValues,
 	return values, src, nil
 }
 
-func unmarshalValuesPool(src []byte) ([]string, []byte, error) {
+func unmarshalValuesPoolColumn(src []byte) (seq.Column[[]byte], []byte, error) {
 	present, src, err := readBool(src)
 	if err != nil || !present {
 		return nil, src, err
 	}
-	length, n := binary.Uvarint(src)
-	if n <= 0 {
-		return nil, nil, fmt.Errorf("invalid values pool length")
+	data, src, err := readBytes(src)
+	if err != nil {
+		return nil, nil, err
 	}
-	if length > uint64(len(src)) {
-		return nil, nil, fmt.Errorf("invalid values pool length")
-	}
-	src = src[n:]
-	pool := make([]string, 0, length)
-	for range length {
-		data, tail, err := readBytes(src)
-		if err != nil {
-			return nil, nil, err
-		}
-		src = tail
-		pool = append(pool, string(data))
+	pool, err := seq.UnpackStringColumn(data)
+	if err != nil {
+		return nil, nil, err
 	}
 	return pool, src, nil
 }
