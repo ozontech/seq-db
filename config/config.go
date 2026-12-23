@@ -163,8 +163,9 @@ type Config struct {
 		// GrpcMessageSize specifies maximum size of a single unary gRPC message
 		// (request or response) accepted by and sent from store and proxy servers.
 		GrpcMessageSize Bytes `config:"grpc_message_size" default:"256MiB"`
-		// QprMemoryUsage specifies maximum heap memory which a single QPR (query partial result)
-		// can use in either store or proxy.
+		// QprMemoryUsage specifies maximum compressed heap memory which a single QPR (query partial result)
+		// can use in either store or proxy. A store may keep a larger uncompressed QPR after estimating
+		// its compression ratio once.
 		QprMemoryUsage Bytes `config:"qpr_memory_usage" default:"0B"`
 
 		Aggregation struct {

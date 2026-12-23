@@ -3,6 +3,7 @@ package fracmanager
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"testing"
 
@@ -286,6 +287,60 @@ func TestSearcher_MergeAggregations(t *testing.T) {
 	assert.Equal(t, float64(5), rows.Row().Sum)
 }
 
+func TestSearcher_MaxQprMemoryUsesCompressionRatio(t *testing.T) {
+	firstQPR := newFakeQPRWithAggRows("first", 1000)
+	secondQPR := newFakeQPRWithAggRows("second", 1000)
+	thirdQPR := newFakeQPRWithAggRows("third", 1000)
+	searcher := NewSearcher(4, SearcherCfg{
+		FractionsPerIteration: 1,
+		MaxQprMemory:          firstQPR.MemUsage() - 1,
+	})
+	fracs := []frac.Fraction{
+		newFakeFrac(0, 10, firstQPR),
+		newFakeFrac(11, 20, secondQPR),
+		newFakeFrac(21, 30, thirdQPR),
+	}
+	params := processor.SearchParams{
+		From:  0,
+		To:    30,
+		Limit: 100,
+		AggQ: []processor.AggQuery{
+			{Field: &parser.Literal{Field: "service"}, Func: seq.AggFuncCount},
+		},
+	}
+
+	qpr, err := searcher.SearchDocs(context.Background(), fracs, params, nil)
+
+	assert.NoError(t, err)
+	assert.Len(t, qpr.Aggs, 1)
+	assert.Equal(t, 3000, qpr.Aggs[0].Count())
+	assert.IsType(t, &seq.StringColumn{}, qpr.Aggs[0].Tokens[0])
+	assert.IsType(t, &seq.Int64Column{}, qpr.Aggs[0].Values[0].Totals)
+}
+
+func TestSearcher_MaxQprMemoryCompressesLastQPR(t *testing.T) {
+	qpr := newFakeQPRWithAggRows("last", 1000)
+	searcher := NewSearcher(4, SearcherCfg{
+		FractionsPerIteration: 1,
+		MaxQprMemory:          qpr.MemUsage() - 1,
+	})
+	fracs := []frac.Fraction{newFakeFrac(0, 10, qpr)}
+	params := processor.SearchParams{
+		From:  0,
+		To:    10,
+		Limit: 100,
+		AggQ: []processor.AggQuery{
+			{Field: &parser.Literal{Field: "service"}, Func: seq.AggFuncCount},
+		},
+	}
+
+	result, err := searcher.SearchDocs(context.Background(), fracs, params, nil)
+
+	assert.NoError(t, err)
+	assert.Equal(t, 1000, result.Aggs[0].Count())
+	assert.Less(t, result.MemUsage(), qpr.MemUsage())
+}
+
 func TestFracsLimit(t *testing.T) {
 	maxFractionHits := 10
 	fracsCount := maxFractionHits + 10
@@ -368,6 +423,15 @@ func newFakeQPRWithAgg(rows ...fakeAggRow) *seq.QPR {
 	return &seq.QPR{
 		Aggs: []seq.AggregatableSamples{*agg},
 	}
+}
+
+func newFakeQPRWithAggRows(prefix string, rows int) *seq.QPR {
+	agg := seq.NewAggregatableSamples(seq.AggFuncCount, 1, rows)
+	for i := range rows {
+		agg.Tokens[0].Append(fmt.Appendf(nil, "%s-aaaaaaaaaaaaaaaaaaaaaaaa%04d", prefix, i))
+		agg.Values[0].Totals.Append(int64(i))
+	}
+	return &seq.QPR{Aggs: []seq.AggregatableSamples{*agg}}
 }
 
 func assertQPR(t *testing.T, expected []int, ids seq.IDSources) {
