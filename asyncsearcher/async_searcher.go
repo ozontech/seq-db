@@ -898,7 +898,9 @@ func (as *AsyncSearcher) FetchSearchResult(
 
 	paths := as.getRequestQPRsPaths(r.ID, info)
 	hist := seq.MillisToMID(info.Request.Params.HistInterval)
-	qpr, _, loadErr := as.loadSearchResult(ctx, r.ID, paths, r.Limit, r.Order, hist)
+	qpr, _, loadErr := as.loadSearchResult(
+		ctx, r.ID, paths, r.Limit, r.Order, hist, aggFuncs(info.Request.Params.AggQ),
+	)
 
 	intervalsDone, intervalsInQueue := getProgress(info)
 
@@ -937,11 +939,7 @@ func (as *AsyncSearcher) FetchSearchResult(
 
 func (as *AsyncSearcher) loadSearchResult(
 	ctx context.Context,
-	id string,
-	qprsPaths []string,
-	limit int,
-	order seq.DocsOrder,
-	histInterval seq.MID,
+	id string, qprsPaths []string, limit int, order seq.DocsOrder, histInterval seq.MID, aggFuncs []seq.AggFunc,
 ) (seq.QPR, int, error) {
 	qpr := seq.QPR{}
 	size := 0
@@ -969,7 +967,7 @@ func (as *AsyncSearcher) loadSearchResult(
 		}
 
 		var tmp seq.QPR
-		tail, err := unmarshalQPR(&tmp, qprRaw, limit)
+		tail, err := unmarshalQPR(&tmp, qprRaw, limit, aggFuncs...)
 		if err != nil {
 			logger.Fatal("can't unmarshal async search result", zap.String("path", qprPath), zap.Error(err))
 		}
@@ -990,6 +988,14 @@ func (as *AsyncSearcher) loadSearchResult(
 		}
 	}
 	return qpr, size, nil
+}
+
+func aggFuncs(queries []processor.AggQuery) []seq.AggFunc {
+	result := make([]seq.AggFunc, len(queries))
+	for i := range queries {
+		result[i] = queries[i].Func
+	}
+	return result
 }
 
 var timeNow = time.Now
@@ -1054,7 +1060,9 @@ func (as *AsyncSearcher) mergeQPRs(ctx context.Context, job mergeJob) {
 	params := job.Info.Request.Params
 	hist := seq.MillisToMID(params.HistInterval)
 
-	qpr, sizeBefore, err := as.loadSearchResult(ctx, job.ID, paths, params.Limit, params.Order, hist)
+	qpr, sizeBefore, err := as.loadSearchResult(
+		ctx, job.ID, paths, params.Limit, params.Order, hist, aggFuncs(params.AggQ),
+	)
 	if err != nil {
 		if ctx.Err() != nil {
 			return
@@ -1064,7 +1072,6 @@ func (as *AsyncSearcher) mergeQPRs(ctx context.Context, job mergeJob) {
 		}
 		return
 	}
-
 	mqprPath := path.Join(as.config.DataDir, job.ID+asyncSearchExtMergedQPR)
 	var sizeAfter int
 	storeMQPR := func(compressed []byte) error {
