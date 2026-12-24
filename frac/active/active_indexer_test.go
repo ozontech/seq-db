@@ -1,9 +1,7 @@
 package active_test
 
 import (
-	"bytes"
 	"encoding/binary"
-	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -12,7 +10,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap/zapcore"
 
 	"github.com/RoaringBitmap/roaring/v2"
 
@@ -22,49 +19,12 @@ import (
 	"github.com/ozontech/seq-db/frac/active"
 	"github.com/ozontech/seq-db/indexer"
 
-	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/metric/stopwatch"
 	"github.com/ozontech/seq-db/node"
 	"github.com/ozontech/seq-db/seq"
 	"github.com/ozontech/seq-db/storage"
-	"github.com/ozontech/seq-db/tests/common"
 	"github.com/ozontech/seq-db/tokenizer"
 )
-
-func readFileAllAtOnce(filename string) ([][]byte, error) {
-	content, err := os.ReadFile(filename)
-	if err != nil {
-		return nil, err
-	}
-	lines := bytes.Split(content, []byte{'\n'})
-	if len(lines) > 0 && len(lines[len(lines)-1]) == 0 {
-		lines = lines[:len(lines)-1]
-	}
-	return lines, nil
-}
-
-func splitLogsToBulks(data [][]byte, bulkSize int) []func() ([]byte, error) {
-	funcs := []func() ([]byte, error){}
-	for len(data) > 0 {
-		size := min(len(data), bulkSize)
-		funcs = append(funcs, testBufReader(data[0:size]))
-		data = data[size:]
-	}
-	return funcs
-}
-
-func testBufReader(data [][]byte) func() ([]byte, error) {
-	orig := data
-	return func() ([]byte, error) {
-		if len(data) == 0 {
-			data = orig
-			return nil, nil
-		}
-		line := data[0]
-		data = data[1:]
-		return line, nil
-	}
-}
 
 func getTestProcessor() *indexer.Processor {
 	mapping := seq.Mapping{
@@ -95,44 +55,6 @@ func (testSkipMaskProvider) GetIDsBitmapByFrac(string, uint32, uint32) (*roaring
 }
 
 func (testSkipMaskProvider) RemoveFrac(string) {}
-
-func BenchmarkIndexer(b *testing.B) {
-	logger.SetLevel(zapcore.FatalLevel)
-	idx, stop := active.NewActiveIndexer(8, 8)
-	defer stop()
-
-	allLogs, err := readFileAllAtOnce(filepath.Join(common.TestDataDir, "k8s.logs"))
-	readers := splitLogsToBulks(allLogs, 1000)
-	assert.NoError(b, err)
-
-	fr := active.NewActive(
-		filepath.Join(b.TempDir(), "test"),
-		idx,
-		storage.NewReadLimiter(1, nil),
-		cache.NewConcurrentCache[[]byte](nil, nil),
-		&frac.Config{},
-		testSkipMaskProvider{},
-	)
-
-	processor := getTestProcessor()
-
-	for b.Loop() {
-		b.StopTimer()
-		bulks := make([][]byte, 0, len(readers))
-		for _, readNext := range readers {
-			_, _, meta, _ := processor.ProcessBulk(time.Now(), nil, nil, readNext)
-			bulks = append(bulks, storage.CompressWalBlock(meta, nil, 3))
-		}
-		b.StartTimer()
-
-		wg := sync.WaitGroup{}
-		for _, meta := range bulks {
-			wg.Add(1)
-			idx.Index(fr, meta, &wg, stopwatch.New())
-		}
-		wg.Wait()
-	}
-}
 
 func TestIndexerDuplicateIDWithinBulk(t *testing.T) {
 	idx, stop := active.NewActiveIndexer(1, 1)

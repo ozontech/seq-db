@@ -17,12 +17,6 @@ const (
 	forceMergeThreshold  = 4096 // merge everything at once above this many indexes
 )
 
-// WorkerLimiter limits the number of concurrent workers.
-type WorkerLimiter interface {
-	Acquire()
-	Release()
-}
-
 // workersLimiter adapts semaphore.Weighted to the WorkerLimiter interface.
 type workersLimiter struct {
 	sem *semaphore.Weighted

@@ -196,7 +196,7 @@ func (ai *ActiveIndexer) appendWorker(index int) {
 		task.Wg.Done()
 
 		total.Stop()
-		sw.Export(bulkStagesSeconds)
+		sw.Export(BulkStagesSeconds)
 	}
 }
 

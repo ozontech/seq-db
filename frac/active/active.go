@@ -232,7 +232,7 @@ func (f *Active) backupCorruptedFiles() error {
 	return nil
 }
 
-var bulkStagesSeconds = promauto.NewHistogramVec(prometheus.HistogramOpts{
+var BulkStagesSeconds = promauto.NewHistogramVec(prometheus.HistogramOpts{
 	Namespace: "seq_db_store",
 	Subsystem: "bulk",
 	Name:      "stages_seconds",
@@ -259,7 +259,7 @@ func (f *Active) Append(docs storage.DocBlock, metas storage.WalBlock, wg *sync.
 	f.indexer.Index(f, metas, wg, sw)
 
 	m.Stop()
-	sw.Export(bulkStagesSeconds)
+	sw.Export(BulkStagesSeconds)
 	return nil
 }
 
