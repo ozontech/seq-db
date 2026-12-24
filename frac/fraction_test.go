@@ -30,6 +30,7 @@ import (
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/frac/active"
+	"github.com/ozontech/seq-db/frac/active2"
 	"github.com/ozontech/seq-db/frac/processor"
 	"github.com/ozontech/seq-db/frac/sealed"
 	"github.com/ozontech/seq-db/indexer"
@@ -2293,8 +2294,8 @@ func (s *FractionTestSuite) TestMIDDistribution() {
 
 	s.insertDocuments(docs)
 
-	_, ok := s.fraction.(*active.Active)
-	if ok {
+	switch s.fraction.(type) {
+	case *active.Active, *active2.Active:
 		s.Require().Nil(s.fraction.Info().Distribution, "active fraction has MID distribution")
 		return
 	}
@@ -2332,7 +2333,7 @@ func (s *FractionTestSuite) TestFractionInfo() {
 	s.Require().Equal(seq.MID(946731654000000000), info.To, "to doesn't match")
 
 	switch s.fraction.(type) {
-	case *active.Active:
+	case *active.Active, *active2.Active:
 		s.Require().True(info.MetaOnDisk >= uint64(250) && info.MetaOnDisk <= uint64(400),
 			"meta on disk doesn't match. actual value: %d", info.MetaOnDisk)
 		s.Require().Equal(uint64(0), info.IndexOnDisk, "index on disk doesn't match")
@@ -3426,6 +3427,169 @@ func (s *LegacySealedLoadedFractionTestSuite) newLegacySealedLoaded(bulks ...[]s
 	return fr
 }
 
+func (s *FractionTestSuite) newActive2(bulks ...[]string) *active2.Active {
+	baseName := filepath.Join(s.tmpDir, randomHex(12))
+
+	a := active2.NewActive(baseName, s.config, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 4, 2)
+
+	var wg sync.WaitGroup
+
+	for _, docs := range bulks {
+		docsCopy := slices.Clone(docs)
+		rand.Shuffle(len(docsCopy), func(i, j int) {
+			docsCopy[i], docsCopy[j] = docsCopy[j], docsCopy[i]
+		})
+
+		idx := 0
+		readNext := func() ([]byte, error) {
+			if idx >= len(docsCopy) {
+				return nil, nil
+			}
+			d := []byte(docsCopy[idx])
+			idx++
+			return d, nil
+		}
+
+		proc := indexer.NewProcessor(s.mapping, s.tokenizers, 0, 0, config.DocIDModeTsAndRand)
+		compressor := indexer.GetDocsMetasCompressor(3, 3)
+		_, binaryDocs, binaryMeta, err := proc.ProcessBulk(time.Now(), nil, nil, readNext)
+		s.Require().NoError(err, "processing bulk failed")
+
+		compressor.CompressDocsAndMetas(binaryDocs, binaryMeta)
+		docsBlock, metasBlock := compressor.DocsMetas()
+
+		wg.Add(1)
+		err = a.Append(docsBlock, metasBlock, &wg)
+		s.Require().NoError(err, "append to active failed")
+	}
+	wg.Wait()
+	return a
+}
+
+/*
+Active2FractionTestSuite runs the fraction test cases against the new active fraction.
+*/
+type Active2FractionTestSuite struct {
+	FractionTestSuite
+}
+
+func (s *Active2FractionTestSuite) SetupTest() {
+	s.SetupTestCommon()
+
+	s.insertDocuments = func(bulks ...[]string) {
+		if s.fraction != nil {
+			s.Require().Fail("can insert docs only once")
+		}
+		s.fraction = s.newActive2(bulks...)
+	}
+}
+
+func (s *Active2FractionTestSuite) TearDownTest() {
+	if a, ok := s.fraction.(*active2.Active); ok {
+		a.Release()
+	} else {
+		s.Require().Nil(s.fraction, "fraction is not of active2.Active type")
+	}
+
+	s.TearDownTestCommon()
+}
+
+/*
+Active2ReplayedFractionTestSuite runs the fraction test cases against the new active
+fraction replayed from the wal and docs files on disk.
+*/
+type Active2ReplayedFractionTestSuite struct {
+	FractionTestSuite
+	originalFrac *active2.Active
+}
+
+func (s *Active2ReplayedFractionTestSuite) SetupTest() {
+	s.SetupTestCommon()
+	s.config.KeepWalFile = true
+
+	s.insertDocuments = func(bulks ...[]string) {
+		if s.fraction != nil {
+			s.Require().Fail("can insert docs only once")
+		}
+		s.fraction = s.replay2(s.newActive2(bulks...))
+	}
+}
+
+func (s *Active2ReplayedFractionTestSuite) replay2(a *active2.Active) frac.Fraction {
+	s.originalFrac = a
+
+	replayedFrac := active2.NewActive(a.BaseFileName, s.config, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 4, 2)
+	err := replayedFrac.Replay(context.Background())
+	s.Require().NoError(err, "replay failed")
+
+	return replayedFrac
+}
+
+func (s *Active2ReplayedFractionTestSuite) TearDownTest() {
+	s.originalFrac.Release()
+	if a, ok := s.fraction.(*active2.Active); ok {
+		a.Release()
+	} else {
+		s.Require().Nil(s.fraction, "fraction is not of active2.Active type")
+	}
+	s.TearDownTestCommon()
+}
+
+/*
+Active2SealedFractionTestSuite runs the fraction test cases against the sealed fraction
+obtained from the new active fraction.
+*/
+type Active2SealedFractionTestSuite struct {
+	FractionTestSuite
+}
+
+func (s *Active2SealedFractionTestSuite) SetupTest() {
+	s.SetupTestCommon()
+
+	s.insertDocuments = func(bulks ...[]string) {
+		if s.fraction != nil {
+			s.Require().Fail("can insert docs only once")
+		}
+		s.fraction = s.newSealed2(bulks...)
+	}
+}
+
+func (s *Active2SealedFractionTestSuite) newSealed2(bulks ...[]string) *sealed.Sealed {
+	a := s.newActive2(bulks...)
+
+	src, release := a.NewSealingSource()
+	s.Require().NotNil(src, "no indexes to seal")
+	if s.config.EnableSortDocs {
+		s.Require().NoError(src.SortDocs(s.sealParams, nil, s.config.SortDocsField), "Docs sorting failed")
+	}
+
+	preloaded, err := sealing.Seal(src, s.sealParams)
+	s.Require().NoError(err, "Sealing failed")
+	release()
+
+	sf := sealed.NewSealedPreloaded(
+		a.BaseFileName,
+		preloaded,
+		storage.NewReadLimiter(1, nil),
+		sealed.NewIndexCache(),
+		cache.NewConcurrentCache[[]byte](nil, nil),
+		s.config,
+		testSkipMaskProvider{},
+	)
+
+	a.Release()
+	return sf
+}
+
+func (s *Active2SealedFractionTestSuite) TearDownTest() {
+	if sf, ok := s.fraction.(*sealed.Sealed); ok {
+		sf.Release()
+	} else {
+		s.Require().Nil(s.fraction, "fraction is not of Sealed type")
+	}
+	s.TearDownTestCommon()
+}
+
 func readerFromBulks(bulks ...[]string) io.Reader {
 	var readers []io.Reader
 	for _, batch := range bulks {
@@ -3442,6 +3606,14 @@ func TestActiveReplayedFractionTestSuite(t *testing.T) {
 	suite.Run(t, new(ActiveReplayedFractionTestSuite))
 }
 
+func TestActive2FractionSuite(t *testing.T) {
+	suite.Run(t, new(Active2FractionTestSuite))
+}
+
+func TestActive2ReplayedFractionSuite(t *testing.T) {
+	suite.Run(t, new(Active2ReplayedFractionTestSuite))
+}
+
 func TestSealedFractionTestSuite(t *testing.T) {
 	suite.Run(t, new(SealedFractionTestSuite))
 }
@@ -3454,6 +3626,16 @@ func TestFieldSortedFractionTestSuite(t *testing.T) {
 
 func TestSealedLoadedFractionTestSuite(t *testing.T) {
 	suite.Run(t, new(SealedLoadedFractionTestSuite))
+}
+
+func TestActive2SealedFractionSuite(t *testing.T) {
+	suite.Run(t, new(Active2SealedFractionTestSuite))
+}
+
+func TestFieldSortedActive2FractionSuite(t *testing.T) {
+	suite.Run(t, &Active2SealedFractionTestSuite{
+		sortDocsField: "service",
+	})
 }
 
 func TestRemoteFractionTestSuite(t *testing.T) {

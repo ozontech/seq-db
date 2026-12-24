@@ -49,3 +49,15 @@ func (idx *memIndex) GetLIDByID(id seq.ID) (uint32, bool) {
 	})
 	return uint32(i + 1), ok
 }
+
+// getTokenProvider returns the tokens of one field; unknown fields yield an empty range.
+func (idx *memIndex) getTokenProvider(field string) *tokenProvider {
+	if r, ok := idx.fieldsTokens[field]; ok {
+		return &tokenProvider{
+			tokens:   idx.tokens,
+			firstTID: r.start,
+			lastTID:  r.start + r.count - 1,
+		}
+	}
+	return &tokenProvider{tokens: idx.tokens, firstTID: 1, lastTID: 0}
+}
