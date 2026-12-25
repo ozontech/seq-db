@@ -10,11 +10,30 @@ import (
 )
 
 type AggQuery struct {
-	Field     *parser.Literal
-	GroupBy   *parser.Literal
-	Func      seq.AggFunc
-	Quantiles []float64
-	Interval  int64
+	Field       *parser.Literal
+	GroupBy     *parser.Literal
+	Func        seq.AggFunc
+	Quantiles   []float64
+	Interval    int64
+	DedupNested bool
+}
+
+func NewAggQuery(
+	field, groupBy *parser.Literal,
+	fn seq.AggFunc,
+	quantiles []float64,
+	interval int64,
+	mapping seq.Mapping,
+) AggQuery {
+	inNested := func(f *parser.Literal) bool { return f != nil && mapping.InNested(f.Field) }
+	return AggQuery{
+		Field:       field,
+		GroupBy:     groupBy,
+		Func:        fn,
+		Quantiles:   quantiles,
+		Interval:    interval,
+		DedupNested: !inNested(field) && !inNested(groupBy),
+	}
 }
 
 func (q AggQuery) MarshalLogObject(enc zapcore.ObjectEncoder) error {

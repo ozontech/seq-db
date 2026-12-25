@@ -221,3 +221,12 @@ func NewSingleType(tokenizerType TokenizerType, title string, maxSize int) Mappi
 		All:  []MappingType{{Title: title, TokenizerType: tokenizerType, MaxSize: maxSize}},
 	}
 }
+
+func (m Mapping) InNested(field string) bool {
+	for i, c := range field {
+		if c == '.' && m[field[:i]].Main.TokenizerType == TokenizerTypeNested {
+			return true
+		}
+	}
+	return m[field].Main.TokenizerType == TokenizerTypeNested
+}

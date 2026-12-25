@@ -120,6 +120,63 @@ func TestIterateEvalTreeNestedTotalAndHist(t *testing.T) {
 	}
 }
 
+type lidsRecorder struct{ lids []uint32 }
+
+func (r *lidsRecorder) Next(lids []node.LID) error {
+	for _, lid := range lids {
+		r.lids = append(r.lids, lid.Unpack())
+	}
+	return nil
+}
+
+func (r *lidsRecorder) Aggregate() (seq.AggregatableSamples, error) {
+	return seq.AggregatableSamples{}, nil
+}
+func (r *lidsRecorder) Release() {}
+
+func TestIterateEvalTreeNestedDedupNestedAggs(t *testing.T) {
+	ms := seq.MillisToMID
+	idx := &stubIDsIndex{ids: []seq.ID{
+		1: {MID: ms(3000), RID: 1},
+		2: {MID: ms(3000), RID: 1},
+		3: {MID: ms(3000), RID: 1},
+		4: {MID: ms(2000), RID: 1},
+		5: {MID: ms(1000), RID: 1},
+		6: {MID: ms(1000), RID: 1},
+	}}
+
+	all := []uint32{1, 2, 3, 4, 5, 6}
+	tests := []struct {
+		name      string
+		hasNested bool
+		dedup     []uint32
+	}{
+		{name: "nested", hasNested: true, dedup: []uint32{1, 4, 5}},
+		{name: "plain", hasNested: false, dedup: all},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dedup, perElem := &lidsRecorder{}, &lidsRecorder{}
+			supplier := func(QueryStats) ([]Aggregator, error) { return []Aggregator{dedup, perElem}, nil }
+
+			params := SearchParams{
+				AggQ:         []AggQuery{{DedupNested: true}, {DedupNested: false}},
+				Order:        seq.DocsOrderDesc,
+				HistInterval: 1000,
+				From:         ms(0),
+				To:           ms(4000),
+			}
+			evalTree := node.NewStaticBatched(all, seq.DocsOrderDesc.IsDesc())
+
+			_, _, _, _, err := iterateEvalTree(context.Background(), params, tt.hasNested, idx, evalTree, supplier, 1, 6, stopwatch.New())
+			require.NoError(t, err)
+			require.Equal(t, tt.dedup, dedup.lids)
+			require.Equal(t, all, perElem.lids)
+		})
+	}
+}
+
 func TestIterateEvalTreeNestedTotalWithDownsample(t *testing.T) {
 	idx := &stubIDsIndex{ids: []seq.ID{
 		1: {MID: 300, RID: 1},

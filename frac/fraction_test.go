@@ -1866,7 +1866,7 @@ func (s *FractionTestSuite) runLargeFracTestCases(nestedIndexes bool) {
 
 	s.Run("service:kafka | group by pod unique_count(client_ip)", func() {
 		// TODO(cheb0) aggregation returns fuzzy results with nested indexes enabled
-		if nestedIndexes {
+		if fuzzyNestedCounts {
 			return
 		}
 		// Check both sort orders simply for aggTree to be iterated in a different order
@@ -1910,7 +1910,7 @@ func (s *FractionTestSuite) runLargeFracTestCases(nestedIndexes bool) {
 
 	s.Run("service:scheduler | group by pod avg(level)", func() {
 		// TODO(cheb0) aggregation returns fuzzy results with nested indexes enabled
-		if nestedIndexes {
+		if fuzzyNestedCounts {
 			return
 		}
 
@@ -1958,7 +1958,7 @@ func (s *FractionTestSuite) runLargeFracTestCases(nestedIndexes bool) {
 	// Test large QPR with 25000 groups (all ids are unique)
 	s.Run("_exists_:service | group by id count()", func() {
 		// TODO(cheb0) aggregation returns fuzzy results with nested indexes enabled
-		if nestedIndexes {
+		if fuzzyNestedCounts {
 			return
 		}
 
@@ -1989,7 +1989,7 @@ func (s *FractionTestSuite) runLargeFracTestCases(nestedIndexes bool) {
 
 	s.Run("NOT message:retry | group by service avg(level)", func() {
 		// TODO(cheb0) aggregation returns fuzzy results with nested indexes enabled
-		if nestedIndexes {
+		if fuzzyNestedCounts {
 			return
 		}
 
@@ -2031,7 +2031,7 @@ func (s *FractionTestSuite) runLargeFracTestCases(nestedIndexes bool) {
 
 	s.Run("(service:kafka OR service:gateway) | group by pod avg(request_took)", func() {
 		// TODO(cheb0) aggregation returns fuzzy results with nested indexes enabled
-		if nestedIndexes {
+		if fuzzyNestedCounts {
 			return
 		}
 
@@ -2636,6 +2636,10 @@ func (s *FractionTestSuite) query(queryString string, options ...searchOption) *
 	for _, option := range options {
 		err := option(params)
 		s.Require().NoError(err, "option can not be applied")
+	}
+
+	for i, q := range params.AggQ {
+		params.AggQ[i] = processor.NewAggQuery(q.Field, q.GroupBy, q.Func, q.Quantiles, q.Interval, s.mapping)
 	}
 
 	return params

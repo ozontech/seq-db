@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 
@@ -65,10 +66,11 @@ type searchIndex interface {
 }
 
 type searchBuffers struct {
-	mids []seq.MID
-	rids []seq.RID
-	lids []node.LID
-	tmp  []uint32
+	mids          []seq.MID
+	rids          []seq.RID
+	lids          []node.LID
+	uniqueDocLIDs []node.LID
+	tmp           []uint32
 }
 
 var searchBuffersPool = sync.Pool{
@@ -76,10 +78,11 @@ var searchBuffersPool = sync.Pool{
 		return &searchBuffers{
 			// Currently, we drain up to 4k lids from eval tree, but with proper batching enabled
 			// we can get as much as whole LID block can have (currently, 64k lids)
-			lids: make([]node.LID, 0, consts.DefaultLIDBlockCap),
-			tmp:  make([]uint32, 0, consts.DefaultLIDBlockCap),
-			mids: make([]seq.MID, 0, consts.DefaultLIDBlockCap),
-			rids: make([]seq.RID, 0, consts.DefaultLIDBlockCap),
+			lids:          make([]node.LID, 0, consts.DefaultLIDBlockCap),
+			uniqueDocLIDs: make([]node.LID, 0, consts.DefaultLIDBlockCap),
+			tmp:           make([]uint32, 0, consts.DefaultLIDBlockCap),
+			mids:          make([]seq.MID, 0, consts.DefaultLIDBlockCap),
+			rids:          make([]seq.RID, 0, consts.DefaultLIDBlockCap),
 		}
 	},
 }
@@ -273,7 +276,10 @@ func iterateEvalTree(
 
 		lastTotalID seq.ID
 		lastHistID  seq.ID
+		lastAggID   seq.ID
 	)
+
+	dedupAggs := hasNested && slices.ContainsFunc(params.AggQ, func(q AggQuery) bool { return q.DedupNested })
 
 	if hasHist {
 		hist = NewHistMap(params.From, params.To, params.HistInterval)
@@ -285,6 +291,7 @@ func iterateEvalTree(
 	mids := buffers.mids
 	rids := buffers.rids
 	lidsBuf := buffers.lids[:cap(buffers.lids)]
+	uniqueDocLIDsBuf := buffers.uniqueDocLIDs
 	tmpBuf := buffers.tmp[:cap(buffers.tmp)]
 
 	timerEval := sw.Timer("eval_tree_next")
@@ -366,6 +373,7 @@ func iterateEvalTree(
 				total += n
 			}
 
+			// TODO(eqimd): with nested docs, sampling by LID before dedup biases hist and aggs towards docs with long nested arrays
 			lidsBatch = sample(lidsBatch)
 
 			if len(lidsBatch) == 0 {
@@ -374,7 +382,7 @@ func iterateEvalTree(
 
 			// TODO(eqimd): simplify this branchy logic
 			stale := !hasNested || params.Downsample > 1
-			if stale && (hasHist || needIDs > 0) {
+			if stale && (hasHist || needIDs > 0 || dedupAggs) {
 				needRIDs := (needIDs > 0 || hasNested)
 				readIDs(lidsBatch, needRIDs)
 			}
@@ -390,12 +398,17 @@ func iterateEvalTree(
 				}
 			}
 
+			uniqueDocLIDs := lidsBatch
+			if dedupAggs {
+				uniqueDocLIDs, lastAggID = dedupByID(append(uniqueDocLIDsBuf[:0], lidsBatch...), mids, rids, lastAggID)
+			}
+
 			if hasHist {
 				timerHist.Start()
 
 				finalMids := mids
 				if hasNested {
-					finalMids, lastHistID = dedupMIDs(mids, rids, lastHistID)
+					finalMids, lastHistID = dedupByID(mids, mids, rids, lastHistID)
 				}
 				hist.Update(finalMids)
 
@@ -405,7 +418,7 @@ func iterateEvalTree(
 			// Update aggregators
 			if params.HasAgg() {
 				var err error
-				if aggs, err = updateAggs(aggs, lidsBatch, aggSupplier, minLID, maxLID, timerAgg); err != nil {
+				if aggs, err = updateAggs(aggs, params.AggQ, lidsBatch, uniqueDocLIDs, aggSupplier, minLID, maxLID, timerAgg); err != nil {
 					return total, ids, hist, aggs, err
 				}
 			}
@@ -427,29 +440,30 @@ func countUniqueIDs(mids []seq.MID, rids []seq.RID, last seq.ID) (int, seq.ID) {
 	return n, last
 }
 
-func dedupMIDs(mids []seq.MID, rids []seq.RID, last seq.ID) ([]seq.MID, seq.ID) {
+func dedupByID[T any](vals []T, mids []seq.MID, rids []seq.RID, last seq.ID) ([]T, seq.ID) {
 	n := 0
 	for i, mid := range mids {
 		id := seq.ID{MID: mid, RID: rids[i]}
 		if id != last {
-			mids[n] = mid
+			vals[n] = vals[i]
 			n++
 		}
 		last = id
 	}
-	return mids[:n], last
+	return vals[:n], last
 }
 
 func updateAggs(
 	aggs []Aggregator,
-	lidsSlice []node.LID,
+	aggQ []AggQuery,
+	lidsSlice, uniqueDocLIDs []node.LID,
 	aggSupplier func(QueryStats) ([]Aggregator, error),
 	minLID, maxLID uint32,
 	timer *stopwatch.Timer,
 ) ([]Aggregator, error) {
 	if aggs == nil {
 		var err error
-		queryStats := NewQueryStats(lidsSlice, minLID, maxLID)
+		queryStats := NewQueryStats(uniqueDocLIDs, minLID, maxLID)
 		if aggs, err = aggSupplier(queryStats); err != nil { // sw timer is activated inside aggSupplier
 			return nil, err
 		}
@@ -459,7 +473,11 @@ func updateAggs(
 	defer timer.Stop()
 
 	for i := range aggs {
-		if err := aggs[i].Next(lidsSlice); err != nil {
+		nextLids := lidsSlice
+		if aggQ[i].DedupNested {
+			nextLids = uniqueDocLIDs
+		}
+		if err := aggs[i].Next(nextLids); err != nil {
 			return aggs, err
 		}
 	}

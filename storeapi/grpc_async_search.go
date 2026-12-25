@@ -18,7 +18,7 @@ func (g *GrpcV1) StartAsyncSearch(
 	_ context.Context,
 	r *storeapi.StartAsyncSearchRequest,
 ) (*storeapi.StartAsyncSearchResponse, error) {
-	aggs, err := aggQueriesFromProto(r.Aggs)
+	aggs, err := aggQueriesFromProto(r.Aggs, g.mappingProvider.GetMapping())
 	if err != nil {
 		return nil, err
 	}

@@ -174,7 +174,7 @@ func (g *GrpcV1) doSearch(
 		return nil, fmt.Errorf("search cancelled before evaluating: reason=%w", ctx.Err())
 	}
 
-	aggQ, err := aggQueriesFromProto(req.Aggs)
+	aggQ, err := aggQueriesFromProto(req.Aggs, g.mappingProvider.GetMapping())
 	if err != nil {
 		return nil, err
 	}
@@ -331,10 +331,10 @@ func buildSearchResponse(qpr *seq.QPR) *storeapi.SearchResponse {
 	}
 }
 
-func aggQueriesFromProto(aggs []*storeapi.AggQuery) ([]processor.AggQuery, error) {
+func aggQueriesFromProto(aggs []*storeapi.AggQuery, mapping seq.Mapping) ([]processor.AggQuery, error) {
 	aggQ := make([]processor.AggQuery, 0, len(aggs))
 	for _, aggQuery := range aggs {
-		aggFunc, err := aggQueryFromProto(aggQuery)
+		aggFunc, err := aggQueryFromProto(aggQuery, mapping)
 		if err != nil {
 			return nil, err
 		}
@@ -343,7 +343,7 @@ func aggQueriesFromProto(aggs []*storeapi.AggQuery) ([]processor.AggQuery, error
 	return aggQ, nil
 }
 
-func aggQueryFromProto(aggQuery *storeapi.AggQuery) (processor.AggQuery, error) {
+func aggQueryFromProto(aggQuery *storeapi.AggQuery, mapping seq.Mapping) (processor.AggQuery, error) {
 	// 'groupBy' is required for Count and Unique.
 	if aggQuery.GroupBy == "" && (aggQuery.Func == storeapi.AggFunc_AGG_FUNC_COUNT || aggQuery.Func == storeapi.AggFunc_AGG_FUNC_UNIQUE) {
 		return processor.AggQuery{}, fmt.Errorf("%w: groupBy is required for %s func", consts.ErrInvalidAggQuery, aggQuery.Func)
@@ -380,13 +380,7 @@ func aggQueryFromProto(aggQuery *storeapi.AggQuery) (processor.AggQuery, error) 
 		return processor.AggQuery{}, err
 	}
 
-	return processor.AggQuery{
-		Field:     field,
-		GroupBy:   groupBy,
-		Func:      aggFunc,
-		Interval:  aggQuery.Interval,
-		Quantiles: aggQuery.Quantiles,
-	}, nil
+	return processor.NewAggQuery(field, groupBy, aggFunc, aggQuery.Quantiles, aggQuery.Interval, mapping), nil
 }
 
 var searchAll = []parser.Term{{
