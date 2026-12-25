@@ -1,8 +1,6 @@
 package node
 
 import (
-	"sync"
-
 	"github.com/ozontech/seq-db/consts"
 )
 
@@ -23,31 +21,21 @@ type LIDsIter interface {
 	NextBatch(lids, offsets []uint32) (outLids, outOffsets []uint32, isFirstLID bool)
 }
 
-var columnAggPool = sync.Pool{}
-
-func getColumn(size int) []uint32 {
-	v, _ := columnAggPool.Get().([]uint32)
-	if cap(v) >= size {
-		col := v[:size]
-		clear(col)
-		return col
-	}
-	// this new column with larger size will replace
-	return make([]uint32, size)
-}
-
 func (*nodeColumnAgg) String() string {
 	return "COLUMN_AGG"
 }
 
-func NewColumnAgg(postings LIDsIter, minLID, maxLID uint32, asc bool) Sourced {
+func NewColumnAgg(postings LIDsIter, minLID, maxLID uint32, asc bool, arena *TreeArena) Sourced {
 	if postings == nil || maxLID < minLID {
 		return emptyNodeSourced
 	}
 
-	column := getColumn(int(maxLID - minLID + 1))
-	lids := make([]uint32, 0, consts.DefaultLIDBlockCap)
-	offsets := make([]uint32, 0, consts.DefaultLIDBlockCap+1)
+	column := arena.Uint32s(int(maxLID - minLID + 1))
+	clear(column)
+	sub := arena.Scope()
+	defer sub.Release()
+	lids := sub.Uint32s(consts.DefaultLIDBlockCap)[:0]
+	offsets := sub.Uint32s(consts.DefaultLIDBlockCap + 1)[:0]
 	var source uint32
 	started := false
 	for {
@@ -89,14 +77,6 @@ func NewColumnAgg(postings LIDsIter, minLID, maxLID uint32, asc bool) Sourced {
 		n.cur = maxLID
 	}
 	return n
-}
-
-func (n *nodeColumnAgg) Release() {
-	if n.column == nil {
-		return
-	}
-	columnAggPool.Put(n.column[:0])
-	n.column = nil
 }
 
 func (n *nodeColumnAgg) NextSourced() (LID, uint32) {

@@ -97,8 +97,6 @@ type Aggregator interface {
 	Next(lids []node.LID) error
 	// Aggregate processes and returns the final aggregation result.
 	Aggregate() (seq.AggregatableSamples, error)
-	// Release releases resources held by the aggregator.
-	Release()
 }
 
 type AggLimits struct {
@@ -144,13 +142,14 @@ func evalAgg(
 	ti tokenIndex, query AggQuery, sw *stopwatch.Stopwatch,
 	stats *searchStats, minLID, maxLID uint32, limits AggLimits,
 	extractMID ExtractMIDFunc, order seq.DocsOrder, queryStats QueryStats, queryOpt QueryOptimizationConfig,
+	arena *node.TreeArena,
 ) (Aggregator, error) {
 	switch query.Func {
 	case seq.AggFuncCount, seq.AggFuncUnique:
 		groupIterator, err := iteratorFromLiteral(
 			ti, query.GroupBy, sw, stats, minLID, maxLID,
 			limits.MaxTIDsPerFraction, iteratorLimit{limit: limits.MaxGroupTokens, err: consts.ErrTooManyGroupTokens}, order,
-			queryStats, queryOpt,
+			queryStats, queryOpt, arena,
 		)
 		if err != nil {
 			return nil, err
@@ -166,7 +165,7 @@ func evalAgg(
 		fieldIterator, err := iteratorFromLiteral(
 			ti, query.Field, sw, stats, minLID, maxLID,
 			limits.MaxTIDsPerFraction, iteratorLimit{limit: limits.MaxFieldTokens, err: consts.ErrTooManyFieldTokens}, order,
-			queryStats, queryOpt,
+			queryStats, queryOpt, arena,
 		)
 		if err != nil {
 			return nil, err
@@ -185,7 +184,7 @@ func evalAgg(
 		groupIterator, err := iteratorFromLiteral(
 			ti, query.GroupBy, sw, stats, minLID, maxLID,
 			limits.MaxTIDsPerFraction, iteratorLimit{limit: limits.MaxGroupTokens, err: consts.ErrTooManyGroupTokens}, order,
-			queryStats, queryOpt,
+			queryStats, queryOpt, arena,
 		)
 		if err != nil {
 			return nil, err
@@ -225,6 +224,7 @@ func iteratorFromLiteral(
 	order seq.DocsOrder,
 	queryStats QueryStats,
 	queryOpt QueryOptimizationConfig,
+	arena *node.TreeArena,
 ) (*SourcedNodeIterator, error) {
 	m := sw.Start("get_tids_by_field")
 	// For aggregations we can receive the first and the last TID for field,
@@ -251,7 +251,7 @@ func iteratorFromLiteral(
 		postings := sealedIndex.FieldIterator(tids, stats)
 		m.Stop()
 
-		sourcedNode = node.NewColumnAgg(postings, minLID, maxLID, order.IsDesc())
+		sourcedNode = node.NewColumnAgg(postings, minLID, maxLID, order.IsDesc(), arena)
 		aggColumnFracsTotal.Inc()
 		return NewSourcedNodeIterator(sourcedNode, ti, tids, literal.Field, iteratorLimit), nil
 	}

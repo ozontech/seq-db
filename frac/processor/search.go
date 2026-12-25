@@ -97,6 +97,9 @@ func IndexSearch(
 	stats := &searchStats{}
 	cache := make(tidsCache)
 
+	arena := node.NewTreeArena()
+	defer arena.Release()
+
 	m := sw.Start("ast_resolve")
 	ast, empty, err := astResolve(params.AST, index, cache, queryOpt.ReorderAndNodes, sw)
 	m.Stop()
@@ -181,7 +184,7 @@ func IndexSearch(
 				aggs[i], err = evalAgg(
 					index, query, sw, stats, minLID, maxLID, aggLimits,
 					provideExtractTimeFunc(sw, index, query.Interval), params.Order,
-					queryStats, queryOpt,
+					queryStats, queryOpt, arena,
 				)
 				if err != nil {
 					return nil, err
@@ -195,14 +198,6 @@ func IndexSearch(
 	m = sw.Start("iterate_eval_tree")
 	total, ids, histMap, aggs, err := iterateEvalTree(ctx, params, hasNested, index, evalTree, aggSupplier, minLID, maxLID, sw)
 	m.Stop()
-
-	if len(aggs) > 0 {
-		defer func() {
-			for _, agg := range aggs {
-				agg.Release()
-			}
-		}()
-	}
 
 	if err != nil {
 		return nil, err
