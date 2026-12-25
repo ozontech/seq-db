@@ -3,7 +3,6 @@ package active2
 import (
 	"bytes"
 	"cmp"
-	"slices"
 
 	"go.uber.org/zap"
 
@@ -26,9 +25,9 @@ func mergeIndexes(indexes []*memIndex) *memIndex {
 	dst.ids = make([]seq.ID, 0, dst.docsCount)
 	dst.positions = make([]seq.DocPos, 0, dst.docsCount)
 
-	lidsMap, _ := mergeIDs(dst, indexes)
+	lidsMap, doubles := mergeIDs(dst, indexes)
 
-	mergeTokens(dst, indexes, lidsMap)
+	mergeTokens(dst, indexes, lidsMap, doubles)
 
 	return dst
 }
@@ -95,6 +94,7 @@ func mergeTokens(
 	dst *memIndex,
 	indexes []*memIndex,
 	lidsMap [][]uint32,
+	doubles int,
 ) {
 	totalTokens := 0
 	tokenStreams := make([]OrderedStream[TokenRef], len(indexes))
@@ -168,6 +168,12 @@ func mergeTokens(
 
 	// backing storage of all token LID lists; upper bound before the in-document dedup
 	backing := make([]uint32, 0, dst.allTokenLIDsCount)
+	var heap []lidHeapEntry
+	var cursors []int32
+	// shared 1..N LID list, filled on the first full-coverage token;
+	// without duplicates the sum of the dups' LIDs is exact, so
+	// sum == docsCount means the token covers every document
+	var allLIDs []uint32
 
 	for _, fg := range fields {
 		field := allFields.Put(fg.name)
@@ -183,6 +189,8 @@ func mergeTokens(
 
 			dst.tokens = append(dst.tokens, allTokens.Put(refs[from].Value()))
 
+			// each dup yields its LIDs already mapped and sorted,
+			// the k-way heap merge combines them into one sorted list
 			start := len(backing)
 			if to-from == 1 {
 				lids := refs[from].LIDs()
@@ -193,18 +201,38 @@ func mergeTokens(
 					}
 				}
 			} else {
-				// naive merge: collect the mapped LIDs of every dup and sort
-				var lids []uint32
-				for _, dup := range refs[from:to] {
-					m := dup.lidsMap()
-					for _, old := range dup.LIDs() {
-						if lid := m[old]; lid != 0 {
-							lids = append(lids, lid)
+				dups := refs[from:to]
+				if doubles == 0 {
+					total := 0
+					for _, dup := range dups {
+						total += len(dup.LIDs())
+					}
+					if total == int(dst.docsCount) {
+						if allLIDs == nil {
+							allLIDs = make([]uint32, dst.docsCount)
+							for i := range allLIDs {
+								allLIDs[i] = uint32(i) + 1
+							}
 						}
+						dst.tokenLIDs = append(dst.tokenLIDs, allLIDs)
+						continue
 					}
 				}
-				slices.Sort(lids)
-				backing = append(backing, lids...)
+				heap = heap[:0]
+				cursors = cursors[:0]
+				for i, dup := range dups {
+					cursors = append(cursors, 0)
+					heap = append(heap, lidHeapEntry{lid: nextMappedLID(dup, cursors, i), src: int32(i)})
+				}
+				for i := len(heap)/2 - 1; i >= 0; i-- {
+					siftLIDHeap(heap, i)
+				}
+				for heap[0].lid != ^uint32(0) {
+					e := heap[0]
+					backing = append(backing, e.lid)
+					heap[0].lid = nextMappedLID(dups[e.src], cursors, int(e.src))
+					siftLIDHeap(heap, 0)
+				}
 			}
 			dst.tokenLIDs = append(dst.tokenLIDs, backing[start:len(backing):len(backing)])
 		}
@@ -222,4 +250,42 @@ func (s *byteSlice) Put(v []byte) []byte {
 	start := len(*s)
 	*s = append(*s, v...)
 	return (*s)[start:]
+}
+
+// lidHeapEntry is a node of the k-way LID merge heap;
+// ^uint32(0) marks an exhausted run.
+type lidHeapEntry struct {
+	lid uint32
+	src int32
+}
+
+// nextMappedLID returns the next new LID of the dup, advancing its cursor.
+func nextMappedLID(dup TokenRef, cursors []int32, i int) uint32 {
+	lids := dup.LIDs()
+	m := dup.lidsMap()
+	for pos := cursors[i]; pos < int32(len(lids)); pos++ {
+		if lid := m[lids[pos]]; lid != 0 {
+			cursors[i] = pos + 1
+			return lid
+		}
+	}
+	return ^uint32(0)
+}
+
+func siftLIDHeap(h []lidHeapEntry, i int) {
+	n := len(h)
+	for {
+		l := 2*i + 1
+		if l >= n {
+			return
+		}
+		if l+1 < n && h[l+1].lid < h[l].lid {
+			l++
+		}
+		if h[i].lid <= h[l].lid {
+			return
+		}
+		h[i], h[l] = h[l], h[i]
+		i = l
+	}
 }
