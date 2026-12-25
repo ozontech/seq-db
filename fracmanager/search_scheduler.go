@@ -22,10 +22,11 @@ type searchQuery struct {
 }
 
 func newSearchScheduler(workers int, fair bool) searchScheduler {
-	if fair {
-		return newFairSearchScheduler(workers)
-	}
-	return newLegacySearchScheduler(workers)
+	return newFairSearchScheduler(workers)
+	//if fair {
+	//	return newFairSearchScheduler(workers)
+	//}
+	//return newLegacySearchScheduler(workers)
 }
 
 type fairSearchScheduler struct {
