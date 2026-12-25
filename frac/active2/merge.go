@@ -1,169 +1,225 @@
 package active2
 
 import (
+	"bytes"
 	"cmp"
 	"slices"
-	"strings"
 
+	"go.uber.org/zap"
+
+	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/seq"
+	"github.com/ozontech/seq-db/util"
 )
 
 // mergeIndexes merges several in-memory indexes into one.
 func mergeIndexes(indexes []*memIndex) *memIndex {
-	dst := &memIndex{
-		fieldsTokens: make(map[string]tokenRange),
-	}
+	dst := newMemIndex()
 
 	for _, idx := range indexes {
 		dst.docsSize += idx.docsSize
 		dst.docsCount += idx.docsCount
+		dst.allTokenLIDsCount += idx.allTokenLIDsCount
 		dst.hasNested = dst.hasNested || idx.hasNested
 	}
 
-	lidsMap := mergeIDs(dst, indexes)
+	dst.ids = make([]seq.ID, 0, dst.docsCount)
+	dst.positions = make([]seq.DocPos, 0, dst.docsCount)
+
+	lidsMap, _ := mergeIDs(dst, indexes)
+
 	mergeTokens(dst, indexes, lidsMap)
 
 	return dst
 }
 
-// mergeIDs merges documents from all indexes into a single ID DESC stream
-// and drops duplicate documents; returns the old LID → new LID mapping per
-// index, zero means the document was dropped as a duplicate.
-func mergeIDs(dst *memIndex, indexes []*memIndex) [][]uint32 {
-	type docRef struct {
-		id  seq.ID
-		pos seq.DocPos
-		src int
-		old uint32
-	}
-
-	refs := make([]docRef, 0, dst.docsCount)
-	for i, idx := range indexes {
-		for j, id := range idx.ids {
-			refs = append(refs, docRef{id: id, pos: idx.positions[j], src: i, old: uint32(j + 1)})
-		}
-	}
-	// the stable sort keeps the original order inside (id, src) groups,
-	// it defines the LID order of the nested documents
-	slices.SortStableFunc(refs, func(a, b docRef) int {
-		if r := seq.Compare(b.id, a.id); r != 0 {
-			return r
-		}
-		return cmp.Compare(a.src, b.src)
-	})
-
-	dst.ids = make([]seq.ID, 0, dst.docsCount)
-	dst.positions = make([]seq.DocPos, 0, dst.docsCount)
+// mergeIDs merges documents from all indexes into ordered stream.
+// returns mapping oldLID → newLID for each index and the number of duplicate
+// documents dropped.
+func mergeIDs(
+	dst *memIndex,
+	indexes []*memIndex,
+) ([][]uint32, int) {
 
 	lidsMap := make([][]uint32, len(indexes))
+	docStreams := make([]OrderedStream[DocRef], len(indexes))
+
 	for i, idx := range indexes {
-		lidsMap[i] = make([]uint32, idx.docsCount+1) // LIDs start from 1, index 0 stays zero
+		docStreams[i] = &DocStream{i: i, idx: idx}
+
+		// LIDs start from 1, so add dummy element
+		lidsMap[i] = make([]uint32, 1, idx.docsCount+1)
 	}
 
-	var doubles int
-	var prev docRef
-	for _, ref := range refs {
-		if ref.id == prev.id && ref.src != prev.src {
+	mergedDocStream := MergeSortedStreams(
+		docStreams,
+		func(a, b DocRef) int {
+			r := seq.Compare(b.id, a.id)
+			if r == 0 {
+				r = cmp.Compare(a.i, b.i)
+			}
+			return r
+		},
+	)
+
+	var (
+		doubles int
+		prevRef DocRef
+	)
+	for docRef, has := mergedDocStream.Next(); has; docRef, has = mergedDocStream.Next() {
+		if docRef.id == prevRef.id && docRef.i != prevRef.i {
 			doubles++
+			// map old LID → 0 (will be filtered later)
+			lidsMap[docRef.i] = append(lidsMap[docRef.i], 0)
 			continue
 		}
-		prev = ref
+		prevRef = docRef
 
-		lidsMap[ref.src][ref.old] = uint32(len(dst.ids) + 1)
-		dst.ids = append(dst.ids, ref.id)
-		dst.positions = append(dst.positions, ref.pos)
+		dst.ids = append(dst.ids, docRef.id)
+		dst.positions = append(dst.positions, docRef.pos)
+
+		newLID := uint32(len(dst.ids))
+		lidsMap[docRef.i] = append(lidsMap[docRef.i], newLID)
 	}
 
-	dst.docsCount -= uint32(doubles)
+	if doubles > 0 {
+		dst.docsCount -= uint32(doubles)
+		logger.Warn("doubles in index", zap.Int("count", doubles))
+	}
 
-	return lidsMap
+	return lidsMap, doubles
 }
 
-// mergeTokens merges tokens from all indexes with remapped LIDs; tokens
-// whose documents were all dropped as duplicates are removed.
-func mergeTokens(dst *memIndex, indexes []*memIndex, lidsMap [][]uint32) {
-	type tokenRef struct {
-		field string
-		value string
-		src   int
-		tid   uint32
-	}
+// mergeTokens merges tokens from all indexes using new LIDs.
+func mergeTokens(
+	dst *memIndex,
+	indexes []*memIndex,
+	lidsMap [][]uint32,
+) {
+	totalTokens := 0
+	tokenStreams := make([]OrderedStream[TokenRef], len(indexes))
 
-	total := 0
-	for _, idx := range indexes {
-		total += len(idx.tokens)
-	}
-
-	refs := make([]tokenRef, 0, total)
 	for i, idx := range indexes {
-		for _, field := range idx.fields {
-			r := idx.fieldsTokens[string(field)]
-			for tid := r.start; tid < r.start+r.count; tid++ {
-				refs = append(refs, tokenRef{
-					field: string(field),
-					value: string(idx.tokens[tid]),
-					src:   i,
-					tid:   tid,
-				})
-			}
+		totalTokens += len(idx.tokens)
+		tokenStreams[i] = NewTokenStream(idx, lidsMap[i])
+	}
+
+	cmpToken := func(a, b TokenRef) int {
+		r := bytes.Compare(a.Field(), b.Field())
+		if r == 0 {
+			return bytes.Compare(a.Value(), b.Value())
+		}
+		return r
+	}
+
+	// refs come out sorted by (field, value)
+	refs := make([]TokenRef, 0, totalTokens)
+
+	fieldCount := 0
+	var prevField []byte
+
+	mergedTokensStream := MergeSortedStreams(tokenStreams, cmpToken)
+	for tokenRef, has := mergedTokensStream.Next(); has; tokenRef, has = mergedTokensStream.Next() {
+		if !tokenRef.isAlive() {
+			continue
+		}
+		if field := tokenRef.Field(); fieldCount == 0 || !bytes.Equal(prevField, field) {
+			prevField = field
+			fieldCount++
+		}
+		refs = append(refs, tokenRef)
+	}
+
+	// starts of the unique-token groups in refs, uniqTokensCount = len(starts)
+	type fieldGroups struct {
+		name       []byte
+		firstGroup int32
+		lastGroup  int32
+	}
+	fields := make([]fieldGroups, 0, fieldCount)
+	starts := make([]uint32, 0, len(refs))
+	uniqTokensSize := 0
+	uniqFieldsSize := 0
+
+	for i, ref := range refs {
+		if i > 0 && cmpToken(refs[i-1], ref) == 0 {
+			continue
+		}
+		starts = append(starts, uint32(i))
+		g := int32(len(starts) - 1)
+		uniqTokensSize += len(ref.Value())
+
+		name := ref.Field()
+		if len(fields) == 0 || !bytes.Equal(fields[len(fields)-1].name, name) {
+			fields = append(fields, fieldGroups{name: name, firstGroup: g, lastGroup: g})
+			uniqFieldsSize += len(name)
+		} else {
+			fields[len(fields)-1].lastGroup = g
 		}
 	}
-	slices.SortStableFunc(refs, func(a, b tokenRef) int {
-		if r := strings.Compare(a.field, b.field); r != 0 {
-			return r
-		}
-		return strings.Compare(a.value, b.value)
-	})
 
-	dst.tokens = make([][]byte, 0, len(refs))
-	dst.tokenLIDs = make([][]uint32, 0, len(refs))
-	dst.fields = make([][]byte, 0)
+	dst.fieldsTokens = make(map[string]tokenRange, len(fields))
+	dst.fields = make([][]byte, 0, len(fields))
+	dst.tokens = make([][]byte, 0, len(starts))
+	dst.tokenLIDs = make([][]uint32, 0, len(starts))
 
-	prevField := ""
-	prevStart := uint32(0)
+	allTokens := byteSlice(make([]byte, 0, uniqTokensSize))
+	allFields := byteSlice(make([]byte, 0, uniqFieldsSize))
 
-	for i := 0; i < len(refs); {
-		var j int
-		for j = i + 1; j < len(refs) && refs[j].field == refs[i].field && refs[j].value == refs[i].value; j++ {
-		}
+	// backing storage of all token LID lists; upper bound before the in-document dedup
+	backing := make([]uint32, 0, dst.allTokenLIDsCount)
 
-		lids := make([]uint32, 0, j-i)
-		for _, ref := range refs[i:j] {
-			m := lidsMap[ref.src]
-			for _, old := range indexes[ref.src].tokenLIDs[ref.tid] {
-				if lid := m[old]; lid != 0 {
-					lids = append(lids, lid)
-				}
+	for _, fg := range fields {
+		field := allFields.Put(fg.name)
+		dst.fields = append(dst.fields, field)
+		fieldStr := util.ByteToStringUnsafe(field)
+		fieldRange := tokenRange{start: uint32(len(dst.tokens))}
+
+		for g := int(fg.firstGroup); g <= int(fg.lastGroup); g++ {
+			from, to := int(starts[g]), len(refs)
+			if g+1 < len(starts) {
+				to = int(starts[g+1])
 			}
-		}
-		slices.Sort(lids)
 
-		// the token is alive if at least one of its LIDs survived the dedup;
-		// the reserved _all_ token has no LIDs of its own and always stays
-		if len(lids) > 0 || refs[i].field == seq.TokenAll {
-			ref := refs[i]
-			if len(dst.tokens) == 0 || ref.field != prevField {
-				if len(dst.tokens) > 0 {
-					dst.fieldsTokens[prevField] = tokenRange{
-						start: prevStart,
-						count: uint32(len(dst.tokens)) - prevStart,
+			dst.tokens = append(dst.tokens, allTokens.Put(refs[from].Value()))
+
+			start := len(backing)
+			if to-from == 1 {
+				lids := refs[from].LIDs()
+				m := refs[from].lidsMap()
+				for _, old := range lids {
+					if lid := m[old]; lid != 0 {
+						backing = append(backing, lid)
 					}
 				}
-				prevField = ref.field
-				prevStart = uint32(len(dst.tokens))
-				dst.fields = append(dst.fields, []byte(ref.field))
+			} else {
+				// naive merge: collect the mapped LIDs of every dup and sort
+				var lids []uint32
+				for _, dup := range refs[from:to] {
+					m := dup.lidsMap()
+					for _, old := range dup.LIDs() {
+						if lid := m[old]; lid != 0 {
+							lids = append(lids, lid)
+						}
+					}
+				}
+				slices.Sort(lids)
+				backing = append(backing, lids...)
 			}
-			dst.tokens = append(dst.tokens, []byte(ref.value))
-			dst.tokenLIDs = append(dst.tokenLIDs, lids)
+			dst.tokenLIDs = append(dst.tokenLIDs, backing[start:len(backing):len(backing)])
 		}
 
-		i = j
+		fieldRange.count = uint32(len(dst.tokens)) - fieldRange.start
+		dst.fieldsTokens[fieldStr] = fieldRange
 	}
 
-	if len(dst.tokens) > 0 {
-		dst.fieldsTokens[prevField] = tokenRange{
-			start: prevStart,
-			count: uint32(len(dst.tokens)) - prevStart,
-		}
-	}
+}
+
+// byteSlice accumulates token and field bytes and hands out views into itself.
+type byteSlice []byte
+
+func (s *byteSlice) Put(v []byte) []byte {
+	start := len(*s)
+	*s = append(*s, v...)
+	return (*s)[start:]
 }
