@@ -1,10 +1,20 @@
 package active2
 
 import (
+	"cmp"
+	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ozontech/seq-db/frac"
 )
+
+// indexEntry is a memIndex inside the pool with its merge bookkeeping.
+type indexEntry struct {
+	id    uint64    // unique runtime ID of the index
+	index *memIndex // pointer to the actual index
+	gen   int       // generation, used for merge management
+}
 
 // indexSnapshot is a consistent snapshot of the pool state for readers.
 type indexSnapshot struct {
@@ -18,12 +28,21 @@ type memIndexPool struct {
 	mu   sync.RWMutex
 	info *frac.Info // aggregated information for all indexes
 
-	indexes []*memIndex
+	ready   map[uint64]indexEntry // indexes ready to be merged
+	merging map[uint64]indexEntry // indexes currently being merged
+
+	// readable is a flat list of indexes available for reading.
+	// It contains both ready and merging indexes.
+	readable []*memIndex
+
+	nextID atomic.Uint64
 }
 
 func NewIndexPool(info *frac.Info) *memIndexPool {
 	return &memIndexPool{
-		info: info,
+		info:    info,
+		ready:   make(map[uint64]indexEntry),
+		merging: make(map[uint64]indexEntry),
 	}
 }
 
@@ -34,8 +53,8 @@ func (p *memIndexPool) Snapshot() (*indexSnapshot, func()) {
 
 	info := *p.info
 
-	indexes := make([]*memIndex, len(p.indexes))
-	copy(indexes, p.indexes)
+	indexes := make([]*memIndex, len(p.readable))
+	copy(indexes, p.readable)
 
 	return &indexSnapshot{
 		info:    &info,
@@ -64,6 +83,8 @@ func (p *memIndexPool) Add(idx *memIndex, docsLen, metaLen uint64) {
 	maxMID := idx.ids[0].MID
 	minMID := idx.ids[len(idx.ids)-1].MID
 
+	entry := p.newEntry(idx, 0)
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -83,7 +104,82 @@ func (p *memIndexPool) Add(idx *memIndex, docsLen, metaLen uint64) {
 	p.info.DocsOnDisk += docsLen
 	p.info.MetaOnDisk += metaLen
 
-	p.indexes = append(p.indexes, idx)
+	p.ready[entry.id] = entry
+	p.readable = append(p.readable, idx)
+}
+
+// ReadyToMerge returns the indexes available for merge without modifying the pool state.
+func (p *memIndexPool) ReadyToMerge() []indexEntry {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+
+	entries := make([]indexEntry, 0, len(p.ready))
+	for _, entry := range p.ready {
+		entries = append(entries, entry)
+	}
+	// insertion order keeps the merged index layout reproducible
+	slices.SortFunc(entries, func(a, b indexEntry) int {
+		return cmp.Compare(a.id, b.id)
+	})
+	return entries
+}
+
+// takeForMerge moves indexes from the "ready" state to the "merging" state.
+func (p *memIndexPool) takeForMerge(entries []indexEntry) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	for _, entry := range entries {
+		delete(p.ready, entry.id)
+		p.merging[entry.id] = entry
+	}
+}
+
+// replace swaps several old indexes for a single merged index.
+// The replaced indexes lose their references and are collected by the GC,
+// readers holding snapshots keep them alive.
+func (p *memIndexPool) replace(old []indexEntry, merged *memIndex) {
+	newEntry := p.newEntry(merged, avgGeneration(old)+1)
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	var docsCountToRemove uint32
+	for _, entry := range old {
+		docsCountToRemove += entry.index.docsCount
+		delete(p.merging, entry.id)
+	}
+	p.ready[newEntry.id] = newEntry
+
+	// deduplication can remove more documents than the merge adds
+	if docsCountToRemove > p.info.DocsTotal {
+		panic("inconsistent state of index pool")
+	}
+	p.info.DocsTotal -= docsCountToRemove
+	p.info.DocsTotal += newEntry.index.docsCount
+
+	p.rebuildReadable()
+}
+
+func avgGeneration(entries []indexEntry) int {
+	gen := 0
+	for _, entry := range entries {
+		gen += entry.gen
+	}
+	return gen / len(entries)
+}
+
+// rebuildReadable rebuilds the list of indexes available for reading (ready + merging).
+func (p *memIndexPool) rebuildReadable() {
+	p.readable = p.readable[:0]
+	p.readable = slices.Grow(p.readable, len(p.ready)+len(p.merging))
+
+	for _, entry := range p.ready {
+		p.readable = append(p.readable, entry.index)
+	}
+	for _, entry := range p.merging {
+		p.readable = append(p.readable, entry.index)
+	}
 }
 
 // Release drops all contained indexes.
@@ -91,5 +187,15 @@ func (p *memIndexPool) Release() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	p.indexes = nil
+	p.readable = nil
+	p.ready = nil
+	p.merging = nil
+}
+
+func (p *memIndexPool) newEntry(index *memIndex, gen int) indexEntry {
+	return indexEntry{
+		id:    p.nextID.Add(1),
+		gen:   gen,
+		index: index,
+	}
 }
