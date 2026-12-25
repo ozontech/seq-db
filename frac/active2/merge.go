@@ -22,12 +22,17 @@ func mergeIndexes(indexes []*memIndex) *memIndex {
 		dst.hasNested = dst.hasNested || idx.hasNested
 	}
 
-	dst.ids = make([]seq.ID, 0, dst.docsCount)
-	dst.positions = make([]seq.DocPos, 0, dst.docsCount)
+	arena := NewArena()
+	defer arena.Release()
 
-	lidsMap, doubles := mergeIDs(dst, indexes)
+	// preallocate final structures; document positions keep the global
+	// block ids of their sources, they stay valid across the merge
+	dst.ids = dst.arena.GetIDs(int(dst.docsCount))[:0]
+	dst.positions = dst.arena.GetDocPosSlice(int(dst.docsCount))[:0]
 
-	mergeTokens(dst, indexes, lidsMap, doubles)
+	lidsMap, doubles := mergeIDs(dst, arena, indexes)
+
+	mergeTokens(dst, arena, indexes, lidsMap, doubles)
 
 	return dst
 }
@@ -37,17 +42,18 @@ func mergeIndexes(indexes []*memIndex) *memIndex {
 // documents dropped.
 func mergeIDs(
 	dst *memIndex,
+	arena *Arena,
 	indexes []*memIndex,
 ) ([][]uint32, int) {
 
-	lidsMap := make([][]uint32, len(indexes))
+	lidsMap := arena.GetUint32Slices(len(indexes))
 	docStreams := make([]OrderedStream[DocRef], len(indexes))
 
 	for i, idx := range indexes {
 		docStreams[i] = &DocStream{i: i, idx: idx}
 
 		// LIDs start from 1, so add dummy element
-		lidsMap[i] = make([]uint32, 1, idx.docsCount+1)
+		lidsMap[i] = arena.GetUint32s(int(idx.docsCount) + 1)[:1]
 	}
 
 	mergedDocStream := MergeSortedStreams(
@@ -92,6 +98,7 @@ func mergeIDs(
 // mergeTokens merges tokens from all indexes using new LIDs.
 func mergeTokens(
 	dst *memIndex,
+	arena *Arena,
 	indexes []*memIndex,
 	lidsMap [][]uint32,
 	doubles int,
@@ -137,7 +144,7 @@ func mergeTokens(
 		lastGroup  int32
 	}
 	fields := make([]fieldGroups, 0, fieldCount)
-	starts := make([]uint32, 0, len(refs))
+	starts := arena.GetUint32s(len(refs))[:0]
 	uniqTokensSize := 0
 	uniqFieldsSize := 0
 
@@ -159,15 +166,15 @@ func mergeTokens(
 	}
 
 	dst.fieldsTokens = make(map[string]tokenRange, len(fields))
-	dst.fields = make([][]byte, 0, len(fields))
-	dst.tokens = make([][]byte, 0, len(starts))
-	dst.tokenLIDs = make([][]uint32, 0, len(starts))
+	dst.fields = dst.arena.GetBytesSlices(len(fields))[:0]
+	dst.tokens = dst.arena.GetBytesSlices(len(starts))[:0]
+	dst.tokenLIDs = dst.arena.GetUint32Slices(len(starts))[:0]
 
-	allTokens := byteSlice(make([]byte, 0, uniqTokensSize))
-	allFields := byteSlice(make([]byte, 0, uniqFieldsSize))
+	allTokens := byteSlice(dst.arena.GetBytes(uniqTokensSize)[:0])
+	allFields := byteSlice(dst.arena.GetBytes(uniqFieldsSize)[:0])
 
 	// backing storage of all token LID lists; upper bound before the in-document dedup
-	backing := make([]uint32, 0, dst.allTokenLIDsCount)
+	backing := dst.arena.GetUint32s(dst.allTokenLIDsCount)[:0]
 	var heap []lidHeapEntry
 	var cursors []int32
 	// shared 1..N LID list, filled on the first full-coverage token;
@@ -209,7 +216,7 @@ func mergeTokens(
 					}
 					if total == int(dst.docsCount) {
 						if allLIDs == nil {
-							allLIDs = make([]uint32, dst.docsCount)
+							allLIDs = dst.arena.GetUint32s(int(dst.docsCount))
 							for i := range allLIDs {
 								allLIDs[i] = uint32(i) + 1
 							}

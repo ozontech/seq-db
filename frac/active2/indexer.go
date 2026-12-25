@@ -65,27 +65,30 @@ func (idx *Indexer) Index(block storage.WalBlock, apply func(index *memIndex, er
 func NewMemIndex(data storage.WalBlock, blockID uint32) (*memIndex, error) {
 	sw := stopwatch.New()
 
+	arena := NewArena()
+	defer arena.Release()
+
 	// decompress metadata
-	payload, err := decompressMeta(data, sw)
+	payload, err := decompressMeta(arena, data, sw)
 	if err != nil {
 		return nil, err
 	}
 
-	buf := &indexerBuffer{tokenMap: make(map[tokenStr]uint32)}
+	buf := arena.GetBuffer()
 
 	// decode metadata
-	meta, err := decodeMetadata(buf, payload, sw)
+	meta, err := decodeMetadata(arena, buf, payload, sw)
 	if err != nil {
 		return nil, err
 	}
 	// initialize index
 	idx := newMemIndex()
 	idx.docsCount = uint32(len(meta))
-	idx.ids = make([]seq.ID, len(meta))
-	idx.positions = make([]seq.DocPos, len(meta))
+	idx.ids = idx.arena.GetIDs(len(meta))
+	idx.positions = idx.arena.GetDocPosSlice(len(meta))
 
 	// extract tokens from metadata
-	tids, lids, tokens, err := extractTokens(idx, buf, meta, blockID)
+	tids, lids, tokens, err := extractTokens(idx, arena, buf, meta, blockID)
 	if err != nil {
 		return nil, err
 	}
@@ -94,10 +97,10 @@ func NewMemIndex(data storage.WalBlock, blockID uint32) (*memIndex, error) {
 	idx.allTokenLIDsCount = len(lids)
 
 	// group documents by token
-	tokenLIDs := groupLIDsByTID(idx, tids, lids, len(tokens))
+	tokenLIDs := groupLIDsByTID(idx, arena, tids, lids, len(tokens))
 
 	// organize tokens and fields
-	organizeTokens(idx, buf, tokens, tokenLIDs)
+	organizeTokens(idx, arena, buf, tokens, tokenLIDs)
 
 	return idx, nil
 }
@@ -119,6 +122,7 @@ func toToken(k, v []byte) tokenStr {
 // extractTokens extracts tokens from document metadata
 func extractTokens(
 	idx *memIndex,
+	arena *Arena,
 	buf *indexerBuffer,
 	meta []indexer.MetaData,
 	blockID uint32,
@@ -127,7 +131,7 @@ func extractTokens(
 	var totalTokens uint32
 
 	// each document is stored as [size: uint32][data: size bytes]
-	positions := make([]seq.DocPos, len(meta))
+	positions := arena.GetDocPosSlice(len(meta))
 	prev := seq.PackDocPos(blockID, docOffset)
 
 	for i := range meta {
@@ -143,7 +147,7 @@ func extractTokens(
 	}
 
 	// documents are ordered by ID descending, an array index + 1 is the LID
-	order := make([]uint32, len(meta))
+	order := arena.GetUint32s(len(meta))
 	for i := range order {
 		order[i] = uint32(i)
 	}
@@ -158,8 +162,8 @@ func extractTokens(
 		idx.docsSize += uint64(docMeta.Size)
 	}
 
-	lids := make([]uint32, 0, int(totalTokens)) // LID of each token occurrence
-	tids := make([]uint32, 0, int(totalTokens)) // TID of each token occurrence
+	lids := arena.GetUint32s(int(totalTokens))[:0] // LID of each token occurrence
+	tids := arena.GetUint32s(int(totalTokens))[:0] // TID of each token occurrence
 
 	buf.tokenMap[tokenStr{field: seq.TokenAll}] = 0 // TID 0 is reserved for the _all_ token
 
@@ -190,7 +194,7 @@ func extractTokens(
 	}
 
 	// create reverse mapping: tokenID -> tokenKey
-	tokens := make([]tokenStr, len(buf.tokenMap))
+	tokens := arena.GetTokens(len(buf.tokenMap))
 	for key, tokenID := range buf.tokenMap {
 		tokens[tokenID] = key
 	}
@@ -199,15 +203,15 @@ func extractTokens(
 }
 
 // groupLIDsByTID groups token occurrences by TID: tokenLIDs[tid] = list of LIDs.
-func groupLIDsByTID(idx *memIndex, tids, lids []uint32, tokenCount int) [][]uint32 {
-	counts := make([]uint32, tokenCount)
+func groupLIDsByTID(idx *memIndex, arena *Arena, tids, lids []uint32, tokenCount int) [][]uint32 {
+	counts := arena.GetUint32s(tokenCount)
 	clear(counts)
 	for _, tid := range tids {
 		counts[tid]++
 	}
 
-	tokenLIDs := make([][]uint32, tokenCount)
-	allTokenLIDs := make([]uint32, len(lids))
+	tokenLIDs := arena.GetUint32Slices(tokenCount)
+	allTokenLIDs := idx.arena.GetUint32s(len(lids))
 
 	tokenLIDs = tokenLIDs[:len(counts)]
 	for tid, count := range counts {
@@ -235,9 +239,9 @@ func lastLID(s []uint32) uint32 {
 
 // organizeTokens sorts tokens by (field, value) and rebuilds the token and
 // field tables; after it a TID is the position of the token in sorted order.
-func organizeTokens(idx *memIndex, buf *indexerBuffer, tokens []tokenStr, tokenLIDs [][]uint32) {
+func organizeTokens(idx *memIndex, arena *Arena, buf *indexerBuffer, tokens []tokenStr, tokenLIDs [][]uint32) {
 	tokenSize := 0
-	order := make([]uint32, len(tokens))
+	order := arena.GetUint32s(len(tokens))
 	order = order[:len(tokens)]
 	for i, t := range tokens {
 		order[i] = uint32(i)
@@ -255,9 +259,9 @@ func organizeTokens(idx *memIndex, buf *indexerBuffer, tokens []tokenStr, tokenL
 	fieldSize := 0
 	prevField := ""
 
-	tokenBuffer := make([]byte, 0, tokenSize)
-	idx.tokenLIDs = make([][]uint32, len(order))
-	idx.tokens = make([][]byte, len(order))
+	tokenBuffer := idx.arena.GetBytes(tokenSize)[:0]
+	idx.tokenLIDs = idx.arena.GetUint32Slices(len(order))
+	idx.tokens = idx.arena.GetBytesSlices(len(order))
 
 	for tid, origIdx := range order {
 		token := tokens[origIdx]
@@ -278,8 +282,8 @@ func organizeTokens(idx *memIndex, buf *indexerBuffer, tokens []tokenStr, tokenL
 	// sentinel: one past the last TID, simplifies field range calculation
 	buf.fieldTIDs = append(buf.fieldTIDs, uint32(len(tokens)))
 
-	fieldBuffer := make([]byte, 0, fieldSize)
-	idx.fields = make([][]byte, len(buf.fields))
+	fieldBuffer := idx.arena.GetBytes(fieldSize)[:0]
+	idx.fields = idx.arena.GetBytesSlices(len(buf.fields))
 
 	idx.fieldsTokens = make(map[string]tokenRange, len(buf.fields))
 
@@ -297,12 +301,12 @@ func organizeTokens(idx *memIndex, buf *indexerBuffer, tokens []tokenStr, tokenL
 	}
 }
 
-func decompressMeta(block storage.WalBlock, sw *stopwatch.Stopwatch) ([]byte, error) {
+func decompressMeta(arena *Arena, block storage.WalBlock, sw *stopwatch.Stopwatch) ([]byte, error) {
 	m := sw.Start("decompress_meta")
 	defer m.Stop()
 
 	// allocate exact size needed for compressed data
-	buffer := make([]byte, block.RawLen())
+	buffer := arena.GetBytes(int(block.RawLen()))
 	payload, err := block.DecompressTo(buffer)
 	if err != nil {
 		return nil, err
@@ -312,7 +316,7 @@ func decompressMeta(block storage.WalBlock, sw *stopwatch.Stopwatch) ([]byte, er
 
 // decodeMetadata decodes the metadata block:
 // [size: uint32][data: size bytes] repeated.
-func decodeMetadata(buf *indexerBuffer, payload []byte, sw *stopwatch.Stopwatch) ([]indexer.MetaData, error) {
+func decodeMetadata(arena *Arena, buf *indexerBuffer, payload []byte, sw *stopwatch.Stopwatch) ([]indexer.MetaData, error) {
 	m := sw.Start("decode_meta")
 	defer m.Stop()
 
@@ -329,7 +333,7 @@ func decodeMetadata(buf *indexerBuffer, payload []byte, sw *stopwatch.Stopwatch)
 		buf.sizes = append(buf.sizes, size)
 	}
 
-	meta := make([]indexer.MetaData, len(buf.sizes))
+	meta := arena.GetMetadata(len(buf.sizes))
 	for i, size := range buf.sizes {
 		data := payload[uint32Size : size+uint32(uint32Size)]
 		if err := meta[i].Unmarshal(data); err != nil {

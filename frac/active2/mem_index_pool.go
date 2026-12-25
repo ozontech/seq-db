@@ -53,20 +53,29 @@ func NewIndexPool(info *frac.Info) *memIndexPool {
 }
 
 // Snapshot returns a snapshot of the pool state and a release function.
+// While the snapshot is alive, indexes are protected from being released via wg.
 func (p *memIndexPool) Snapshot() (*indexSnapshot, func()) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 
 	info := *p.info
 
-	indexes := make([]*memIndex, len(p.readable))
-	copy(indexes, p.readable)
-
-	return &indexSnapshot{
+	iss := indexSnapshot{
 		info:          &info,
-		indexes:       indexes,
+		indexes:       make([]*memIndex, len(p.readable)),
 		blocksOffsets: p.blocksOffsets,
-	}, func() {}
+	}
+
+	for i, idx := range p.readable {
+		iss.indexes[i] = idx
+		idx.wg.Add(1)
+	}
+
+	return &iss, func() {
+		for _, idx := range iss.indexes {
+			idx.wg.Done()
+		}
+	}
 }
 
 // Info returns a copy of the aggregated pool information.
@@ -153,10 +162,14 @@ func (p *memIndexPool) takeForMerge(entries []indexEntry) {
 }
 
 // replace swaps several old indexes for a single merged index.
-// The replaced indexes lose their references and are collected by the GC,
-// readers holding snapshots keep them alive.
 func (p *memIndexPool) replace(old []indexEntry, merged *memIndex) {
 	newEntry := p.newEntry(merged, avgGeneration(old)+1)
+
+	defer func() {
+		for _, entry := range old {
+			entry.index.Release()
+		}
+	}()
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -199,10 +212,14 @@ func (p *memIndexPool) rebuildReadable() {
 	}
 }
 
-// Release drops all contained indexes.
+// Release fully releases the pool and all contained indexes.
 func (p *memIndexPool) Release() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
+	for _, idx := range p.readable {
+		idx.Release()
+	}
 
 	p.readable = nil
 	p.ready = nil

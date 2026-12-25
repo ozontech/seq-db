@@ -446,6 +446,7 @@ func TestSealingSourceFieldOrder(t *testing.T) {
 			tokenizer.MetaToken{Key: []byte("a"), Value: []byte("x")},
 			tokenizer.MetaToken{Key: []byte("a"), Value: []byte("y")}),
 	}, 0)
+	defer idx.Release()
 
 	src := &SealingSource{index: idx}
 

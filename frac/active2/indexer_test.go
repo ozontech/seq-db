@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -48,6 +49,7 @@ func TestNewMemIndexStructure(t *testing.T) {
 
 	idx, err := NewMemIndex(buildMetaBlock(t, metas), 0)
 	require.NoError(t, err)
+	defer idx.Release()
 
 	require.Equal(t, uint32(3), idx.docsCount)
 	require.Equal(t, uint64(30), idx.docsSize)
@@ -87,6 +89,7 @@ func TestNewMemIndexStructure(t *testing.T) {
 func TestNewMemIndexEmptyTokens(t *testing.T) {
 	idx, err := NewMemIndex(buildMetaBlock(t, []indexer.MetaData{doc(seq.ID{MID: 1, RID: 1}, 5)}), 0)
 	require.NoError(t, err)
+	defer idx.Release()
 
 	require.Equal(t, uint32(1), idx.docsCount)
 	require.Equal(t, [][]byte{[]byte(seq.TokenAll)}, idx.fields)
@@ -145,7 +148,18 @@ func TestNewMemIndexCorruptPayload(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			block := storage.CompressWalBlock(tt.payload, nil, 1)
-			idx, err := NewMemIndex(block, 0)
+			done := make(chan struct{})
+			var idx *memIndex
+			var err error
+			go func() {
+				defer close(done)
+				idx, err = NewMemIndex(block, 0)
+			}()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("NewMemIndex does not return on corrupt payload")
+			}
 			require.ErrorContains(t, err, tt.wantErr)
 			require.Nil(t, idx)
 		})
@@ -162,9 +176,11 @@ func TestMemIndexContentDeterminism(t *testing.T) {
 
 	idx1, err := NewMemIndex(buildMetaBlock(t, metas), 0)
 	require.NoError(t, err)
+	defer idx1.Release()
 
 	idx2, err := NewMemIndex(buildMetaBlock(t, reversed), 0)
 	require.NoError(t, err)
+	defer idx2.Release()
 
 	require.Equal(t, idx1.ids, idx2.ids)
 	require.Equal(t, idx1.tokenLIDs, idx2.tokenLIDs)
@@ -182,12 +198,35 @@ func TestMemIndexIsIntersecting(t *testing.T) {
 	}
 
 	idx := mkIdx(100, 200, 300)
+	defer idx.Release()
 
 	require.True(t, idx.IsIntersecting(0, 1000))
 	require.True(t, idx.IsIntersecting(100, 300)) // exact boundaries
 	require.True(t, idx.IsIntersecting(150, 250))
 	require.False(t, idx.IsIntersecting(0, 99))
 	require.False(t, idx.IsIntersecting(301, 1000))
+}
+
+func TestSnapshotProtectsFromRelease(t *testing.T) {
+	pool := NewIndexPool(frac.NewInfo("test", 0, 0))
+	idx, err := NewMemIndex(buildMetaBlock(t, []indexer.MetaData{
+		doc(seq.ID{MID: 100, RID: 1}, 10, tokenizer.MetaToken{Key: []byte("a"), Value: []byte("x")}),
+	}), 0)
+	require.NoError(t, err)
+	pool.Add(idx, 10, 10)
+
+	snap, release := pool.Snapshot()
+	require.Len(t, snap.indexes, 1)
+
+	snap.indexes[0].Release()
+
+	// give the release goroutine a chance to run: the snapshot must keep resources alive
+	time.Sleep(50 * time.Millisecond)
+
+	_, ok := snap.indexes[0].GetLIDByID(seq.ID{MID: 100, RID: 1})
+	require.True(t, ok)
+
+	release()
 }
 
 func TestPoolConcurrentAddAndSnapshot(t *testing.T) {
