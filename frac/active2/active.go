@@ -13,6 +13,7 @@ import (
 
 	"github.com/cespare/xxhash/v2"
 
+	"github.com/ozontech/seq-db/cache"
 	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
@@ -39,6 +40,7 @@ type Active struct {
 	writer   *active.ActiveWriter
 
 	readLimiter *storage.ReadLimiter
+	docsCache   *cache.ConcurrentCache[[]byte]
 	walReader   *storage.WalReader
 
 	bulkMu     sync.Mutex
@@ -53,6 +55,7 @@ func NewActive(
 	baseFileName string,
 	cfg *frac.Config,
 	readLimiter *storage.ReadLimiter,
+	docsCache *cache.ConcurrentCache[[]byte],
 	indexerWorkers, mergerWorkers int,
 ) *Active {
 	docsFile, docsSize := mustOpenFile(baseFileName + consts.DocsFileSuffix)
@@ -70,6 +73,7 @@ func NewActive(
 		writer:   active.NewActiveWriter(docsFile, walFile, int64(docsSize), int64(walSize), config.SkipFsync),
 
 		readLimiter: readLimiter,
+		docsCache:   docsCache,
 	}
 	walReader, err := storage.NewWalReader(f.readLimiter, walFile, baseFileName)
 	if err != nil {
@@ -288,6 +292,8 @@ func validWalBlock(data []byte) bool {
 	return storage.IsWalBlock(data) && storage.WalBlock(data).IsCorrect()
 }
 
+var _ frac.Fraction = (*Active)(nil)
+
 func (f *Active) Info() *frac.Info {
 	return f.indexes.Info()
 }
@@ -298,6 +304,10 @@ func (f *Active) Contains(mid seq.MID) bool {
 
 func (f *Active) IsIntersecting(from, to seq.MID) bool {
 	return f.indexes.Info().IsIntersecting(from, to)
+}
+
+func (f *Active) FindLIDs(_ context.Context, _ []seq.ID) ([]seq.LID, error) {
+	return nil, nil
 }
 
 func (f *Active) NewSealingSource() (*SealingSource, func()) {

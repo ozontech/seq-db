@@ -2,23 +2,29 @@ package active2
 
 import (
 	"encoding/binary"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ozontech/seq-db/cache"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
+	"github.com/ozontech/seq-db/frac/processor"
 	"github.com/ozontech/seq-db/indexer"
+	"github.com/ozontech/seq-db/parser"
 	"github.com/ozontech/seq-db/seq"
 	"github.com/ozontech/seq-db/storage"
 	"github.com/ozontech/seq-db/tokenizer"
 )
 
 func TestAppendDeduplicatesBulks(t *testing.T) {
-	a := NewActive(filepath.Join(t.TempDir(), "frac"), &frac.Config{}, storage.NewReadLimiter(1, nil), 2, 1)
+	a := NewActive(filepath.Join(t.TempDir(), "frac"), &frac.Config{}, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 2, 1)
 	defer a.Release()
 
 	level := tokenizer.MetaToken{Key: []byte("level"), Value: []byte("error")}
@@ -43,7 +49,7 @@ func TestAppendDeduplicatesBulks(t *testing.T) {
 }
 
 func TestAppendRejectsInvalidMetaBlock(t *testing.T) {
-	a := NewActive(filepath.Join(t.TempDir(), "frac"), &frac.Config{}, storage.NewReadLimiter(1, nil), 1, 1)
+	a := NewActive(filepath.Join(t.TempDir(), "frac"), &frac.Config{}, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 1, 1)
 	defer a.Release()
 
 	var wg sync.WaitGroup
@@ -53,7 +59,7 @@ func TestAppendRejectsInvalidMetaBlock(t *testing.T) {
 }
 
 func TestAppendPinsMetaToDocs(t *testing.T) {
-	a := NewActive(filepath.Join(t.TempDir(), "frac"), &frac.Config{}, storage.NewReadLimiter(1, nil), 1, 1)
+	a := NewActive(filepath.Join(t.TempDir(), "frac"), &frac.Config{}, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 1, 1)
 	defer a.Release()
 
 	docs := []byte(`{"level":"error"}`)
@@ -94,10 +100,97 @@ func stopWithoutRelease(a *Active) {
 	a.walFile.Close()
 }
 
+func appendTestFraction(t *testing.T, a *Active, docs []string, mids []seq.MID) []indexer.MetaData {
+	t.Helper()
+
+	level := tokenizer.MetaToken{Key: []byte("level"), Value: []byte("error")}
+	warn := tokenizer.MetaToken{Key: []byte("level"), Value: []byte("warn")}
+
+	var metas []indexer.MetaData
+	var wg sync.WaitGroup
+	for i, d := range docs {
+		tokens := []tokenizer.MetaToken{level}
+		if mids[i] == 100 {
+			tokens = []tokenizer.MetaToken{warn}
+		}
+		metas = append(metas, doc(seq.ID{MID: mids[i], RID: 1}, uint32(len(d)), tokens...))
+	}
+	wg.Add(1)
+	require.NoError(t, a.Append(buildDocsPayload(t, docs), buildMetaBlock(t, metas), &wg))
+	wg.Wait()
+	return metas
+}
+
+// buildDocsPayload packs raw documents into a docs block payload: [size:4][doc].
+func buildDocsPayload(t *testing.T, docs []string) []byte {
+	t.Helper()
+	var payload []byte
+	for _, doc := range docs {
+		payload = binary.LittleEndian.AppendUint32(payload, uint32(len(doc)))
+		payload = append(payload, doc...)
+	}
+	return storage.CompressDocBlock(payload, nil, 1)
+}
+
+func TestFetchAndSearch(t *testing.T) {
+	a := NewActive(filepath.Join(t.TempDir(), "frac"), &frac.Config{}, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 2, 1)
+	defer a.Release()
+
+	docs := []string{`{"level":"error","n":1}`, `{"level":"error","n":2}`, `{"level":"warn","n":3}`}
+	mids := []seq.MID{300, 200, 100}
+	appendTestFraction(t, a, docs, mids)
+
+	t.Run("search by token", func(t *testing.T) {
+		q, err := parser.ParseSeqQL(`level:error`, nil)
+		require.NoError(t, err)
+		params := processor.SearchParams{
+			AST:       q.Root,
+			From:      0,
+			To:        1000,
+			Limit:     10,
+			Order:     seq.DocsOrderDesc,
+			WithTotal: true,
+		}
+		qpr, err := a.Search(t.Context(), params)
+		require.NoError(t, err)
+		require.Equal(t, uint64(2), qpr.Total)
+		require.Len(t, qpr.IDs, 2)
+		// newest first
+		require.Equal(t, seq.ID{MID: 300, RID: 1}, qpr.IDs[0].ID)
+		require.Equal(t, seq.ID{MID: 200, RID: 1}, qpr.IDs[1].ID)
+	})
+
+	t.Run("search match all", func(t *testing.T) {
+		q, err := parser.ParseSeqQL(``, nil)
+		require.NoError(t, err)
+		params := processor.SearchParams{
+			AST:       q.Root,
+			From:      0,
+			To:        1000,
+			Limit:     10,
+			Order:     seq.DocsOrderDesc,
+			WithTotal: true,
+		}
+		qpr, err := a.Search(t.Context(), params)
+		require.NoError(t, err)
+		require.Equal(t, uint64(3), qpr.Total)
+	})
+
+	t.Run("fetch by ids", func(t *testing.T) {
+		ids := []seq.ID{{MID: 300, RID: 1}, {MID: 100, RID: 1}, {MID: 999, RID: 1}}
+		res, err := a.Fetch(t.Context(), ids, true)
+		require.NoError(t, err)
+		require.Len(t, res, 3)
+		require.JSONEq(t, docs[0], string(res[0]))
+		require.JSONEq(t, docs[2], string(res[1]))
+		require.Empty(t, res[2])
+	})
+}
+
 func TestEpochAndLifecycle(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "frac")
 
-	a := NewActive(base, &frac.Config{}, storage.NewReadLimiter(1, nil), 1, 1)
+	a := NewActive(base, &frac.Config{}, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 1, 1)
 	level := tokenizer.MetaToken{Key: []byte("level"), Value: []byte("error")}
 
 	a.SetEpoch(42)
@@ -118,7 +211,7 @@ func TestEpochAndLifecycle(t *testing.T) {
 	require.FileExists(t, base+consts.DocsFileSuffix)
 	require.NoFileExists(t, base+consts.WalFileSuffix)
 
-	a2 := NewActive(base, &frac.Config{}, storage.NewReadLimiter(1, nil), 1, 1)
+	a2 := NewActive(base, &frac.Config{}, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 1, 1)
 	a2.Suicide()
 	require.NoFileExists(t, base+consts.DocsFileSuffix)
 	require.NoFileExists(t, base+consts.WalFileSuffix)
@@ -127,7 +220,7 @@ func TestEpochAndLifecycle(t *testing.T) {
 func TestReplay(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "frac")
 
-	a1 := NewActive(base, &frac.Config{}, storage.NewReadLimiter(1, nil), 2, 1)
+	a1 := NewActive(base, &frac.Config{}, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 2, 1)
 	level := tokenizer.MetaToken{Key: []byte("level"), Value: []byte("error")}
 
 	var wg sync.WaitGroup
@@ -146,7 +239,7 @@ func TestReplay(t *testing.T) {
 	wg.Wait()
 	stopWithoutRelease(a1)
 
-	a2 := NewActive(base, &frac.Config{}, storage.NewReadLimiter(1, nil), 2, 1)
+	a2 := NewActive(base, &frac.Config{}, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 2, 1)
 	defer a2.Release()
 
 	require.Equal(t, uint32(0), a2.info.DocsTotal) // the index is empty until replay
@@ -163,7 +256,7 @@ func TestReplay(t *testing.T) {
 func TestReplaySkipsCorruptedBlocks(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "frac")
 
-	a1 := NewActive(base, &frac.Config{}, storage.NewReadLimiter(1, nil), 2, 1)
+	a1 := NewActive(base, &frac.Config{}, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 2, 1)
 	level := tokenizer.MetaToken{Key: []byte("level"), Value: []byte("error")}
 
 	var wg sync.WaitGroup
@@ -189,7 +282,7 @@ func TestReplaySkipsCorruptedBlocks(t *testing.T) {
 	wal[firstBlock+storage.WalBlockHeaderLen+1] ^= 0xFF
 	require.NoError(t, os.WriteFile(base+consts.WalFileSuffix, wal, 0o600))
 
-	a2 := NewActive(base, &frac.Config{}, storage.NewReadLimiter(1, nil), 2, 1)
+	a2 := NewActive(base, &frac.Config{}, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 2, 1)
 	defer a2.Release()
 
 	require.NoError(t, a2.Replay(t.Context()))
@@ -204,4 +297,83 @@ func TestReplaySkipsCorruptedBlocks(t *testing.T) {
 	brokenWal := filepath.Join(filepath.Dir(base), consts.BrokenDir, filepath.Base(base)+consts.WalFileSuffix)
 	require.FileExists(t, brokenWal)
 	require.FileExists(t, filepath.Join(filepath.Dir(base), consts.BrokenDir, filepath.Base(base)+consts.DocsFileSuffix))
+}
+
+func TestConcurrentReadsAndWrites(t *testing.T) {
+	a := NewActive(filepath.Join(t.TempDir(), "frac"), &frac.Config{}, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 4, 2)
+	defer a.Release()
+
+	const writers = 4
+	const docsPerBulk = 50
+
+	var stop atomic.Bool
+	var readerWg sync.WaitGroup
+	for range 2 {
+		readerWg.Add(1)
+		go func() {
+			defer readerWg.Done()
+			for !stop.Load() {
+				q, err := parser.ParseSeqQL(``, nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				params := processor.SearchParams{
+					AST:   q.Root,
+					From:  0,
+					To:    math.MaxUint64,
+					Limit: 10,
+					Order: seq.DocsOrderDesc,
+				}
+				qpr, err := a.Search(t.Context(), params)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if len(qpr.IDs) > 0 {
+					ids := make([]seq.ID, 0, len(qpr.IDs))
+					for _, id := range qpr.IDs {
+						ids = append(ids, id.ID)
+					}
+					if _, err := a.Fetch(t.Context(), ids, true); err != nil {
+						t.Error(err)
+						return
+					}
+				}
+			}
+		}()
+	}
+
+	var wg sync.WaitGroup
+	for w := range writers {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			docs := make([]string, docsPerBulk)
+			mids := make([]seq.MID, docsPerBulk)
+			for i := range docsPerBulk {
+				docs[i] = fmt.Sprintf(`{"level":"error","w":%d,"i":%d}`, w, i)
+				mids[i] = seq.MID(1000*w + i)
+			}
+			var metas []indexer.MetaData
+			for i, d := range docs {
+				metas = append(metas, doc(seq.ID{MID: mids[i], RID: 1}, uint32(len(d)),
+					tokenizer.MetaToken{Key: []byte("level"), Value: []byte("error")}))
+			}
+			var bulkWg sync.WaitGroup
+			bulkWg.Add(1)
+			if err := a.Append(buildDocsPayload(t, docs), buildMetaBlock(t, metas), &bulkWg); err != nil {
+				t.Error(err)
+			}
+			bulkWg.Wait()
+		}(w)
+	}
+	wg.Wait()
+	a.merger.ForceMergeAll()
+	stop.Store(true)
+	readerWg.Wait()
+
+	snap, release := a.indexes.Snapshot()
+	defer release()
+	require.Equal(t, uint32(writers*docsPerBulk), snap.info.DocsTotal)
 }

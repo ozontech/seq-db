@@ -10,14 +10,14 @@ import (
 
 type DocsReader struct {
 	reader       DocBlocksReader
-	cache        *cache.ConcurrentCache[[]byte]
+	cache        cache.Cache[[]byte]
 	blockOffsets []uint64
 }
 
 func NewDocsReader(
 	limiter *ReadLimiter,
 	reader io.ReaderAt,
-	docsCache *cache.ConcurrentCache[[]byte],
+	docsCache cache.Cache[[]byte],
 	blockOffsets []uint64,
 ) DocsReader {
 	return DocsReader{

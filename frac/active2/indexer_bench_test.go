@@ -104,7 +104,7 @@ type newFraction struct {
 func newNewFraction(b *testing.B) benchFraction {
 	b.Helper()
 
-	return &newFraction{NewActive(filepath.Join(b.TempDir(), "new"), &frac.Config{}, storage.NewReadLimiter(1, nil), 8, 4)}
+	return &newFraction{NewActive(filepath.Join(b.TempDir(), "new"), &frac.Config{}, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 8, 4)}
 }
 
 func (n *newFraction) Index(meta []byte, wg *sync.WaitGroup) {
@@ -221,7 +221,7 @@ func BenchmarkFullWrite(b *testing.B) {
 
 	withCPU(b, func() {
 		for b.Loop() {
-			a := NewActive(filepath.Join(b.TempDir(), "bench"), &frac.Config{}, storage.NewReadLimiter(1, nil), 8, 4)
+			a := NewActive(filepath.Join(b.TempDir(), "bench"), &frac.Config{}, storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]byte](nil, nil), 8, 4)
 
 			var wg sync.WaitGroup
 			for i, meta := range allMeta {
