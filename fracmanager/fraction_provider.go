@@ -151,9 +151,11 @@ func (fp *fractionProvider) Seal(a *active.Active) (*sealed.Sealed, error) {
 	sealsTotal.Inc()
 	now := time.Now()
 
-	src, err := active.NewActiveSealingSource(a, fp.config.SealParams, fp.sortDocsMemLimiter)
-	if err != nil {
-		return nil, err
+	src := active.NewActiveSealingSource(a)
+	if a.Config.EnableSortDocs {
+		if err := src.SortDocs(fp.config.SealParams, fp.sortDocsMemLimiter, a.Config.SortDocsField); err != nil {
+			return nil, err
+		}
 	}
 
 	params := fp.config.SealParams

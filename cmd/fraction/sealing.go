@@ -83,9 +83,11 @@ func sealFraction(
 		LIDsBitmapThreshold:    25,
 	}
 
-	src, err := active.NewActiveSealingSource(fr, sealParams, nil)
-	if err != nil {
-		return fmt.Errorf("cannot create sealing source: %w", err)
+	src := active.NewActiveSealingSource(fr)
+	if fracCfg.EnableSortDocs {
+		if err := src.SortDocs(sealParams, nil, fracCfg.SortDocsField); err != nil {
+			return fmt.Errorf("cannot sort docs: %w", err)
+		}
 	}
 
 	if _, err := sealing.Seal(src, sealParams); err != nil {
