@@ -1,6 +1,7 @@
 package seq
 
 import (
+	"cmp"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
@@ -43,6 +44,13 @@ func (d ID) String() string {
 
 func (d ID) Equal(id ID) bool {
 	return d.MID == id.MID && d.RID == id.RID
+}
+
+func Compare(a, b ID) int {
+	return cmp.Or(
+		cmp.Compare(a.MID, b.MID),
+		cmp.Compare(a.RID, b.RID),
+	)
 }
 
 func (d ID) Time() string {

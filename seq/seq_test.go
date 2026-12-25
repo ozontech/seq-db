@@ -73,3 +73,11 @@ func TestTimeToMIDConversion(t *testing.T) {
 	assert.Equal(t, 2554, maxMID.Time().Year())
 	assert.Equal(t, 2554, MIDToTime(maxMID).Year())
 }
+
+func TestIDCompare(t *testing.T) {
+	assert.Equal(t, 0, Compare(ID{MID: 1, RID: 1}, ID{MID: 1, RID: 1}))
+	// MID is more significant than RID
+	assert.Equal(t, -1, Compare(ID{MID: 1, RID: math.MaxUint64}, ID{MID: 2, RID: 0}))
+	assert.Equal(t, 1, Compare(ID{MID: 2, RID: 0}, ID{MID: 1, RID: math.MaxUint64}))
+	assert.Equal(t, -1, Compare(ID{MID: 1, RID: 1}, ID{MID: 1, RID: 2}))
+}
