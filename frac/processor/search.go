@@ -265,59 +265,27 @@ func iterateEvalTree(
 	minLID, maxLID uint32,
 	sw *stopwatch.Stopwatch,
 ) (int, seq.IDSources, HistMap, []Aggregator, error) {
-	hasHist := params.HasHist()
-	needScanAllRange := params.IsScanAllRequest()
-
-	var (
-		total  int
-		hist   HistMap
-		lastID seq.ID
-		ids    seq.IDSources
-
-		lastTotalID seq.ID
-		lastHistID  seq.ID
-		lastAggID   seq.ID
-	)
-
-	dedupAggs := hasNested && slices.ContainsFunc(params.AggQ, func(q AggQuery) bool { return q.DedupNested })
-
-	if hasHist {
-		hist = NewHistMap(params.From, params.To, params.HistInterval)
-	}
-
 	buffers := searchBuffersPool.Get().(*searchBuffers)
 	defer searchBuffersPool.Put(buffers)
 
-	mids := buffers.mids
-	rids := buffers.rids
 	lidsBuf := buffers.lids[:cap(buffers.lids)]
-	uniqueDocLIDsBuf := buffers.uniqueDocLIDs
 	tmpBuf := buffers.tmp[:cap(buffers.tmp)]
 
+	lidsPart := newLIDsPart(idsIndex, buffers, sw)
+	totalCounter := totalCounter{hasNested: hasNested}
+	histCollector := newHistCollector(params, hasNested, sw)
+	aggsCollector := newAggsCollector(params.AggQ, hasNested, aggSupplier, minLID, maxLID, sw)
+
+	samplerFn := sampler(params.Downsample)
+
 	timerEval := sw.Timer("eval_tree_next")
-	timerMID := sw.Timer("get_mid")
-	timerHist := sw.Timer("update_hist")
-	timerRID := sw.Timer("get_rid")
-	timerAgg := sw.Timer("agg_node_count")
 
-	sample := sampler(params.Downsample)
+	needScanAllRange := params.IsScanAllRequest()
 
-	readIDs := func(lids []node.LID, withRIDs bool) {
-		timerMID.Start()
-		mids = idsIndex.GetMIDs(lids, mids[:0])
-		timerMID.Stop()
-
-		if withRIDs {
-			timerRID.Start()
-			rids = idsIndex.GetRIDs(lids, rids[:0])
-			timerRID.Stop()
-		}
-	}
-
-	var aggs []Aggregator
-	for (params.Limit-len(ids)) > 0 || needScanAllRange {
+	var idsCollector idsCollector
+	for params.Limit > len(idsCollector.ids) || needScanAllRange {
 		if util.IsCancelled(ctx) {
-			return total, ids, hist, aggs, ctx.Err()
+			return totalCounter.total, idsCollector.ids, histCollector.hist, aggsCollector.aggs, ctx.Err()
 		}
 
 		timerEval.Start()
@@ -331,27 +299,20 @@ func iterateEvalTree(
 		iter := batch.ManyIter(params.Order.IsDesc())
 
 		// Process batch part by part (batches can be quite large currently)
-		for (params.Limit-len(ids)) > 0 || needScanAllRange {
+		for params.Limit > len(idsCollector.ids) || needScanAllRange {
 			if util.IsCancelled(ctx) {
-				return total, ids, hist, aggs, ctx.Err()
+				return totalCounter.total, idsCollector.ids, histCollector.hist, aggsCollector.aggs, ctx.Err()
 			}
 
-			needIDs := params.Limit - len(ids)
-
-			// Estimate how many LIDs we want in the next part to keep the balance between unneeded work and batch part size.
-			var toProcessLIDs int
-			if needIDs > 0 {
-				// We have IDs to fill for search - iterate batch by supposedly smaller parts with length equal to count of IDs needed
-				// This allows fetching MIDs for the entire batch part to serve for IDs creation and hist
-				toProcessLIDs = min(needIDs, cap(lidsBuf))
-			} else if needScanAllRange || params.Downsample > 1 {
-				// We don't have IDs to fill for search. We now operate on larger parts (size is capped by tmp buff).
-				// If it's a hist request, then we fetch MIDs for entire part which means no unneeded work is done.
-				toProcessLIDs = cap(lidsBuf)
+			// While IDs are needed, take only as many LIDs as needed to avoid unneeded work, then take as many as fit.
+			size := cap(lidsBuf)
+			if params.Limit > len(idsCollector.ids) {
+				diff := params.Limit - len(idsCollector.ids)
+				size = min(diff, size)
 			}
 
 			timerEval.Start()
-			n := iter.CopyLIDs(lidsBuf[:toProcessLIDs], tmpBuf[:toProcessLIDs])
+			n := iter.CopyLIDs(lidsBuf[:size], tmpBuf[:size])
 			timerEval.Stop()
 
 			// no more LIDs left in the current batch
@@ -359,129 +320,250 @@ func iterateEvalTree(
 				break
 			}
 
-			// get the copied LIDs part of batch
-			lidsBatch := lidsBuf[:n]
-
-			if hasNested {
-				readIDs(lidsBatch, true)
-
-				var cnt int
-				cnt, lastTotalID = countUniqueIDs(mids, rids, lastTotalID)
-
-				total += cnt
-			} else {
-				total += n
-			}
+			lidsPart.reset(lidsBuf[:n])
+			totalCounter.add(lidsPart)
 
 			// TODO(eqimd): with nested docs, sampling by LID before dedup biases hist and aggs towards docs with long nested arrays
-			lidsBatch = sample(lidsBatch)
-
-			if len(lidsBatch) == 0 {
+			lidsPart.sample(samplerFn)
+			if len(lidsPart.lids) == 0 {
 				continue
 			}
 
-			// TODO(eqimd): simplify this branchy logic
-			stale := !hasNested || params.Downsample > 1
-			if stale && (hasHist || needIDs > 0 || dedupAggs) {
-				needRIDs := (needIDs > 0 || hasNested)
-				readIDs(lidsBatch, needRIDs)
+			if params.Limit > len(idsCollector.ids) {
+				idsCollector.add(lidsPart, params.Limit)
 			}
 
-			if needIDs > 0 {
-				// fill IDs for search
-				for i := 0; i < len(lidsBatch) && params.Limit-len(ids) > 0; i++ {
-					id := seq.ID{MID: mids[i], RID: rids[i]}
-					if len(ids) == 0 || lastID != id { // lids increase monotonically, it's enough to compare current id with the last one
-						ids = append(ids, seq.IDSource{ID: id})
-					}
-					lastID = id
-				}
+			if params.HasHist() {
+				histCollector.add(lidsPart)
 			}
 
-			uniqueDocLIDs := lidsBatch
-			if dedupAggs {
-				uniqueDocLIDs, lastAggID = dedupByID(append(uniqueDocLIDsBuf[:0], lidsBatch...), mids, rids, lastAggID)
-			}
-
-			if hasHist {
-				timerHist.Start()
-
-				finalMids := mids
-				if hasNested {
-					finalMids, lastHistID = dedupByID(mids, mids, rids, lastHistID)
-				}
-				hist.Update(finalMids)
-
-				timerHist.Stop()
-			}
-
-			// Update aggregators
 			if params.HasAgg() {
-				var err error
-				if aggs, err = updateAggs(aggs, params.AggQ, lidsBatch, uniqueDocLIDs, aggSupplier, minLID, maxLID, timerAgg); err != nil {
-					return total, ids, hist, aggs, err
+				if err := aggsCollector.add(lidsPart); err != nil {
+					return totalCounter.total, idsCollector.ids, histCollector.hist, aggsCollector.aggs, err
 				}
 			}
 		}
 	}
 
-	return total, ids, hist, aggs, nil
+	return totalCounter.total, idsCollector.ids, histCollector.hist, aggsCollector.aggs, nil
 }
 
-func countUniqueIDs(mids []seq.MID, rids []seq.RID, last seq.ID) (int, seq.ID) {
+type lidsPart struct {
+	idsIndex idsIndex
+
+	lids []node.LID
+	mids []seq.MID
+	rids []seq.RID
+
+	uniqueDocLIDs []node.LID
+
+	hasMIDs, hasRIDs, hasUniqueDocs bool
+	lastUniqueDocID                 seq.ID
+
+	timerMID, timerRID *stopwatch.Timer
+}
+
+func newLIDsPart(idsIndex idsIndex, buffers *searchBuffers, sw *stopwatch.Stopwatch) *lidsPart {
+	return &lidsPart{
+		idsIndex:      idsIndex,
+		mids:          buffers.mids,
+		rids:          buffers.rids,
+		uniqueDocLIDs: buffers.uniqueDocLIDs,
+		timerMID:      sw.Timer("get_mid"),
+		timerRID:      sw.Timer("get_rid"),
+	}
+}
+
+func (p *lidsPart) reset(lidsSlice []node.LID) {
+	p.lids = lidsSlice
+	p.hasMIDs = false
+	p.hasRIDs = false
+	p.hasUniqueDocs = false
+}
+
+func (p *lidsPart) sample(s func([]node.LID) []node.LID) {
+	n := len(p.lids)
+	if p.lids = s(p.lids); len(p.lids) != n {
+		p.reset(p.lids)
+	}
+}
+
+func (p *lidsPart) MIDs() []seq.MID {
+	if !p.hasMIDs {
+		p.timerMID.Start()
+		p.mids = p.idsIndex.GetMIDs(p.lids, p.mids[:0])
+		p.timerMID.Stop()
+		p.hasMIDs = true
+	}
+
+	return p.mids
+}
+
+func (p *lidsPart) RIDs() []seq.RID {
+	if !p.hasRIDs {
+		p.timerRID.Start()
+		p.rids = p.idsIndex.GetRIDs(p.lids, p.rids[:0])
+		p.timerRID.Stop()
+		p.hasRIDs = true
+	}
+
+	return p.rids
+}
+
+func (p *lidsPart) UniqueDocLIDs() []node.LID {
+	p.dedup()
+	return p.uniqueDocLIDs
+}
+
+func (p *lidsPart) UniqueDocMIDs() []seq.MID {
+	p.dedup()
+	return p.mids
+}
+
+func (p *lidsPart) dedup() {
+	if p.hasUniqueDocs {
+		return
+	}
+
+	mids, rids := p.MIDs(), p.RIDs()
+
+	p.uniqueDocLIDs = p.uniqueDocLIDs[:0]
+
 	n := 0
-	for i, mid := range mids {
-		id := seq.ID{MID: mid, RID: rids[i]}
-		if id != last {
+	for i, lid := range p.lids {
+		id := seq.ID{MID: mids[i], RID: rids[i]}
+		if id != p.lastUniqueDocID {
+			p.uniqueDocLIDs = append(p.uniqueDocLIDs, lid)
+			mids[n], rids[n] = mids[i], rids[i]
 			n++
 		}
-		last = id
+		p.lastUniqueDocID = id
 	}
-	return n, last
+
+	p.mids, p.rids = mids[:n], rids[:n]
+
+	p.hasUniqueDocs = true
 }
 
-func dedupByID[T any](vals []T, mids []seq.MID, rids []seq.RID, last seq.ID) ([]T, seq.ID) {
-	n := 0
+type idsCollector struct {
+	ids  seq.IDSources
+	last seq.ID
+}
+
+func (c *idsCollector) add(p *lidsPart, limit int) {
+	mids, rids := p.MIDs(), p.RIDs()
+	for i := 0; i < len(mids) && len(c.ids) < limit; i++ {
+		id := seq.ID{MID: mids[i], RID: rids[i]}
+		if len(c.ids) == 0 || id != c.last { // lids increase monotonically, it's enough to compare current id with the last one
+			c.ids = append(c.ids, seq.IDSource{ID: id})
+		}
+		c.last = id
+	}
+}
+
+type totalCounter struct {
+	hasNested bool
+	total     int
+	last      seq.ID
+}
+
+func (c *totalCounter) add(p *lidsPart) {
+	if !c.hasNested {
+		c.total += len(p.lids)
+		return
+	}
+	mids, rids := p.MIDs(), p.RIDs()
 	for i, mid := range mids {
 		id := seq.ID{MID: mid, RID: rids[i]}
-		if id != last {
-			vals[n] = vals[i]
-			n++
+		if id != c.last {
+			c.total++
 		}
-		last = id
+		c.last = id
 	}
-	return vals[:n], last
 }
 
-func updateAggs(
-	aggs []Aggregator,
+type histCollector struct {
+	hist      HistMap
+	hasNested bool
+	timer     *stopwatch.Timer
+}
+
+func newHistCollector(params SearchParams, hasNested bool, sw *stopwatch.Stopwatch) histCollector {
+	c := histCollector{
+		hasNested: hasNested,
+		timer:     sw.Timer("update_hist"),
+	}
+
+	if params.HasHist() {
+		c.hist = NewHistMap(params.From, params.To, params.HistInterval)
+	}
+	return c
+}
+
+func (c *histCollector) add(p *lidsPart) {
+	mids := p.MIDs()
+
+	c.timer.Start()
+	if c.hasNested {
+		mids = p.UniqueDocMIDs()
+	}
+	c.hist.Update(mids)
+	c.timer.Stop()
+}
+
+type aggsCollector struct {
+	aggQ           []AggQuery
+	dedup          bool
+	supplier       func(QueryStats) ([]Aggregator, error)
+	minLID, maxLID uint32
+	timer          *stopwatch.Timer
+
+	aggs []Aggregator
+}
+
+func newAggsCollector(
 	aggQ []AggQuery,
-	lidsSlice, uniqueDocLIDs []node.LID,
-	aggSupplier func(QueryStats) ([]Aggregator, error),
+	hasNested bool,
+	supplier func(QueryStats) ([]Aggregator, error),
 	minLID, maxLID uint32,
-	timer *stopwatch.Timer,
-) ([]Aggregator, error) {
-	if aggs == nil {
+	sw *stopwatch.Stopwatch,
+) aggsCollector {
+	return aggsCollector{
+		aggQ:     aggQ,
+		dedup:    hasNested && slices.ContainsFunc(aggQ, func(q AggQuery) bool { return q.DedupNested }),
+		supplier: supplier,
+		minLID:   minLID,
+		maxLID:   maxLID,
+		timer:    sw.Timer("agg_node_count"),
+	}
+}
+
+func (c *aggsCollector) add(p *lidsPart) error {
+	uniqueDocLIDs := p.lids
+	if c.dedup {
+		uniqueDocLIDs = p.UniqueDocLIDs()
+	}
+
+	if c.aggs == nil {
 		var err error
-		queryStats := NewQueryStats(uniqueDocLIDs, minLID, maxLID)
-		if aggs, err = aggSupplier(queryStats); err != nil { // sw timer is activated inside aggSupplier
-			return nil, err
+		if c.aggs, err = c.supplier(NewQueryStats(uniqueDocLIDs, c.minLID, c.maxLID)); err != nil { // sw timer is activated inside aggSupplier
+			return err
 		}
 	}
 
-	timer.Start()
-	defer timer.Stop()
+	c.timer.Start()
+	defer c.timer.Stop()
 
-	for i := range aggs {
-		nextLids := lidsSlice
-		if aggQ[i].DedupNested {
-			nextLids = uniqueDocLIDs
+	for i := range c.aggs {
+		lidsSlice := p.lids
+		if c.aggQ[i].DedupNested {
+			lidsSlice = uniqueDocLIDs
 		}
-		if err := aggs[i].Next(nextLids); err != nil {
-			return aggs, err
+		if err := c.aggs[i].Next(lidsSlice); err != nil {
+			return err
 		}
 	}
-	return aggs, nil
+	return nil
 }
 
 func sampler(n uint32) func(in []node.LID) []node.LID {
