@@ -163,6 +163,10 @@ func (s *SealedSource) DocsReader() (io.ReadCloser, error) {
 	return os.Open(s.f.docsFile.Name())
 }
 
+func (s *SealedSource) SkipMaskLIDs() ([]seq.LID, error) {
+	return s.f.SkipMaskLIDs()
+}
+
 func (s *SealedSource) DocBlocks() iter.Seq2[DocBlockLocation, error] {
 	return func(yield func(DocBlockLocation, error) bool) {
 		// We do not want to cache payload of DocBlock because

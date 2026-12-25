@@ -58,9 +58,9 @@ type SkipMaskManager struct {
 
 	mu      sync.Mutex
 	pending map[maskTask]maskTaskState
+	running int
 	busy    map[string]struct{}
 	wake    chan struct{}
-	done    chan struct{}
 
 	wg sync.WaitGroup
 }
@@ -113,7 +113,6 @@ func New(
 		pending:   make(map[maskTask]maskTaskState),
 		busy:      make(map[string]struct{}),
 		wake:      make(chan struct{}, 1),
-		done:      make(chan struct{}),
 	}, nil
 }
 
@@ -141,13 +140,11 @@ func (smm *SkipMaskManager) Start(committer skipMaskCommitter, fractions []*seal
 	}
 	smm.enqueue(smm.loadPendingTasks(infos))
 
-	if smm.IsDone() {
-		smm.markDone()
-	} else {
-		smm.startWorkers()
-	}
-
 	return nil
+}
+
+func (smm *SkipMaskManager) EnqueuePendingMasks(info *frac.Info) {
+	smm.enqueue(smm.loadPendingTasks([]*frac.Info{info}))
 }
 
 // Stop gracefully stops the skip mask manager.
@@ -156,6 +153,7 @@ func (smm *SkipMaskManager) Start(committer skipMaskCommitter, fractions []*seal
 func (smm *SkipMaskManager) Stop() {
 	smm.ctxCancel()
 	smm.wg.Wait()
+	inProgress.Set(0)
 	logger.Info("skip mask manager stopped")
 }
 
@@ -166,19 +164,6 @@ func (smm *SkipMaskManager) IsDone() bool {
 	defer smm.mu.Unlock()
 
 	return len(smm.pending) == 0
-}
-
-// Done returns a channel that is closed once all skip mask tasks are processed.
-func (smm *SkipMaskManager) Done() <-chan struct{} {
-	return smm.done
-}
-
-func (smm *SkipMaskManager) markDone() {
-	select {
-	case <-smm.done:
-	default:
-		close(smm.done)
-	}
 }
 
 func (smm *SkipMaskManager) loadPendingTasks(infos []*frac.Info) []maskTask {
@@ -209,16 +194,23 @@ func dataHeads(infos []*frac.Info) map[string]*frac.Info {
 	return heads
 }
 
-func (smm *SkipMaskManager) startWorkers() {
-	for range smm.workers {
+func (smm *SkipMaskManager) startWorkers(n int) {
+	smm.running += n
+	for range n {
 		smm.wg.Go(smm.worker)
 	}
 }
 
 func (smm *SkipMaskManager) worker() {
+	defer smm.wakeWorkers()
+
 	for smm.ctx.Err() == nil {
 		task, wait, ok := smm.take()
 		if !ok {
+			if wait < 0 {
+				return
+			}
+
 			smm.waitWake(wait)
 			continue
 		}
@@ -278,6 +270,10 @@ func defaultBackoff(attempt int) time.Duration {
 }
 
 func (smm *SkipMaskManager) enqueue(tasks []maskTask) {
+	if smm.ctx.Err() != nil {
+		return
+	}
+
 	smm.mu.Lock()
 	defer smm.mu.Unlock()
 
@@ -287,13 +283,20 @@ func (smm *SkipMaskManager) enqueue(tasks []maskTask) {
 		}
 	}
 
+	need := min(smm.workers, len(smm.pending)) - smm.running
+	if need > 0 && smm.ctx.Err() == nil {
+		smm.startWorkers(need)
+	}
+
 	inProgress.Set(float64(len(smm.pending)))
+	smm.wakeWorkers()
 }
 
 // take returns the next task to process. Tasks of the same data ID are never
 // processed concurrently, so the returned task is marked as busy.
 // When there is nothing to process, it returns the duration until the earliest
-// pending task becomes ready.
+// pending task becomes ready, or a negative duration when no tasks are pending
+// at all: the caller must stop in that case.
 func (smm *SkipMaskManager) take() (maskTask, time.Duration, bool) {
 	smm.mu.Lock()
 	defer smm.mu.Unlock()
@@ -314,6 +317,11 @@ func (smm *SkipMaskManager) take() (maskTask, time.Duration, bool) {
 
 		smm.busy[candidate.dataID] = struct{}{}
 		return candidate, 0, true
+	}
+
+	if len(smm.pending) == 0 {
+		smm.running--
+		return maskTask{}, -1, false
 	}
 
 	return maskTask{}, max(next, 0), false
@@ -359,10 +367,6 @@ func (smm *SkipMaskManager) finish(task maskTask, err error) {
 	}
 
 	inProgress.Set(float64(len(smm.pending)))
-
-	if len(smm.pending) == 0 {
-		smm.markDone()
-	}
 }
 
 func (smm *SkipMaskManager) waitWake(wait time.Duration) {

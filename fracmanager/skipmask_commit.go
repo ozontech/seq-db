@@ -3,8 +3,6 @@ package fracmanager
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"slices"
 
 	"github.com/ozontech/seq-db/consts"
@@ -46,7 +44,7 @@ func (fm *FracManager) CommitSkipMask(dataID, maskID string, candidate []seq.LID
 func (fm *FracManager) commitMask(head *sealed.Sealed, maskID string, candidate []seq.LID) error {
 	sourceInfo := head.Info()
 
-	union, err := readMaskUnion(head.BaseFileName, sourceInfo)
+	union, err := head.SkipMaskLIDs()
 	if err != nil {
 		return err
 	}
@@ -133,28 +131,6 @@ func maskCommitWriteHookStage(stage string) error {
 		return nil
 	}
 	return maskCommitWriteHook(stage)
-}
-
-func readMaskUnion(sourcePath string, info *frac.Info) ([]seq.LID, error) {
-	data, err := os.ReadFile(sourcePath + consts.SkipMaskFileSuffix)
-	if errors.Is(err, fs.ErrNotExist) {
-		if len(info.SkipMasks) == 0 {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("committed skip mask %q is missing", sourcePath+consts.SkipMaskFileSuffix)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if len(info.SkipMasks) == 0 {
-		return nil, fmt.Errorf("skip mask %q has no records in fraction info", sourcePath+consts.SkipMaskFileSuffix)
-	}
-
-	var out skipmask.SkipMaskBinOut
-	if _, err := skipmask.UnmarshalSkipMask(&out, data); err != nil {
-		return nil, fmt.Errorf("corrupted skip mask %q: %w", sourcePath+consts.SkipMaskFileSuffix, err)
-	}
-	return out.LIDs, nil
 }
 
 func mergeMaskLIDs(union, candidate []seq.LID) ([]seq.LID, bool) {

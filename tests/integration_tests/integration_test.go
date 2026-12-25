@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alecthomas/units"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
@@ -31,6 +32,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/ozontech/seq-db/asyncsearcher"
+	"github.com/ozontech/seq-db/compaction"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/pkg/seqproxyapi/v1"
 	"github.com/ozontech/seq-db/pkg/storeapi"
@@ -1907,6 +1909,108 @@ func (s *IntegrationTestSuite) TestSkipMaskManager() {
 	qpr, _, err = env.Search(`service:*`, 10, setup.WithTotal(true))
 	r.NoError(err)
 	r.Equal(uint64(8), qpr.Total) // only visible docs
+
+	fetchedDocs, err := env.Fetch(hiddenDocIDs)
+	r.NoError(err)
+	r.Len(fetchedDocs, len(hiddenDocIDs))
+	for _, doc := range fetchedDocs {
+		r.Len(doc, 0) // fetch hiddenID returns nothing
+	}
+}
+
+func (s *IntegrationTestSuite) TestSkipMaskManagerWithCompaction() {
+	t := s.T()
+	r := require.New(t)
+
+	const rounds = 12
+
+	docs := []string{
+		`{"service":"visible", "message":"doc1"}`,
+		`{"service":"hidden", "message":"doc2"}`,
+		`{"service":"visible", "message":"doc3"}`,
+		`{"service":"hidden", "message":"doc4"}`,
+	}
+
+	cfg := *s.Config
+	env := setup.NewTestingEnv(&cfg)
+
+	for range rounds {
+		setup.Bulk(t, env.IngestorBulkAddr(), docs)
+
+		env.WaitIdle()
+		env.SealAll()
+	}
+
+	// save hidden doc ids to test fetch later
+	qpr, _, err := env.Search(`service:hidden`, rounds*2, setup.WithTotal(true))
+	r.NoError(err)
+
+	hiddenDocIDs := qpr.IDs.IDs()
+	r.Len(hiddenDocIDs, rounds*2)
+
+	// every store must hold a single fraction after compaction
+	compactable := false
+	for _, stores := range []setup.Stores{env.HotStores, env.ColdStores} {
+		for _, ss := range stores {
+			for _, st := range ss {
+				compactable = compactable || len(st.FracManager.SealedFractionsSnapshot()) > 1
+			}
+		}
+	}
+	r.True(compactable, "at least one store must hold several sealed fractions")
+
+	env.StopAll()
+
+	cfg.SkipMaskParams = []skipmaskmanager.SkipMaskParams{
+		{
+			Query: "service:hidden",
+			From:  0,
+			To:    seq.TimeToMID(time.Now()),
+		},
+	}
+	cfg.Compaction = &compaction.Config{
+		Enabled:          true,
+		MergeTrigger:     2,
+		MergeFanIn:       10,
+		MergeFanOutSize:  uint64(10 * units.MiB),
+		BucketLowerbound: 0,
+		BucketUpperbound: 1000,
+		Workers:          1,
+		TimeWindow:       time.Hour,
+		TickInterval:     10 * time.Millisecond,
+	}
+
+	env = setup.NewTestingEnv(&cfg)
+	defer env.StopAll()
+
+	compacted := func() bool {
+		for _, stores := range []setup.Stores{env.HotStores, env.ColdStores} {
+			for _, ss := range stores {
+				for _, st := range ss {
+					if len(st.FracManager.SealedFractionsSnapshot()) > 1 {
+						return false
+					}
+					if !st.SkipMaskManager.IsDone() {
+						return false
+					}
+				}
+			}
+		}
+		return true
+	}
+	r.Eventually(compacted, 10*time.Second, 10*time.Millisecond)
+
+	// skip masks of merged fractions are committed right after the merge,
+	// which may happen a bit later than the fraction is published
+	hidden := func() bool {
+		qpr, _, err := env.Search(`service:hidden`, rounds*2, setup.WithTotal(true))
+		return err == nil && qpr.Total == 0
+	}
+	r.Eventually(hidden, 10*time.Second, 100*time.Millisecond)
+
+	qpr, _, err = env.Search(`service:*`, rounds*2, setup.WithTotal(true))
+	r.NoError(err)
+	r.Equal(uint64(rounds*2), qpr.Total) // only visible docs
 
 	fetchedDocs, err := env.Fetch(hiddenDocIDs)
 	r.NoError(err)

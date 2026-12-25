@@ -3,6 +3,7 @@ package compaction
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"io"
 	"iter"
@@ -24,6 +25,11 @@ type mockSealingSource struct {
 	docsOnDisk uint64
 	epoch      uint64
 	fields     map[string]map[string][]uint32
+
+	maskedLIDs []seq.LID
+	maskedErr  error
+
+	skipMasks map[string]frac.SkipMaskState
 }
 
 func (m *mockSealingSource) Info() *frac.Info {
@@ -34,6 +40,8 @@ func (m *mockSealingSource) Info() *frac.Info {
 
 		Epoch:        m.epoch,
 		CreationTime: uint64(time.Now().UnixMilli()),
+
+		SkipMasks: m.skipMasks,
 
 		From: slices.MinFunc(m.ids, func(x, y seq.ID) int {
 			return cmp.Compare(x.MID, y.MID)
@@ -106,8 +114,155 @@ func (m *mockSealingSource) DocsReader() (io.ReadCloser, error) {
 	return io.NopCloser(bytes.NewReader(make([]byte, m.docsOnDisk))), nil
 }
 
+func (m *mockSealingSource) SkipMaskLIDs() ([]seq.LID, error) {
+	return m.maskedLIDs, m.maskedErr
+}
+
 func (m *mockSealingSource) LastError() error {
 	return nil
+}
+
+func TestMergeSourceInheritedSkipMaskLIDs(t *testing.T) {
+	//  -------------------------
+	//  seq.MID       6 5 | 3 2 1
+	//  seq.LID (old) 1 2 | 1 2 3
+	//  seq.LID (new) 1 2 | 3 4 5
+	//  -------------------------
+	newFirst := func(lids ...seq.LID) *mockSealingSource {
+		return &mockSealingSource{
+			ids:    []seq.ID{{MID: 3}, {MID: 2}, {MID: 1}},
+			pos:    []seq.DocPos{seq.PackDocPos(0, 0), seq.PackDocPos(0, 1024), seq.PackDocPos(0, 2048)},
+			blocks: []uint64{0},
+
+			maskedLIDs: lids,
+		}
+	}
+
+	newSecond := func(lids ...seq.LID) *mockSealingSource {
+		return &mockSealingSource{
+			ids:    []seq.ID{{MID: 6}, {MID: 5}},
+			pos:    []seq.DocPos{seq.PackDocPos(0, 0), seq.PackDocPos(0, 2048)},
+			blocks: []uint64{0},
+
+			maskedLIDs: lids,
+		}
+	}
+
+	fillMapping := func(s *MergeSource) {
+		s.BlockOffsets()
+
+		for _, err := range s.IDs() {
+			require.NoError(t, err)
+		}
+	}
+
+	t.Run("no_masks", func(t *testing.T) {
+		source := NewMergeSource("inmemory", []Source{newFirst(), newSecond()})
+		fillMapping(source)
+
+		lids, err := source.inheritedSkipMaskLIDs()
+		require.NoError(t, err)
+		require.Empty(t, lids)
+	})
+
+	t.Run("remapped_union", func(t *testing.T) {
+		source := NewMergeSource("inmemory", []Source{newFirst(1, 3), newSecond(2)})
+		fillMapping(source)
+
+		lids, err := source.inheritedSkipMaskLIDs()
+		require.NoError(t, err)
+		require.Equal(t, []seq.LID{2, 3, 5}, lids)
+	})
+
+	t.Run("merged_in_new_lid_space", func(t *testing.T) {
+		source := NewMergeSource("inmemory", []Source{newFirst(1), newSecond(2)})
+		fillMapping(source)
+
+		lids, err := source.inheritedSkipMaskLIDs()
+		require.NoError(t, err)
+		require.Equal(t, []seq.LID{2, 3}, lids)
+	})
+
+	t.Run("source_error", func(t *testing.T) {
+		second := newSecond(1)
+		second.maskedErr = errors.New("union is broken")
+
+		source := NewMergeSource("inmemory", []Source{newFirst(), second})
+		fillMapping(source)
+
+		_, err := source.inheritedSkipMaskLIDs()
+		require.ErrorContains(t, err, `union is broken`)
+	})
+}
+
+func TestMergeSourceInheritedSkipMaskStates(t *testing.T) {
+	complete := map[string]frac.SkipMaskState{"a": frac.SkipMaskComplete}
+	partial := map[string]frac.SkipMaskState{"a": frac.SkipMaskPartial}
+
+	tests := []struct {
+		name    string
+		sources []map[string]frac.SkipMaskState
+
+		want map[string]frac.SkipMaskState
+	}{
+		{
+			name:    "no_masks",
+			sources: []map[string]frac.SkipMaskState{nil, nil},
+			want:    map[string]frac.SkipMaskState{},
+		},
+		{
+			name:    "all_sources_complete",
+			sources: []map[string]frac.SkipMaskState{complete, complete},
+			want:    map[string]frac.SkipMaskState{"a": frac.SkipMaskComplete},
+		},
+		{
+			name:    "one_source_is_partial",
+			sources: []map[string]frac.SkipMaskState{complete, partial},
+			want:    map[string]frac.SkipMaskState{"a": frac.SkipMaskPartial},
+		},
+		{
+			name:    "one_source_has_no_record",
+			sources: []map[string]frac.SkipMaskState{complete, nil},
+			want:    map[string]frac.SkipMaskState{"a": frac.SkipMaskPartial},
+		},
+		{
+			name: "each_mask_has_no_record_in_one_source",
+			sources: []map[string]frac.SkipMaskState{
+				{"a": frac.SkipMaskComplete},
+				{"b": frac.SkipMaskComplete},
+			},
+			want: map[string]frac.SkipMaskState{
+				"a": frac.SkipMaskPartial,
+				"b": frac.SkipMaskPartial,
+			},
+		},
+		{
+			name: "single_source",
+			sources: []map[string]frac.SkipMaskState{
+				{"a": frac.SkipMaskComplete, "b": frac.SkipMaskPartial},
+			},
+			want: map[string]frac.SkipMaskState{
+				"a": frac.SkipMaskComplete,
+				"b": frac.SkipMaskPartial,
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sources := make([]Source, len(tc.sources))
+			for i := range sources {
+				sources[i] = &mockSealingSource{
+					ids:       []seq.ID{{MID: seq.MID(i + 1)}},
+					skipMasks: tc.sources[i],
+				}
+			}
+
+			source := NewMergeSource("inmemory", sources)
+
+			require.Equal(t, tc.want, source.Info().SkipMasks)
+		})
+	}
 }
 
 func TestMergeSource(t *testing.T) {

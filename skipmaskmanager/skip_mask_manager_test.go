@@ -54,27 +54,15 @@ func TestStart(t *testing.T) {
 	require.NoError(t, err)
 	defer smm.Stop()
 
-	c := &testCommitter{}
+	c := &testCommitter{heads: map[string]*testFraction{"seq-db-a": testQueueFraction("seq-db-a")}}
 	require.NoError(t, smm.Start(c, nil))
 	require.NotNil(t, smm.skipMasks[testSkipMaskID(params)].ast.Root)
 	require.True(t, smm.IsDone())
-	require.True(t, channelClosed(smm.Done()), "done channel is closed when there is nothing to do")
 	require.Empty(t, c.commits())
 
 	smm.enqueue([]maskTask{{dataID: "seq-db-a", maskID: testSkipMaskID(params)}})
-	require.False(t, smm.IsDone())
 
-	smm.startWorkers()
-	require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond)
-}
-
-func channelClosed(ch <-chan struct{}) bool {
-	select {
-	case <-ch:
-		return true
-	default:
-		return false
-	}
+	require.Eventually(t, func() bool { return len(c.commits()) == 1 }, 5*time.Second, 10*time.Millisecond)
 }
 
 func TestStartInvalidQuery(t *testing.T) {
@@ -555,11 +543,10 @@ func TestQueueCommitsTasks(t *testing.T) {
 		testTask("service:visible", "seq-db-a"),
 		testTask("service:hidden", "seq-db-a"),
 	})
-	require.False(t, smm.IsDone())
-	require.Len(t, smm.pending, 3)
 
-	smm.startWorkers()
 	require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond)
+
+	require.Equal(t, 3, c.commitCalls(), "duplicated task is committed once")
 
 	require.Equal(t, map[string][]seq.LID{
 		testCommitKey("service:visible", "seq-db-a"): {1, 2},
@@ -578,7 +565,6 @@ func TestQueueSkipsCompleteHead(t *testing.T) {
 
 	smm := newQueueManager(t, c, 2, "service:hidden")
 	smm.enqueue([]maskTask{testTask("service:hidden", "seq-db-a")})
-	smm.startWorkers()
 
 	require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond)
 	require.Empty(t, c.commits())
@@ -590,7 +576,6 @@ func TestQueueDropsVanishedHead(t *testing.T) {
 
 	smm := newQueueManager(t, c, 2, "service:hidden")
 	smm.enqueue([]maskTask{testTask("service:hidden", "seq-db-gone")})
-	smm.startWorkers()
 
 	require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond)
 	require.Empty(t, c.commits())
@@ -605,7 +590,6 @@ func TestQueueRetriesOnClaimConflict(t *testing.T) {
 
 	smm := newQueueManager(t, c, 1, "service:hidden")
 	smm.enqueue([]maskTask{testTask("service:hidden", "seq-db-a")})
-	smm.startWorkers()
 
 	require.Eventually(t, func() bool { return c.commitCalls() == 3 }, 5*time.Second, 10*time.Millisecond)
 	require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond)
@@ -623,7 +607,6 @@ func TestQueueDropsWhenNoSealedFraction(t *testing.T) {
 
 	smm := newQueueManager(t, c, 2, "service:hidden")
 	smm.enqueue([]maskTask{testTask("service:hidden", "seq-db-a")})
-	smm.startWorkers()
 
 	require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond)
 	require.Never(t, func() bool { return c.commitCalls() > 1 }, 100*time.Millisecond, 10*time.Millisecond)
@@ -649,7 +632,6 @@ func TestQueueRetriesOtherErrors(t *testing.T) {
 	}
 
 	smm.enqueue([]maskTask{testTask("service:hidden", "seq-db-a")})
-	smm.startWorkers()
 
 	require.Never(t, smm.IsDone, 200*time.Millisecond, 10*time.Millisecond)
 	require.Eventually(t, func() bool {
@@ -684,7 +666,6 @@ func TestQueueSameDataIDSerialized(t *testing.T) {
 		testTask("service:other", "seq-db-a"),
 		testTask("service:other", "seq-db-b"),
 	})
-	smm.startWorkers()
 
 	require.Eventually(t, func() bool { return len(c.commits()) == 6 }, 5*time.Second, 10*time.Millisecond)
 	require.Equal(t, 1, c.maxConcurrent("seq-db-a"))
@@ -697,7 +678,6 @@ func TestQueueStopDuringTask(t *testing.T) {
 
 	smm := newQueueManager(t, &testCommitter{heads: map[string]*testFraction{"seq-db-a": f}}, 1, "service:hidden")
 	smm.enqueue([]maskTask{testTask("service:hidden", "seq-db-a")})
-	smm.startWorkers()
 
 	stopped := make(chan struct{})
 	go func() {
@@ -725,13 +705,96 @@ func TestQueueSkipsCompleteHeadOfOtherRule(t *testing.T) {
 		testTask("service:hidden", "seq-db-a"),
 		testTask("service:visible", "seq-db-a"),
 	})
-	smm.startWorkers()
 
 	require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond)
 	require.Equal(t, map[string][]seq.LID{
 		testCommitKey("service:visible", "seq-db-a"): {1},
 	}, c.commits(), "complete mask of another rule is not committed again")
 	require.Equal(t, uint64(1), c.heads["seq-db-a"].info.Version)
+}
+
+func TestEnqueuePendingMasks(t *testing.T) {
+	hiddenID := testSkipMaskID(testRule("service:hidden"))
+
+	complete := testQueueFraction("seq-db-complete", seq.ID{MID: 150, RID: 1})
+	complete.info.SkipMasks = map[string]frac.SkipMaskState{hiddenID: frac.SkipMaskComplete}
+
+	partial := testQueueFraction("seq-db-partial", seq.ID{MID: 150, RID: 1})
+	partial.info.SkipMasks = map[string]frac.SkipMaskState{hiddenID: frac.SkipMaskPartial}
+
+	c := &testCommitter{heads: map[string]*testFraction{
+		"seq-db-complete": complete,
+		"seq-db-partial":  partial,
+	}}
+
+	smm := newQueueManager(t, c, 1, "service:hidden")
+	require.True(t, smm.IsDone(), "manager has nothing to do after start")
+	require.Zero(t, runningWorkers(smm))
+
+	smm.EnqueuePendingMasks(complete.info)
+	smm.EnqueuePendingMasks(testInfo("seq-db-outside", 0, 300, 400))
+
+	require.Never(t, func() bool { return c.commitCalls() > 0 }, 100*time.Millisecond, 10*time.Millisecond)
+	require.True(t, smm.IsDone())
+	require.Zero(t, runningWorkers(smm))
+
+	smm.EnqueuePendingMasks(partial.info)
+
+	require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond)
+	require.Equal(t, map[string][]seq.LID{
+		testCommitKey("service:hidden", "seq-db-partial"): {1},
+	}, c.commits())
+	require.Eventually(t, func() bool { return runningWorkers(smm) == 0 }, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestEnqueuePendingMasksAfterStop(t *testing.T) {
+	partial := testQueueFraction("seq-db-partial", seq.ID{MID: 150, RID: 1})
+	partial.info.SkipMasks = map[string]frac.SkipMaskState{
+		testSkipMaskID(testRule("service:hidden")): frac.SkipMaskPartial,
+	}
+
+	c := &testCommitter{heads: map[string]*testFraction{"seq-db-partial": partial}}
+
+	smm := newQueueManager(t, c, 1, "service:hidden")
+	smm.Stop()
+
+	smm.EnqueuePendingMasks(partial.info)
+
+	require.True(t, smm.IsDone(), "task is not enqueued after stop")
+	require.Zero(t, runningWorkers(smm))
+	require.Zero(t, c.commitCalls())
+}
+
+func TestWorkersStopWhenQueueIsEmpty(t *testing.T) {
+	c := &testCommitter{heads: map[string]*testFraction{
+		"seq-db-a": testQueueFraction("seq-db-a", seq.ID{MID: 150, RID: 1}),
+		"seq-db-b": testQueueFraction("seq-db-b", seq.ID{MID: 150, RID: 1}),
+	}}
+
+	smm := newQueueManager(t, c, 4, "service:hidden")
+
+	smm.enqueue([]maskTask{
+		testTask("service:hidden", "seq-db-a"),
+		testTask("service:hidden", "seq-db-b"),
+	})
+
+	require.Eventually(t, func() bool { return len(c.commits()) == 2 }, 5*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return runningWorkers(smm) == 0 }, 5*time.Second, 10*time.Millisecond,
+		"workers stop once the queue is empty")
+
+	smm.enqueue([]maskTask{testTask("service:hidden", "seq-db-a")})
+	require.False(t, smm.IsDone())
+
+	require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond,
+		"new task is processed by restarted workers")
+	require.Eventually(t, func() bool { return runningWorkers(smm) == 0 }, 5*time.Second, 10*time.Millisecond)
+}
+
+func runningWorkers(smm *SkipMaskManager) int {
+	smm.mu.Lock()
+	defer smm.mu.Unlock()
+
+	return smm.running
 }
 
 type e2eStore struct {
@@ -782,7 +845,7 @@ func (s *e2eStore) restart(params ...SkipMaskParams) {
 	smm.backoff = func(int) time.Duration { return 0 }
 
 	require.NoError(s.t, smm.Start(fm, fm.SealedFractionsSnapshot()))
-	require.Eventually(s.t, func() bool { return channelClosed(smm.Done()) }, 10*time.Second, 10*time.Millisecond)
+	require.Eventually(s.t, smm.IsDone, 10*time.Second, 10*time.Millisecond)
 
 	s.fm = fm
 	s.stop = func() {

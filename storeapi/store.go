@@ -90,7 +90,7 @@ func NewStore(
 		return nil, fmt.Errorf("starting skip mask manager: %w", err)
 	}
 
-	planner := compaction.NewPlanner(ctx, fracManager, c.Compaction, skipMaskManager.Done())
+	planner := compaction.NewPlanner(ctx, fracManager, c.Compaction, skipMaskManager)
 	executor := compaction.NewExecutor(c.Compaction.Workers, c.FracManager.SealParams, planner)
 
 	return &Store{

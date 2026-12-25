@@ -2,6 +2,7 @@ package compaction
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"iter"
 	"slices"
@@ -14,6 +15,7 @@ import (
 type Source interface {
 	frac.Source
 	DocsReader() (io.ReadCloser, error)
+	SkipMaskLIDs() ([]seq.LID, error)
 }
 
 type MergeSource struct {
@@ -101,9 +103,33 @@ func (s *MergeSource) Info() *frac.Info {
 
 			// NOTE(dkharms): [IndexOnDisk] is calculated later.
 		}
+
+		s.info.SkipMasks = s.inheritedSkipMaskStates()
 	})
 
 	return s.info
+}
+
+func (s *MergeSource) inheritedSkipMaskStates() map[string]frac.SkipMaskState {
+	maskIDs := make(map[string]struct{})
+	for _, src := range s.sources {
+		for maskID := range src.Info().SkipMasks {
+			maskIDs[maskID] = struct{}{}
+		}
+	}
+
+	states := make(map[string]frac.SkipMaskState, len(maskIDs))
+	for maskID := range maskIDs {
+		states[maskID] = frac.SkipMaskComplete
+		for _, src := range s.sources {
+			if src.Info().SkipMasks[maskID] != frac.SkipMaskComplete {
+				states[maskID] = frac.SkipMaskPartial
+				break
+			}
+		}
+	}
+
+	return states
 }
 
 func (s *MergeSource) BlockOffsets() []uint64 {
@@ -238,6 +264,60 @@ func (s *MergeSource) IDs() iter.Seq2[frac.DocLocation, error] {
 			cursors[idx] = c
 		}
 	}
+}
+
+func (s *MergeSource) inheritedSkipMaskLIDs() ([]seq.LID, error) {
+	// NOTE: this is essentially the same linear scan k-way merge as in other methods.
+
+	var (
+		unions = make([][]seq.LID, len(s.sources))
+		total  int
+	)
+
+	for i, src := range s.sources {
+		lids, err := s.remapSkipMaskLIDs(i, src)
+		if err != nil {
+			return nil, err
+		}
+
+		unions[i] = lids
+		total += len(lids)
+	}
+
+	merged := make([]seq.LID, 0, total)
+	for {
+		minIdx := -1
+		for i, lids := range unions {
+			if len(lids) == 0 {
+				continue
+			}
+			if minIdx < 0 || lids[0] < unions[minIdx][0] {
+				minIdx = i
+			}
+		}
+		if minIdx < 0 {
+			return merged, nil
+		}
+
+		merged = append(merged, unions[minIdx][0])
+		unions[minIdx] = unions[minIdx][1:]
+	}
+}
+
+func (s *MergeSource) remapSkipMaskLIDs(i int, src Source) ([]seq.LID, error) {
+	lids, err := src.SkipMaskLIDs()
+	if err != nil {
+		return nil, fmt.Errorf("source %q: %w", src.Info().Name(), err)
+	}
+
+	mapping := s.lidMapping[i]
+	remapped := make([]seq.LID, len(lids))
+
+	for j, lid := range lids {
+		remapped[j] = seq.LID(mapping[lid])
+	}
+
+	return remapped, nil
 }
 
 func (s *MergeSource) TokenTriplets() iter.Seq2[string, iter.Seq2[frac.TokenLIDs, error]] {

@@ -52,6 +52,10 @@ type task struct {
 	onComplete func(*sealed.PreloadedData, error)
 }
 
+type skipMaskEnqueuer interface {
+	EnqueuePendingMasks(info *frac.Info)
+}
+
 type planner struct {
 	cfg Config
 
@@ -63,12 +67,18 @@ type planner struct {
 	fm    *fracmanager.FracManager
 	tasks chan task
 
-	startGate <-chan struct{}
+	skipMasks skipMaskEnqueuer
 }
 
-// NewPlanner creates a new compaction planner. A non-nil startGate delays the
-// first compaction tick until the channel is closed or ctx is cancelled.
-func NewPlanner(ctx context.Context, fm *fracmanager.FracManager, cfg Config, startGate <-chan struct{}) *planner {
+// NewPlanner creates a new compaction planner.
+// skipMasks is notified about every produced fraction that successfully
+// replaced its sources.
+func NewPlanner(
+	ctx context.Context,
+	fm *fracmanager.FracManager,
+	cfg Config,
+	skipMasks skipMaskEnqueuer,
+) *planner {
 	ctx, cancel := context.WithCancel(ctx)
 
 	p := planner{
@@ -80,7 +90,7 @@ func NewPlanner(ctx context.Context, fm *fracmanager.FracManager, cfg Config, st
 		fm:    fm,
 		tasks: make(chan task),
 
-		startGate: startGate,
+		skipMasks: skipMasks,
 	}
 
 	if cfg.Enabled {
@@ -93,15 +103,6 @@ func NewPlanner(ctx context.Context, fm *fracmanager.FracManager, cfg Config, st
 
 func (p *planner) init() {
 	p.wg.Go(func() {
-		if p.startGate != nil {
-			select {
-			case <-p.ctx.Done():
-				close(p.tasks)
-				return
-			case <-p.startGate:
-			}
-		}
-
 		t := time.NewTicker(p.cfg.TickInterval)
 
 		for {
@@ -237,6 +238,8 @@ func (p *planner) pick() (task, bool) {
 					replacement.Release()
 					return
 				}
+
+				p.skipMasks.EnqueuePendingMasks(produced.Info())
 
 				compactionResultTotal.WithLabelValues(bucketSize, "success").Inc()
 			},

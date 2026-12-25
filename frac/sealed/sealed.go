@@ -538,6 +538,10 @@ func (f *Sealed) Info() *frac.Info {
 	return f.info
 }
 
+func (f *Sealed) SkipMaskLIDs() ([]seq.LID, error) {
+	return skipmask.ReadUnion(f.BaseFileName, f.info)
+}
+
 func (f *Sealed) Contains(id seq.MID) bool {
 	return f.info.IsIntersecting(id, id)
 }

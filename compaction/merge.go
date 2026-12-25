@@ -8,8 +8,21 @@ import (
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/frac/sealed"
+	"github.com/ozontech/seq-db/frac/skipmask"
 	"github.com/ozontech/seq-db/indexwriter"
 )
+
+const (
+	mergeStageIndex = "index"
+	mergeStageUnion = "union"
+	mergeStageInfo  = "info"
+)
+
+// mergeWriteHook is a test-only injection point: it lets tests abort Merge at
+// an exact stage (before skip mask union, after it, after info) to simulate a
+// hard shutdown and verify startup recovery against real intermediate
+// on-disk states. Nil in production.
+var mergeWriteHook func(stage string) error
 
 func Merge(filename string, params frac.SealParams, srcs ...Source) (*sealed.PreloadedData, error) {
 	w := indexwriter.New(params)
@@ -41,11 +54,27 @@ func Merge(filename string, params frac.SealParams, srcs ...Source) (*sealed.Pre
 		return nil, err
 	}
 
+	if err := mergeWriteHookStage(mergeStageIndex); err != nil {
+		return nil, err
+	}
+
+	if err := writeInheritedSkipMask(filename, src); err != nil {
+		return nil, err
+	}
+
+	if err := mergeWriteHookStage(mergeStageUnion); err != nil {
+		return nil, err
+	}
+
 	if err := createAndWrite(
 		filename+consts.InfoTmpFileSuffix,
 		filename+consts.InfoFileSuffix,
 		func(f *os.File) error { return w.WriteInfoFile(f, src) },
 	); err != nil {
+		return nil, err
+	}
+
+	if err := mergeWriteHookStage(mergeStageInfo); err != nil {
 		return nil, err
 	}
 
@@ -82,6 +111,36 @@ func Merge(filename string, params frac.SealParams, srcs ...Source) (*sealed.Pre
 	}
 
 	return preloaded, nil
+}
+
+// mergeWriteHookStage invokes the test-only mergeWriteHook for the given
+// stage and is a no-op when the hook is not set.
+func mergeWriteHookStage(stage string) error {
+	if mergeWriteHook == nil {
+		return nil
+	}
+	return mergeWriteHook(stage)
+}
+
+func writeInheritedSkipMask(filename string, src *MergeSource) error {
+	if len(src.Info().SkipMasks) == 0 {
+		return nil
+	}
+
+	lids, err := src.inheritedSkipMaskLIDs()
+	if err != nil {
+		return err
+	}
+
+	payload := skipmask.MarshalSkipMask(nil, &skipmask.SkipMaskBinIn{LIDs: lids})
+	return createAndWrite(
+		filename+consts.SkipMaskTmpFileSuffix,
+		filename+consts.SkipMaskFileSuffix,
+		func(f *os.File) error {
+			_, err := f.Write(payload)
+			return err
+		},
+	)
 }
 
 func mergeDocs(filename string, srcs ...Source) error {
