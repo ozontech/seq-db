@@ -72,7 +72,7 @@ func encodeMeta(buf []byte, tokens []tokenizer.MetaToken, id seq.ID, size int) [
 		Size:   uint32(size),
 		Tokens: metaTokens,
 	}
-	return md.MarshalBinaryTo(buf)
+	return md.MarshalTo(buf)
 }
 
 func stringsToTokens(tokens ...string) []tokenizer.MetaToken {

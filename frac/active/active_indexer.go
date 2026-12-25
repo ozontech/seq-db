@@ -132,7 +132,7 @@ func (ai *ActiveIndexer) appendWorker(index int) {
 			documentMetadata := metasPayload[:n]
 			metasPayload = metasPayload[n:]
 
-			if err := meta.UnmarshalBinary(documentMetadata); err != nil {
+			if err := meta.UnmarshalWithTokens(documentMetadata); err != nil {
 				logger.Panic("BUG: can't unmarshal meta", zap.Error(err))
 			}
 			collector.AppendMeta(*meta)
