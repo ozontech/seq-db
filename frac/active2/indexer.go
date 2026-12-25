@@ -14,6 +14,41 @@ import (
 
 const uint32Size = 4
 
+// WorkerLimiter limits the number of concurrent indexing workers.
+type WorkerLimiter interface {
+	Acquire()
+	Release()
+}
+
+// Indexer indexes documents with concurrency limitation
+type Indexer struct {
+	workerPool WorkerLimiter
+	// allocBlock assigns the global id to the new document block
+	// and registers its docs file offset in the fraction block table.
+	allocBlock func(uint64) uint32
+}
+
+// NewIndexer creates a new indexer with specified number of workers
+func NewIndexer(workerPool WorkerLimiter, allocBlock func(uint64) uint32) *Indexer {
+	return &Indexer{
+		workerPool: workerPool,
+		allocBlock: allocBlock,
+	}
+}
+
+// Index starts asynchronous document indexing
+func (idx *Indexer) Index(block storage.WalBlock, apply func(index *memIndex, err error)) {
+	idx.workerPool.Acquire()
+	go func() {
+		var blockID uint32
+		if idx.allocBlock != nil {
+			blockID = idx.allocBlock(block.DocsOffset())
+		}
+		apply(NewMemIndex(block, blockID))
+		idx.workerPool.Release()
+	}()
+}
+
 // tokenKey is a unique token as a (field, value) pair.
 type tokenKey struct {
 	field string

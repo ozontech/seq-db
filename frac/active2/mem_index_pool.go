@@ -18,8 +18,9 @@ type indexEntry struct {
 
 // indexSnapshot is a consistent snapshot of the pool state for readers.
 type indexSnapshot struct {
-	info    *frac.Info
-	indexes []*memIndex
+	info          *frac.Info
+	indexes       []*memIndex
+	blocksOffsets []uint64
 }
 
 // memIndexPool manages the lifecycle of in-memory indexes and provides
@@ -34,6 +35,11 @@ type memIndexPool struct {
 	// readable is a flat list of indexes available for reading.
 	// It contains both ready and merging indexes.
 	readable []*memIndex
+
+	// blocksOffsets is the fraction-level block table: block id → docs file
+	// offset. Blocks get their ids once at creation and keep them across
+	// merges, so docs cache entries and document positions stay valid.
+	blocksOffsets []uint64
 
 	nextID atomic.Uint64
 }
@@ -57,8 +63,9 @@ func (p *memIndexPool) Snapshot() (*indexSnapshot, func()) {
 	copy(indexes, p.readable)
 
 	return &indexSnapshot{
-		info:    &info,
-		indexes: indexes,
+		info:          &info,
+		indexes:       indexes,
+		blocksOffsets: p.blocksOffsets,
 	}, func() {}
 }
 
@@ -76,6 +83,16 @@ func (p *memIndexPool) SetEpoch(epoch uint64) {
 	defer p.mu.Unlock()
 
 	p.info.Epoch = epoch
+}
+
+// AllocBlock registers the docs file offset of a new block
+// and returns its global id.
+func (p *memIndexPool) AllocBlock(offset uint64) uint32 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.blocksOffsets = append(p.blocksOffsets, offset)
+	return uint32(len(p.blocksOffsets) - 1)
 }
 
 // Add publishes a new memIndex and updates aggregated statistics.
@@ -190,6 +207,7 @@ func (p *memIndexPool) Release() {
 	p.readable = nil
 	p.ready = nil
 	p.merging = nil
+	p.blocksOffsets = nil
 }
 
 func (p *memIndexPool) newEntry(index *memIndex, gen int) indexEntry {
