@@ -27,9 +27,10 @@ type memIndex struct {
 	fields       [][]byte              // all fields sorted ASC
 	positions    []seq.DocPos          // document position inside the docs block; index = LID-1
 
-	docsSize  uint64 // total size of documents in bytes
-	docsCount uint32 // number of documents in the index
-	hasNested bool   // the index contains nested document metadata (zero-size entries)
+	docsSize          uint64 // total size of documents in bytes
+	docsCount         uint32 // number of documents in the index
+	hasNested         bool   // the index contains nested document metadata (zero-size entries)
+	allTokenLIDsCount int    // total number of tokenLIDs (for fast calc allocation size in merging)
 }
 
 func (idx *memIndex) IsIntersecting(from, to seq.MID) bool {
@@ -60,4 +61,9 @@ func (idx *memIndex) getTokenProvider(field string) *tokenProvider {
 		}
 	}
 	return &tokenProvider{tokens: idx.tokens, firstTID: 1, lastTID: 0}
+}
+
+// newMemIndex creates a new in-memory index and initializes resources.
+func newMemIndex() *memIndex {
+	return &memIndex{}
 }
