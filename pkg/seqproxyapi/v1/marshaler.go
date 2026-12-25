@@ -60,6 +60,7 @@ type rawValueBucket struct {
 // multiValueBucket renders a multi-field bucket without the unused legacy "value" field.
 type multiValueBucket struct {
 	Key       string                 `json:"key,omitempty"`
+	Keys      []string               `json:"keys,omitempty"`
 	NotExists int64                  `json:"not_exists,omitempty"`
 	Quantiles []float64              `json:"quantiles,omitempty"`
 	Ts        *timestamppb.Timestamp `json:"ts,omitempty"`
@@ -71,6 +72,7 @@ func (b *Aggregation_Bucket) MarshalJSON() ([]byte, error) {
 	if len(b.Values) > 0 {
 		return json.Marshal(&multiValueBucket{
 			Key:       b.Key,
+			Keys:      b.Keys,
 			NotExists: b.NotExists,
 			Quantiles: b.Quantiles,
 			Ts:        b.Ts,

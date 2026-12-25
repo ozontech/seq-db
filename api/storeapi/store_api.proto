@@ -68,6 +68,7 @@ message AggQuery {
   uint32 limit = 8;
   Order order = 9;
   uint32 order_by = 10;
+  repeated string group_by_fields = 11;
 }
 
 message AggField {

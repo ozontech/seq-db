@@ -1451,20 +1451,20 @@ func (s *IntegrationTestSuite) TestAggZeroRows() {
 		},
 	}
 	options := []setup.SearchOption{setup.NoFetch(), setup.WithTotal(false)}
-	for _, aggQuery := range aggQueries {
-		options = append(options, setup.WithAggQuery(aggQuery))
+	for i := range aggQueries {
+		options = append(options, setup.WithAggQuery(aggQueries[i]))
 	}
 
 	qpr, _, err := env.Search(`service:absent`, 10, options...)
 	require.NoError(t, err)
 	require.Len(t, qpr.Aggs, len(aggQueries))
 
-	for i, aggQuery := range aggQueries {
+	for i := range aggQueries {
 		require.Zero(t, qpr.Aggs[i].Count())
 
 		result := qpr.Aggs[i].Aggregate(seq.AggregateArgs{
-			Func:      aggQuery.Func,
-			Quantiles: aggQuery.Quantiles,
+			Func:      aggQueries[i].Func,
+			Quantiles: aggQueries[i].Quantiles,
 		})
 		require.Empty(t, result.Buckets)
 		require.Zero(t, result.NotExists)
@@ -2293,6 +2293,96 @@ func (s *IntegrationTestSuite) TestSearchFieldsWithMultipleTypes() {
 	for _, tc := range tests {
 		t.Run(tc.title, test(tc))
 	}
+}
+
+func (s *IntegrationTestSuite) TestKGroupByAggregation() {
+	t := s.T()
+	r := require.New(t)
+
+	cfg := *s.Config
+	cfg.Mapping = map[string]seq.MappingTypes{
+		"source":  seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
+		"service": seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
+		"pod":     seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
+		"v":       seq.NewSingleType(seq.TokenizerTypeKeyword, "", 0),
+	}
+	env := setup.NewTestingEnv(&cfg)
+	defer env.StopAll()
+
+	now := time.Now().UTC().Truncate(time.Second)
+	docs := []string{
+		fmt.Sprintf(`{"ts":%q,"source":"kg","service":"api","pod":"pod-1","v":1}`, now.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"source":"kg","service":"api","pod":"pod-2","v":2}`, now.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"source":"kg","service":"api","v":3}`, now.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"source":"kg","pod":"pod-3","v":4}`, now.Format(time.RFC3339Nano)),
+		fmt.Sprintf(`{"ts":%q,"source":"kg","v":5}`, now.Format(time.RFC3339Nano)),
+	}
+	setup.Bulk(t, env.IngestorBulkAddr(), docs)
+	env.WaitIdle()
+
+	query := &seqproxyapi.SearchQuery{
+		Query: "source:kg",
+		From:  timestamppb.New(now.Add(-time.Minute)),
+		To:    timestamppb.New(now.Add(time.Minute)),
+	}
+	aggs := []*seqproxyapi.AggQuery{{
+		GroupByFields: []string{"service", "pod"},
+		Field:         "v",
+		Func:          seqproxyapi.AggFunc_AGG_FUNC_MAX,
+	}}
+
+	conn, err := grpc.NewClient(
+		env.Ingestor().Config.API.GatewayAddr,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	r.NoError(err)
+	t.Cleanup(func() { _ = conn.Close() })
+	client := seqproxyapi.NewSeqProxyApiClient(conn)
+	ctx := t.Context()
+
+	expectedKeys := [][]string{
+		{"_not_exists", "pod-3"},
+		{"api", "_not_exists"},
+		{"api", "pod-2"},
+		{"api", "pod-1"},
+	}
+	checkResponse := func(resp *seqproxyapi.ComplexSearchResponse) {
+		r.Equal(seqproxyapi.ErrorCode_ERROR_CODE_NO, resp.Error.Code)
+		r.Empty(resp.Docs)
+		r.Len(resp.Aggs, 1)
+		r.Equal(int64(1), resp.Aggs[0].NotExists)
+		r.Len(resp.Aggs[0].Buckets, len(expectedKeys))
+		for i, keys := range expectedKeys {
+			r.Equal(keys, resp.Aggs[0].Buckets[i].Keys)
+			r.Equal(keys[0], resp.Aggs[0].Buckets[i].Key)
+			r.Equal(float64(4-i), resp.Aggs[0].Buckets[i].Value)
+		}
+	}
+	check := func() {
+		aggResp, err := client.GetAggregation(ctx, &seqproxyapi.GetAggregationRequest{
+			Query: query,
+			Aggs:  aggs,
+		})
+		r.NoError(err)
+		checkResponse(&seqproxyapi.ComplexSearchResponse{
+			Error: aggResp.Error,
+			Total: aggResp.Total,
+			Aggs:  aggResp.Aggs,
+		})
+
+		searchResp, err := client.ComplexSearch(ctx, &seqproxyapi.ComplexSearchRequest{
+			Query:     query,
+			Aggs:      aggs,
+			WithTotal: true,
+		})
+		r.NoError(err)
+		checkResponse(searchResp)
+		r.Equal(int64(5), searchResp.Total)
+	}
+
+	check()
+	env.SealAll()
+	check()
 }
 
 func (s *IntegrationTestSuite) TestAggregateFieldsWithMultipleTypes() {

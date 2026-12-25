@@ -166,6 +166,25 @@ func TestBuildAgg(t *testing.T) {
 	assert.EqualValues(t, seq.AggFuncSum, p.Scan.AggQ[0].Func)
 }
 
+func TestBuildMultiGroupAgg(t *testing.T) {
+	seqql := &parser.SeqQLQuery{
+		Pipes: []parser.Pipe{
+			&parser.PipeStats{Agg: parser.StatsAgg{
+				Func: "sum", Field: "level",
+				GroupByFields: []string{"service", "pod"},
+			}},
+		},
+	}
+
+	p, err := build(seqql, "", false)
+	require.NoError(t, err)
+
+	require.Len(t, p.Scan.AggQ, 1)
+	require.Len(t, p.Scan.AggQ[0].GroupByFields, 2)
+	assert.Equal(t, "service", p.Scan.AggQ[0].GroupByFields[0].Field)
+	assert.Equal(t, "pod", p.Scan.AggQ[0].GroupByFields[1].Field)
+}
+
 func TestBuildAggValidation(t *testing.T) {
 	testCases := []struct {
 		name string
@@ -176,6 +195,7 @@ func TestBuildAggValidation(t *testing.T) {
 		{"count without groupBy", parser.StatsAgg{Func: "count"}, "groupBy is required"},
 		{"sum without field", parser.StatsAgg{Func: "sum", GroupBy: "service"}, "field is required"},
 		{"quantile without args", parser.StatsAgg{Func: "quantile", Field: "level", GroupBy: "service"}, "expect an argument"},
+		{"too many groupBy fields", parser.StatsAgg{Func: "count", GroupByFields: []string{"a", "b", "c", "d", "e", "f"}}, "at most 5 group by fields"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {

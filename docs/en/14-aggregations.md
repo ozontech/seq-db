@@ -86,19 +86,42 @@ LIMIT 10
 
 Use the repeated `fields` field instead of the deprecated top-level `field`, `func`, and `quantiles` fields:
 
-- all entries share the aggregation's `group_by` and `interval`.
-- `group_by` is required.
+- all entries share the aggregation's `group_by` or `group_by_fields` and `interval`.
+- `group_by` or `group_by_fields` is required.
 - the same source field may appear multiple times with different functions.
 - `AGG_FUNC_COUNT` is represented by an entry without `field`.
 - `AGG_FUNC_UNIQUE` is not supported in `fields`.
 - each `AGG_FUNC_QUANTILE` entry has its own `quantiles`.
 - response values are aligned with the request `fields` order.
 - for non-timeseries buckets, each returned value has its own `not_exists` counter for documents in the group without that source field.
-- the aggregation-level `not_exists` counter counts matching documents without the `group_by` field.
+- the aggregation-level `not_exists` counter counts matching documents without all group fields.
 
 For top-k results, `order_by` selects the zero-based `fields` index used for ranking. The default value is `0`.
 
 For a complete request and response example, see [public API](10-public-api.md#multiple-aggregation-fields).
+
+### Grouping by several fields
+
+Aggregations can group by 2–5 fields. Use `group_by_fields` for this form:
+
+```sql
+SELECT COUNT(*)
+FROM db
+WHERE <filtering_query>
+GROUP BY service, pod
+```
+
+Rules:
+
+- `group_by_fields` and `group_by` must not be set together.
+- every group field must be non-empty.
+- response buckets contain `keys`, aligned with the request `group_by_fields` order.
+- the legacy `key` field contains the first group value.
+- a missing group value is represented as `"_not_exists"` in that key position.
+- documents without all group fields are counted in aggregation-level `not_exists` and do not create a bucket.
+- `StreamSearch` does not support grouping by several fields.
+
+For a request and response example, see [public API](10-public-api.md#grouping-by-multiple-fields).
 
 ### Limiting and ordering aggregation results
 

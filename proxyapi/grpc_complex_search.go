@@ -218,10 +218,22 @@ func shouldUseStreamSearch(useStreamSearch bool, req *seqproxyapi.ComplexSearchR
 	if hasMultiFieldAggs(req.Aggs) {
 		return false
 	}
+	if hasMultiGroupAggs(req.Aggs) {
+		return false
+	}
 	if (req.Hist != nil && req.Hist.Interval != "") || len(req.Aggs) > 1 {
 		return false
 	}
 	return true
+}
+
+func hasMultiGroupAggs(aggs []*seqproxyapi.AggQuery) bool {
+	for _, agg := range aggs {
+		if len(agg.GroupByFields) > 1 {
+			return true
+		}
+	}
+	return false
 }
 
 func hasMultiFieldAggs(aggs []*seqproxyapi.AggQuery) bool {
@@ -326,10 +338,11 @@ func orderToPipeString(order seqproxyapi.Order) string {
 
 func statsPipeFromProto(agg *seqproxyapi.AggQuery) *parser.PipeStats {
 	statsAgg := parser.StatsAgg{
-		Func:      agg.Func.MustAggFunc().String(),
-		Field:     agg.Field,
-		GroupBy:   agg.GroupBy,
-		Quantiles: agg.Quantiles,
+		Func:          agg.Func.MustAggFunc().String(),
+		Field:         agg.Field,
+		GroupBy:       agg.GroupBy,
+		GroupByFields: agg.GroupByFields,
+		Quantiles:     agg.Quantiles,
 	}
 	if agg.Interval != nil {
 		statsAgg.Interval = *agg.Interval

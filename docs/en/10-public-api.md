@@ -290,15 +290,15 @@ grpcurl -plaintext -d '
 
 One aggregation query can calculate multiple functions in the same group. Use the `fields` list for this form:
 
-- All fields share the aggregation's `group_by` and `interval`.
-- `group_by` is required.
+- All fields share the aggregation's `group_by` or `group_by_fields` and `interval`.
+- `group_by` or `group_by_fields` is required.
 - The same field can be used more than once with different functions.
 - `AGG_FUNC_COUNT` is specified without a `field`.
 - `AGG_FUNC_UNIQUE` is not supported in `fields`.
 - The deprecated top-level `field`, `func`, and `quantiles` fields must not be mixed with `fields`.
 - Each `AGG_FUNC_QUANTILE` field has its own `quantiles` list.
 - In the response, `bucket.values` is aligned with the request `fields` order.
-- For non-timeseries buckets, each value in `bucket.values` has its own `not_exists` counter for documents in the group without that field. The aggregation-level `not_exists` counter counts matching documents without the `group_by` field.
+- For non-timeseries buckets, each value in `bucket.values` has its own `not_exists` counter for documents in the group without that field. The aggregation-level `not_exists` counter counts matching documents without all group fields.
 
 **Request:**
 
@@ -370,6 +370,61 @@ grpcurl -plaintext -d '
 ```
 
 The request ranks buckets by `request_size` sum because `order_by: 2` points to the third element of `fields`.
+
+##### Grouping by multiple fields
+
+Use `group_by_fields` to group by 2–5 fields. The response returns the complete tuple in `bucket.keys`:
+
+- `group_by_fields` and `group_by` must not be set together.
+- `bucket.keys` is aligned with the request `group_by_fields` order.
+- `bucket.key` keeps the first group value for compatibility.
+- a missing group value is returned as `"_not_exists"` in `bucket.keys`.
+
+**Request:**
+
+```sh
+grpcurl -plaintext -d '
+{
+  "query": {
+    "from": "2000-01-01T00:00:00Z",
+    "to": "2077-01-01T00:00:00Z",
+    "query": "*"
+  },
+  "aggs": [
+    {
+      "field": "latency",
+      "func": "AGG_FUNC_MAX",
+      "group_by_fields": ["service", "pod"]
+    }
+  ]
+}' localhost:9004 seqproxyapi.v1.SeqProxyApi/GetAggregation
+```
+
+**Response:**
+
+```json
+{
+  "aggs": [
+    {
+      "not_exists": 1,
+      "buckets": [
+        {
+          "key": "api",
+          "keys": ["api", "pod-1"],
+          "value": 300
+        },
+        {
+          "key": "api",
+          "keys": ["api", "_not_exists"],
+          "value": 200
+        }
+      ]
+    }
+  ]
+}
+```
+
+`StreamSearch` does not support `group_by_fields`.
 
 ##### Limiting aggregation results
 

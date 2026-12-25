@@ -397,11 +397,19 @@ func buildSearchReq(q *seqproxyapi.StreamSearchQuery) (*search.StreamSearchReque
 			hasOtherPipes = true
 		case *parser.PipeStats:
 			agg := p.Agg
+			if len(agg.GroupByFields) > 1 {
+				return nil, errors.New("multi-field grouping is not supported by stream search")
+			}
+			groupByFields := agg.GroupByFields
+			if len(groupByFields) < 2 {
+				groupByFields = nil
+			}
 			proxyReqAgg := &search.AggQuery{
-				Field:     agg.Field,
-				GroupBy:   agg.GroupBy,
-				Func:      mustConvertStringToAggFunc(agg.Func),
-				Quantiles: agg.Quantiles,
+				Field:         agg.Field,
+				GroupBy:       agg.GroupBy,
+				GroupByFields: groupByFields,
+				Func:          mustConvertStringToAggFunc(agg.Func),
+				Quantiles:     agg.Quantiles,
 			}
 			if agg.Interval != "" {
 				interval, err := util.ParseDuration(agg.Interval)

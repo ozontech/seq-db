@@ -126,6 +126,51 @@ func TestValidateAggMultiField(t *testing.T) {
 			agg:     &seqproxyapi.AggQuery{Field: "ts", GroupBy: "service", Func: seqproxyapi.AggFunc_AGG_FUNC_MAX},
 			wantErr: "",
 		},
+		{
+			name: "multi-group with group_by_fields",
+			agg: &seqproxyapi.AggQuery{
+				GroupByFields: []string{"service", "pod"},
+				Field:         "ts",
+				Func:          seqproxyapi.AggFunc_AGG_FUNC_MAX,
+			},
+		},
+		{
+			name: "too many group_by_fields",
+			agg: &seqproxyapi.AggQuery{
+				GroupByFields: []string{"a", "b", "c", "d", "e", "f"},
+				Field:         "ts",
+				Func:          seqproxyapi.AggFunc_AGG_FUNC_MAX,
+			},
+			wantErr: "at most 5 group by fields are allowed",
+		},
+		{
+			name: "one group_by_fields entry",
+			agg: &seqproxyapi.AggQuery{
+				GroupByFields: []string{"service"},
+				Field:         "ts",
+				Func:          seqproxyapi.AggFunc_AGG_FUNC_MAX,
+			},
+			wantErr: "'group_by_fields' must contain at least 2 fields",
+		},
+		{
+			name: "group_by and group_by_fields together",
+			agg: &seqproxyapi.AggQuery{
+				GroupBy:       "service",
+				GroupByFields: []string{"pod"},
+				Field:         "ts",
+				Func:          seqproxyapi.AggFunc_AGG_FUNC_MAX,
+			},
+			wantErr: "'group_by' and 'group_by_fields' must not be set together",
+		},
+		{
+			name: "empty group_by_fields entry",
+			agg: &seqproxyapi.AggQuery{
+				GroupByFields: []string{"service", ""},
+				Field:         "ts",
+				Func:          seqproxyapi.AggFunc_AGG_FUNC_MAX,
+			},
+			wantErr: "'group_by_fields' must not contain empty fields",
+		},
 	}
 
 	for _, tt := range tests {
@@ -138,6 +183,32 @@ func TestValidateAggMultiField(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestConvertAggsQueryMultiGroup(t *testing.T) {
+	aggs, err := convertAggsQuery([]*seqproxyapi.AggQuery{{
+		GroupByFields: []string{"service", "pod"},
+		Field:         "ts",
+		Func:          seqproxyapi.AggFunc_AGG_FUNC_MAX,
+	}})
+	require.NoError(t, err)
+	require.Len(t, aggs, 1)
+	require.Equal(t, []string{"service", "pod"}, aggs[0].GroupByFields)
+}
+
+func TestMakeProtoAggregationMultiGroupKeys(t *testing.T) {
+	aggregations := makeProtoAggregation([]seq.AggregationResult{{
+		Buckets: []seq.AggregationBucket{{
+			Name:  "service",
+			Keys:  []string{"service", "pod"},
+			Value: 1,
+		}},
+	}})
+
+	require.Len(t, aggregations, 1)
+	require.Len(t, aggregations[0].Buckets, 1)
+	require.Equal(t, "service", aggregations[0].Buckets[0].Key)
+	require.Equal(t, []string{"service", "pod"}, aggregations[0].Buckets[0].Keys)
 }
 
 func TestConvertAggsQueryMultiField(t *testing.T) {

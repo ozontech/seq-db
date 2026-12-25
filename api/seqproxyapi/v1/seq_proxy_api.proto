@@ -161,6 +161,7 @@ message Aggregation {
     repeated double quantiles = 5;             // Value of quantiles for given request. Returned when quantiles aggregation func used.
     optional google.protobuf.Timestamp ts = 6; // Will be used to determine bin of time series.
     repeated Value values = 7;                 // Per-field aggregation values, aligned with the request `fields` order.
+    repeated string keys = 8;                  // Group key values, aligned with the request `group_by_fields` order.
   }
 
   // Result of a single field aggregation inside a multi-field bucket.
@@ -224,6 +225,7 @@ message AggQuery {
   uint32 limit = 8;                     // Top-k limit for the aggregation. 0 means no limit.
   Order order = 9;                      // Top-k order. Applied only when `limit` is set.
   uint32 order_by = 10;                 // Index into `fields` the top-k is ranked by. Applied only when `limit` is set.
+  repeated string group_by_fields = 11; // Fields over which to create group tuples. Deprecated `group_by` is used when empty.
 }
 
 message AggField {

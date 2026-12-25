@@ -145,6 +145,7 @@ func makeProtoAggregation(allAggregations []seq.AggregationResult) []*seqproxyap
 			bucket := &bucketsBuf[i]
 
 			bucket.Key = item.Name
+			bucket.Keys = item.Keys
 			bucket.Value = item.Value
 
 			bucket.NotExists = item.NotExists
@@ -179,6 +180,7 @@ func getSearchQueryFromGRPCReqForRateLimiter(req *seqproxyapi.ComplexSearchReque
 	if req.Aggs != nil {
 		for _, q := range req.Aggs {
 			rlQuery = append(rlQuery, q.Field, q.GroupBy, q.Func.String())
+			rlQuery = append(rlQuery, q.GroupByFields...)
 			for _, f := range q.Fields {
 				rlQuery = append(rlQuery, f.Field, f.Func.String())
 			}
@@ -359,10 +361,11 @@ func convertAggsQuery(aggs []*seqproxyapi.AggQuery) ([]search.AggQuery, error) {
 		}
 
 		aggQuery := search.AggQuery{
-			Field:     agg.Field,
-			GroupBy:   agg.GroupBy,
-			Func:      aggFunc,
-			Quantiles: agg.Quantiles,
+			Field:         agg.Field,
+			GroupBy:       agg.GroupBy,
+			GroupByFields: agg.GroupByFields,
+			Func:          aggFunc,
+			Quantiles:     agg.Quantiles,
 		}
 		aggOrder, err := agg.Order.ToAggOrder()
 		if err != nil {
@@ -438,6 +441,20 @@ func validateAgg(agg *seqproxyapi.AggQuery) error {
 	if _, err := agg.Order.ToAggOrder(); err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
+	if len(agg.GroupByFields) > 5 {
+		return status.Errorf(codes.InvalidArgument, "at most 5 group by fields are allowed, got %d", len(agg.GroupByFields))
+	}
+	if agg.GroupBy != "" && len(agg.GroupByFields) > 0 {
+		return status.Error(codes.InvalidArgument, "'group_by' and 'group_by_fields' must not be set together")
+	}
+	if len(agg.GroupByFields) == 1 {
+		return status.Error(codes.InvalidArgument, "'group_by_fields' must contain at least 2 fields; use 'group_by' for one field")
+	}
+	for _, groupBy := range agg.GroupByFields {
+		if groupBy == "" {
+			return status.Error(codes.InvalidArgument, "'group_by_fields' must not contain empty fields")
+		}
+	}
 	if len(agg.Fields) > 0 {
 		if err := validateAggFields(agg); err != nil {
 			return err
@@ -452,12 +469,12 @@ func validateAgg(agg *seqproxyapi.AggQuery) error {
 	switch agg.Func {
 	case seqproxyapi.AggFunc_AGG_FUNC_COUNT:
 		// Expect COUNT to support legacy format in which 'field' means 'groupBy'
-		if len(agg.Fields) == 0 && agg.GroupBy == "" && agg.Field == "" {
+		if len(agg.Fields) == 0 && agg.GroupBy == "" && len(agg.GroupByFields) == 0 && agg.Field == "" {
 			return status.Error(codes.InvalidArgument, "'groupBy' or 'field' must be set")
 		}
 
 	case seqproxyapi.AggFunc_AGG_FUNC_UNIQUE:
-		if agg.GroupBy == "" {
+		if agg.GroupBy == "" && len(agg.GroupByFields) == 0 {
 			return status.Error(codes.InvalidArgument, "'groupBy' must be set")
 		}
 
@@ -493,7 +510,7 @@ func validateAgg(agg *seqproxyapi.AggQuery) error {
 }
 
 func validateAggFields(agg *seqproxyapi.AggQuery) error {
-	if agg.GroupBy == "" {
+	if agg.GroupBy == "" && len(agg.GroupByFields) == 0 {
 		return status.Error(codes.InvalidArgument, "'groupBy' must be set for multi-field aggregation")
 	}
 	if agg.Field != "" || len(agg.Quantiles) > 0 || agg.Func != seqproxyapi.AggFunc_AGG_FUNC_COUNT {

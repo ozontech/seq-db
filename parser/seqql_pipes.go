@@ -189,12 +189,15 @@ func (f *PipeFields) DumpSeqQL(o *strings.Builder) {
 }
 
 type StatsAgg struct {
-	Func      string
-	Field     string
-	GroupBy   string
-	Interval  string
-	Quantiles []float64
+	Func          string
+	Field         string
+	GroupBy       string
+	GroupByFields []string
+	Interval      string
+	Quantiles     []float64
 }
+
+const maxStatsGroupByFields = 5
 
 type PipeStats struct {
 	Agg StatsAgg
@@ -218,7 +221,16 @@ func (p *PipeStats) DumpSeqQL(o *strings.Builder) {
 	}
 	if agg.GroupBy != "" {
 		o.WriteString(" by (")
-		o.WriteString(quoteTokenIfNeeded(agg.GroupBy))
+		groupByFields := agg.GroupByFields
+		if len(groupByFields) == 0 {
+			groupByFields = []string{agg.GroupBy}
+		}
+		for i, groupBy := range groupByFields {
+			if i > 0 {
+				o.WriteString(", ")
+			}
+			o.WriteString(quoteTokenIfNeeded(groupBy))
+		}
 		o.WriteString(")")
 	}
 	if agg.Interval != "" {
@@ -419,6 +431,18 @@ func parseStatsAgg(lex *lexer) (StatsAgg, error) {
 			return agg, err
 		}
 		agg.GroupBy = groupBy
+		agg.GroupByFields = append(agg.GroupByFields, groupBy)
+		for lex.IsKeyword(",") {
+			lex.Next()
+			groupBy, err = parseCompositeTokenReplaceWildcards(lex)
+			if err != nil {
+				return agg, err
+			}
+			agg.GroupByFields = append(agg.GroupByFields, groupBy)
+			if len(agg.GroupByFields) > maxStatsGroupByFields {
+				return agg, fmt.Errorf("stats pipe allows at most %d group by fields", maxStatsGroupByFields)
+			}
+		}
 		if !lex.IsKeyword(")") {
 			return agg, fmt.Errorf("expected ')' after groupBy, got %s", lex.Token)
 		}

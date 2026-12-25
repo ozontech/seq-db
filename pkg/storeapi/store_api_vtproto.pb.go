@@ -103,6 +103,11 @@ func (m *AggQuery) CloneVT() *AggQuery {
 		}
 		r.Fields = tmpContainer
 	}
+	if rhs := m.GroupByFields; rhs != nil {
+		tmpContainer := make([]string, len(rhs))
+		copy(tmpContainer, rhs)
+		r.GroupByFields = tmpContainer
+	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = make([]byte, len(m.unknownFields))
 		copy(r.unknownFields, m.unknownFields)
@@ -1206,6 +1211,15 @@ func (this *AggQuery) EqualVT(that *AggQuery) bool {
 	}
 	if this.OrderBy != that.OrderBy {
 		return false
+	}
+	if len(this.GroupByFields) != len(that.GroupByFields) {
+		return false
+	}
+	for i, vx := range this.GroupByFields {
+		vy := that.GroupByFields[i]
+		if vx != vy {
+			return false
+		}
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
@@ -3286,6 +3300,15 @@ func (m *AggQuery) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
+	}
+	if len(m.GroupByFields) > 0 {
+		for iNdEx := len(m.GroupByFields) - 1; iNdEx >= 0; iNdEx-- {
+			i -= len(m.GroupByFields[iNdEx])
+			copy(dAtA[i:], m.GroupByFields[iNdEx])
+			i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.GroupByFields[iNdEx])))
+			i--
+			dAtA[i] = 0x5a
+		}
 	}
 	if m.OrderBy != 0 {
 		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.OrderBy))
@@ -6055,6 +6078,15 @@ func (m *AggQuery) MarshalToSizedBufferVTStrict(dAtA []byte) (int, error) {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
+	if len(m.GroupByFields) > 0 {
+		for iNdEx := len(m.GroupByFields) - 1; iNdEx >= 0; iNdEx-- {
+			i -= len(m.GroupByFields[iNdEx])
+			copy(dAtA[i:], m.GroupByFields[iNdEx])
+			i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.GroupByFields[iNdEx])))
+			i--
+			dAtA[i] = 0x5a
+		}
+	}
 	if m.OrderBy != 0 {
 		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.OrderBy))
 		i--
@@ -8791,6 +8823,12 @@ func (m *AggQuery) SizeVT() (n int) {
 	if m.OrderBy != 0 {
 		n += 1 + protohelpers.SizeOfVarint(uint64(m.OrderBy))
 	}
+	if len(m.GroupByFields) > 0 {
+		for _, s := range m.GroupByFields {
+			l = len(s)
+			n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
+		}
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -10334,6 +10372,38 @@ func (m *AggQuery) UnmarshalVT(dAtA []byte) error {
 					break
 				}
 			}
+		case 11:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field GroupByFields", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.GroupByFields = append(m.GroupByFields, string(dAtA[iNdEx:postIndex]))
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protohelpers.Skip(dAtA[iNdEx:])
@@ -17397,6 +17467,42 @@ func (m *AggQuery) UnmarshalVTUnsafe(dAtA []byte) error {
 					break
 				}
 			}
+		case 11:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field GroupByFields", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			var stringValue string
+			if intStringLen > 0 {
+				stringValue = unsafe.String(&dAtA[iNdEx], intStringLen)
+			}
+			m.GroupByFields = append(m.GroupByFields, stringValue)
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protohelpers.Skip(dAtA[iNdEx:])

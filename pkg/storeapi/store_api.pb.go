@@ -485,9 +485,10 @@ type AggQuery struct {
 	Interval  int64       `protobuf:"varint,6,opt,name=interval,proto3" json:"interval,omitempty"`
 	Fields    []*AggField `protobuf:"bytes,7,rep,name=fields,proto3" json:"fields,omitempty"`
 	// store never applies limit but need to persist these fields for async search
-	Limit         uint32 `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`
-	Order         Order  `protobuf:"varint,9,opt,name=order,proto3,enum=api.Order" json:"order,omitempty"`
-	OrderBy       uint32 `protobuf:"varint,10,opt,name=order_by,json=orderBy,proto3" json:"order_by,omitempty"`
+	Limit         uint32   `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`
+	Order         Order    `protobuf:"varint,9,opt,name=order,proto3,enum=api.Order" json:"order,omitempty"`
+	OrderBy       uint32   `protobuf:"varint,10,opt,name=order_by,json=orderBy,proto3" json:"order_by,omitempty"`
+	GroupByFields []string `protobuf:"bytes,11,rep,name=group_by_fields,json=groupByFields,proto3" json:"group_by_fields,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -586,6 +587,13 @@ func (x *AggQuery) GetOrderBy() uint32 {
 		return x.OrderBy
 	}
 	return 0
+}
+
+func (x *AggQuery) GetGroupByFields() []string {
+	if x != nil {
+		return x.GroupByFields
+	}
+	return nil
 }
 
 type AggField struct {
@@ -3273,7 +3281,7 @@ const file_storeapi_store_api_proto_rawDesc = "" +
 	"\x05metas\x18\x03 \x01(\fR\x05metas\" \n" +
 	"\n" +
 	"BinaryData\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data\"\xa3\x02\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\"\xcb\x02\n" +
 	"\bAggQuery\x12\x18\n" +
 	"\x05field\x18\x01 \x01(\tB\x02\x18\x01R\x05field\x12\x19\n" +
 	"\bgroup_by\x18\x03 \x01(\tR\agroupBy\x12$\n" +
@@ -3285,7 +3293,8 @@ const file_storeapi_store_api_proto_rawDesc = "" +
 	"\x05order\x18\t \x01(\x0e2\n" +
 	".api.OrderR\x05order\x12\x19\n" +
 	"\border_by\x18\n" +
-	" \x01(\rR\aorderByJ\x04\b\x02\x10\x03\"`\n" +
+	" \x01(\rR\aorderBy\x12&\n" +
+	"\x0fgroup_by_fields\x18\v \x03(\tR\rgroupByFieldsJ\x04\b\x02\x10\x03\"`\n" +
 	"\bAggField\x12\x14\n" +
 	"\x05field\x18\x01 \x01(\tR\x05field\x12 \n" +
 	"\x04func\x18\x02 \x01(\x0e2\f.api.AggFuncR\x04func\x12\x1c\n" +

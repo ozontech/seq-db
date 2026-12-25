@@ -93,6 +93,19 @@ func TestProxyProtocolFromContext(t *testing.T) {
 	}
 }
 
+func TestAggQueryFromProtoGroupByFields(t *testing.T) {
+	agg, err := aggQueryFromProto(&storeapi.AggQuery{
+		GroupByFields: []string{"service", "pod"},
+		Field:         "v",
+		Func:          storeapi.AggFunc_AGG_FUNC_MAX,
+	})
+	require.NoError(t, err)
+
+	require.Len(t, agg.GroupByFields, 2)
+	assert.Equal(t, "service", agg.GroupByFields[0].Field)
+	assert.Equal(t, "pod", agg.GroupByFields[1].Field)
+}
+
 func TestBuildSearchResponseColumns(t *testing.T) {
 	agg := seq.NewAggregatableSamples(seq.AggFuncSum, 1, 2)
 	agg.Tokens[0].Append([]byte("a"))

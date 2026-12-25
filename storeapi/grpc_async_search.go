@@ -150,7 +150,8 @@ func (g *GrpcV1) GetAsyncSearchesList(
 
 func convertAggQueriesToProto(query []processor.AggQuery) []*storeapi.AggQuery {
 	var res []*storeapi.AggQuery
-	for _, q := range query {
+	for i := range query {
+		q := &query[i]
 		pq := &storeapi.AggQuery{
 			Func:      storeapi.MustProtoAggFunc(q.Func),
 			Quantiles: q.Quantiles,
@@ -163,6 +164,9 @@ func convertAggQueriesToProto(query []processor.AggQuery) []*storeapi.AggQuery {
 		}
 		if q.GroupBy != nil {
 			pq.GroupBy = q.GroupBy.Field
+		}
+		for _, groupBy := range q.GroupByFields {
+			pq.GroupByFields = append(pq.GroupByFields, groupBy.Field)
 		}
 		if q.Interval != 0 {
 			pq.Interval = q.Interval

@@ -80,6 +80,7 @@ func TestParsePipeStats(t *testing.T) {
 	test("service:my-service | stats avg(response_time) by (service)", "service:my-service | stats avg(response_time) by (service)")
 	test("service:my-service | stats unique by (service)", "service:my-service | stats unique by (service)")
 	test("service:my-service | stats unique_count by (service)", "service:my-service | stats unique_count by (service)")
+	test("service:my-service | stats count by (service, pod)", "service:my-service | stats count by (service, pod)")
 }
 
 func TestParsePipeStatsMultiple(t *testing.T) {
@@ -91,6 +92,11 @@ func TestParsePipeStatsMultiple(t *testing.T) {
 
 	test("service:my-service | stats count by (service), sum(level) by (service)")
 	test("service:my-service | stats count by (service) interval(1m), sum(level) by (service) interval(1m)")
+}
+
+func TestParsePipeStatsTooManyGroupByFields(t *testing.T) {
+	_, err := ParseSeqQL("service:my-service | stats count by (a, b, c, d, e, f)", nil)
+	require.Error(t, err)
 }
 
 func TestParsePipeStatsQuantile(t *testing.T) {

@@ -154,20 +154,26 @@ func evalAgg(
 
 	switch query.Func {
 	case seq.AggFuncCount, seq.AggFuncUnique:
-		groupIterator, err := iteratorFromLiteral(
-			ti, query.GroupBy, sw, stats, minLID, maxLID,
-			limits.MaxTIDsPerFraction, iteratorLimit{limit: limits.MaxGroupTokens, err: consts.ErrTooManyGroupTokens}, order,
-			queryStats, queryOpt,
+		groupIterators, err := groupIteratorsFromLiterals(
+			ti, query.AllGroupByFields(), sw, stats, minLID, maxLID, limits, order, queryStats, queryOpt,
 		)
 		if err != nil {
 			return nil, err
 		}
 
-		if query.Func == seq.AggFuncCount {
-			return NewSingleSourceCountAggregator(groupIterator, extractMID, query.Interval > 0), nil
+		if len(groupIterators) > 1 {
+			return newKSourceAggregator(
+				nil, groupIterators, query.Func,
+				[]seq.AggValueColumns{query.Func.RequiredValueColumns()}, nil, nil,
+				extractMID, limits,
+			)
 		}
 
-		return NewSingleSourceUniqueAggregator(groupIterator), nil
+		if query.Func == seq.AggFuncCount {
+			return NewSingleSourceCountAggregator(groupIterators[0], extractMID, query.Interval > 0), nil
+		}
+
+		return NewSingleSourceUniqueAggregator(groupIterators[0]), nil
 
 	case seq.AggFuncMin, seq.AggFuncMax, seq.AggFuncSum, seq.AggFuncAvg, seq.AggFuncQuantile, seq.AggFuncUniqueCount:
 		fieldIterator, err := iteratorFromLiteral(
@@ -183,23 +189,32 @@ func evalAgg(
 			haveNotMinMaxQuantiles(query.Quantiles)
 		collectValues := query.Func == seq.AggFuncUniqueCount
 
-		if query.GroupBy == nil {
+		groups := query.AllGroupByFields()
+		if len(groups) == 0 {
 			return NewSingleSourceHistogramAggregator(
 				fieldIterator, query.Func, collectSamples, extractMID,
 			), nil
 		}
 
-		groupIterator, err := iteratorFromLiteral(
-			ti, query.GroupBy, sw, stats, minLID, maxLID,
-			limits.MaxTIDsPerFraction, iteratorLimit{limit: limits.MaxGroupTokens, err: consts.ErrTooManyGroupTokens}, order,
-			queryStats, queryOpt,
+		groupIterators, err := groupIteratorsFromLiterals(
+			ti, groups, sw, stats, minLID, maxLID, limits, order, queryStats, queryOpt,
 		)
 		if err != nil {
+			fieldIterator.Release()
 			return nil, err
 		}
 
+		if len(groupIterators) > 1 {
+			return newKSourceAggregator(
+				[]*SourcedNodeIterator{fieldIterator}, groupIterators, query.Func,
+				[]seq.AggValueColumns{query.Func.RequiredValueColumns()},
+				[]bool{collectSamples}, []bool{collectValues},
+				extractMID, limits,
+			)
+		}
+
 		return NewGroupAndFieldAggregator(
-			fieldIterator, groupIterator, query.Func, extractMID, collectSamples, collectValues, limits,
+			fieldIterator, groupIterators[0], query.Func, extractMID, collectSamples, collectValues, limits,
 		), nil
 
 	default:
@@ -226,10 +241,8 @@ func evalMultiFieldAgg(
 	stats *searchStats, minLID, maxLID uint32, limits AggLimits,
 	extractMID ExtractMIDFunc, order seq.DocsOrder, queryStats QueryStats, queryOpt QueryOptimizationConfig,
 ) (Aggregator, error) {
-	groupIterator, err := iteratorFromLiteral(
-		ti, query.GroupBy, sw, stats, minLID, maxLID,
-		limits.MaxTIDsPerFraction, iteratorLimit{limit: limits.MaxGroupTokens, err: consts.ErrTooManyGroupTokens}, order,
-		queryStats, queryOpt,
+	groupIterators, err := groupIteratorsFromLiterals(
+		ti, query.AllGroupByFields(), sw, stats, minLID, maxLID, limits, order, queryStats, queryOpt,
 	)
 	if err != nil {
 		return nil, err
@@ -240,6 +253,7 @@ func evalMultiFieldAgg(
 
 	slotLiterals := make([]*parser.Literal, slotCnt)
 	collectSamples := make([]bool, slotCnt)
+	collectValues := make([]bool, slotCnt)
 	for i, f := range query.Fields {
 		if slotLiterals[slotOf[i]] == nil {
 			slotLiterals[slotOf[i]] = f.Field
@@ -247,12 +261,41 @@ func evalMultiFieldAgg(
 		if f.Func == seq.AggFuncQuantile && haveNotMinMaxQuantiles(f.Quantiles) {
 			collectSamples[slotOf[i]] = true
 		}
+		if f.Func == seq.AggFuncUniqueCount {
+			collectValues[slotOf[i]] = true
+		}
 	}
 
-	fieldAggs := make([]FieldAggregator, slotCnt)
+	if len(groupIterators) > 1 {
+		fieldIterators := make([]*SourcedNodeIterator, slotCnt)
+		for slot, literal := range slotLiterals {
+			if literal == nil {
+				continue
+			}
+
+			fieldIterator, err := iteratorFromLiteral(
+				ti, literal, sw, stats, minLID, maxLID,
+				limits.MaxTIDsPerFraction, iteratorLimit{limit: limits.MaxFieldTokens, err: consts.ErrTooManyFieldTokens}, order,
+				queryStats, queryOpt,
+			)
+			if err != nil {
+				releaseSourcedIterators(fieldIterators)
+				releaseSourcedIterators(groupIterators)
+				return nil, err
+			}
+			fieldIterators[slot] = fieldIterator
+		}
+		return newKSourceAggregator(
+			fieldIterators, groupIterators, query.Func, columns, collectSamples,
+			collectValues,
+			extractMID, limits,
+		)
+	}
+
+	fieldAggs := make([]FieldAggregator[uint32], slotCnt)
 	for slot, literal := range slotLiterals {
 		if literal == nil {
-			fieldAggs[slot] = newCountFieldAggregator(columns[slot])
+			fieldAggs[slot] = newCountFieldAggregator[uint32](columns[slot])
 			continue
 		}
 
@@ -263,21 +306,50 @@ func evalMultiFieldAgg(
 		)
 		if err != nil {
 			releaseFieldAggs(fieldAggs)
-			groupIterator.Release()
+			groupIterators[0].Release()
 			return nil, err
 		}
-		fieldAggs[slot] = newValueFieldAggregator(
+		fieldAggs[slot] = newValueFieldAggregator[uint32](
 			columns[slot], fieldIterator, false, collectSamples[slot], columns[slot].UniqueIDs, limits,
 		)
 	}
 
-	return NewMultiFieldAggregator(groupIterator, fieldAggs, extractMID, false), nil
+	return NewMultiFieldAggregator(groupIterators[0], fieldAggs, extractMID, false), nil
 }
 
-func releaseFieldAggs(fieldAggs []FieldAggregator) {
+func releaseFieldAggs(fieldAggs []FieldAggregator[uint32]) {
 	for _, f := range fieldAggs {
 		if f != nil {
 			f.release()
+		}
+	}
+}
+
+func groupIteratorsFromLiterals(
+	ti tokenIndex, groups []*parser.Literal,
+	sw *stopwatch.Stopwatch, stats *searchStats, minLID, maxLID uint32,
+	limits AggLimits, order seq.DocsOrder, queryStats QueryStats, queryOpt QueryOptimizationConfig,
+) ([]*SourcedNodeIterator, error) {
+	iterators := make([]*SourcedNodeIterator, len(groups))
+	for i, group := range groups {
+		iterator, err := iteratorFromLiteral(
+			ti, group, sw, stats, minLID, maxLID,
+			limits.MaxTIDsPerFraction, iteratorLimit{limit: limits.MaxGroupTokens, err: consts.ErrTooManyGroupTokens}, order,
+			queryStats, queryOpt,
+		)
+		if err != nil {
+			releaseSourcedIterators(iterators)
+			return nil, err
+		}
+		iterators[i] = iterator
+	}
+	return iterators, nil
+}
+
+func releaseSourcedIterators(iterators []*SourcedNodeIterator) {
+	for _, iterator := range iterators {
+		if iterator != nil {
+			iterator.Release()
 		}
 	}
 }

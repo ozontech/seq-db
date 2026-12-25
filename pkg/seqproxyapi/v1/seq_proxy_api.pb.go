@@ -664,12 +664,13 @@ type AggQuery struct {
 	// Deprecated: Marked as deprecated in seqproxyapi/v1/seq_proxy_api.proto.
 	Func AggFunc `protobuf:"varint,4,opt,name=func,proto3,enum=seqproxyapi.v1.AggFunc" json:"func,omitempty"` // Function to apply on aggregated field. Deprecated in favor of `fields`.
 	// Deprecated: Marked as deprecated in seqproxyapi/v1/seq_proxy_api.proto.
-	Quantiles     []float64   `protobuf:"fixed64,5,rep,packed,name=quantiles,proto3" json:"quantiles,omitempty"`           // Field used only for `AGG_FUNC_QUANTILE`. Represents list of quantiles to calculate. Deprecated in favor of `fields`.
-	Interval      *string     `protobuf:"bytes,6,opt,name=interval,proto3,oneof" json:"interval,omitempty"`                // Field used only for time series.
-	Fields        []*AggField `protobuf:"bytes,7,rep,name=fields,proto3" json:"fields,omitempty"`                          // List of fields to aggregate. All fields share `group_by` and `interval`.
-	Limit         uint32      `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`                           // Top-k limit for the aggregation. 0 means no limit.
-	Order         Order       `protobuf:"varint,9,opt,name=order,proto3,enum=seqproxyapi.v1.Order" json:"order,omitempty"` // Top-k order. Applied only when `limit` is set.
-	OrderBy       uint32      `protobuf:"varint,10,opt,name=order_by,json=orderBy,proto3" json:"order_by,omitempty"`       // Index into `fields` the top-k is ranked by. Applied only when `limit` is set.
+	Quantiles     []float64   `protobuf:"fixed64,5,rep,packed,name=quantiles,proto3" json:"quantiles,omitempty"`                        // Field used only for `AGG_FUNC_QUANTILE`. Represents list of quantiles to calculate. Deprecated in favor of `fields`.
+	Interval      *string     `protobuf:"bytes,6,opt,name=interval,proto3,oneof" json:"interval,omitempty"`                             // Field used only for time series.
+	Fields        []*AggField `protobuf:"bytes,7,rep,name=fields,proto3" json:"fields,omitempty"`                                       // List of fields to aggregate. All fields share `group_by` and `interval`.
+	Limit         uint32      `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`                                        // Top-k limit for the aggregation. 0 means no limit.
+	Order         Order       `protobuf:"varint,9,opt,name=order,proto3,enum=seqproxyapi.v1.Order" json:"order,omitempty"`              // Top-k order. Applied only when `limit` is set.
+	OrderBy       uint32      `protobuf:"varint,10,opt,name=order_by,json=orderBy,proto3" json:"order_by,omitempty"`                    // Index into `fields` the top-k is ranked by. Applied only when `limit` is set.
+	GroupByFields []string    `protobuf:"bytes,11,rep,name=group_by_fields,json=groupByFields,proto3" json:"group_by_fields,omitempty"` // Fields over which to create group tuples. Deprecated `group_by` is used when empty.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -768,6 +769,13 @@ func (x *AggQuery) GetOrderBy() uint32 {
 		return x.OrderBy
 	}
 	return 0
+}
+
+func (x *AggQuery) GetGroupByFields() []string {
+	if x != nil {
+		return x.GroupByFields
+	}
+	return nil
 }
 
 type AggField struct {
@@ -3359,6 +3367,7 @@ type Aggregation_Bucket struct {
 	Quantiles     []float64              `protobuf:"fixed64,5,rep,packed,name=quantiles,proto3" json:"quantiles,omitempty"`          // Value of quantiles for given request. Returned when quantiles aggregation func used.
 	Ts            *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=ts,proto3,oneof" json:"ts,omitempty"`                           // Will be used to determine bin of time series.
 	Values        []*Aggregation_Value   `protobuf:"bytes,7,rep,name=values,proto3" json:"values,omitempty"`                         // Per-field aggregation values, aligned with the request `fields` order.
+	Keys          []string               `protobuf:"bytes,8,rep,name=keys,proto3" json:"keys,omitempty"`                             // Group key values, aligned with the request `group_by_fields` order.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3431,6 +3440,13 @@ func (x *Aggregation_Bucket) GetTs() *timestamppb.Timestamp {
 func (x *Aggregation_Bucket) GetValues() []*Aggregation_Value {
 	if x != nil {
 		return x.Values
+	}
+	return nil
+}
+
+func (x *Aggregation_Bucket) GetKeys() []string {
+	if x != nil {
+		return x.Keys
 	}
 	return nil
 }
@@ -3617,11 +3633,11 @@ const file_seqproxyapi_v1_seq_proxy_api_proto_rawDesc = "" +
 	"\bDocument\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\x12.\n" +
-	"\x04time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\"\xaf\x03\n" +
+	"\x04time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\"\xc3\x03\n" +
 	"\vAggregation\x12<\n" +
 	"\abuckets\x18\x01 \x03(\v2\".seqproxyapi.v1.Aggregation.BucketR\abuckets\x12\x1d\n" +
 	"\n" +
-	"not_exists\x18\x02 \x01(\x03R\tnotExists\x1a\xe6\x01\n" +
+	"not_exists\x18\x02 \x01(\x03R\tnotExists\x1a\xfa\x01\n" +
 	"\x06Bucket\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x03 \x01(\x01R\x05value\x12\x1d\n" +
@@ -3629,7 +3645,8 @@ const file_seqproxyapi_v1_seq_proxy_api_proto_rawDesc = "" +
 	"not_exists\x18\x04 \x01(\x03R\tnotExists\x12\x1c\n" +
 	"\tquantiles\x18\x05 \x03(\x01R\tquantiles\x12/\n" +
 	"\x02ts\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\x02ts\x88\x01\x01\x129\n" +
-	"\x06values\x18\a \x03(\v2!.seqproxyapi.v1.Aggregation.ValueR\x06valuesB\x05\n" +
+	"\x06values\x18\a \x03(\v2!.seqproxyapi.v1.Aggregation.ValueR\x06values\x12\x12\n" +
+	"\x04keys\x18\b \x03(\tR\x04keysB\x05\n" +
 	"\x03_tsJ\x04\b\x01\x10\x02\x1aZ\n" +
 	"\x05Value\x12\x14\n" +
 	"\x05value\x18\x01 \x01(\x01R\x05value\x12\x1d\n" +
@@ -3648,7 +3665,7 @@ const file_seqproxyapi_v1_seq_proxy_api_proto_rawDesc = "" +
 	"\aexplain\x18\x04 \x01(\bR\aexplain\x12\x1e\n" +
 	"\n" +
 	"downsample\x18\x05 \x01(\rR\n" +
-	"downsample\"\xd6\x02\n" +
+	"downsample\"\xfe\x02\n" +
 	"\bAggQuery\x12\x18\n" +
 	"\x05field\x18\x01 \x01(\tB\x02\x18\x01R\x05field\x12\x19\n" +
 	"\bgroup_by\x18\x03 \x01(\tR\agroupBy\x12/\n" +
@@ -3659,7 +3676,8 @@ const file_seqproxyapi_v1_seq_proxy_api_proto_rawDesc = "" +
 	"\x05limit\x18\b \x01(\rR\x05limit\x12+\n" +
 	"\x05order\x18\t \x01(\x0e2\x15.seqproxyapi.v1.OrderR\x05order\x12\x19\n" +
 	"\border_by\x18\n" +
-	" \x01(\rR\aorderByB\v\n" +
+	" \x01(\rR\aorderBy\x12&\n" +
+	"\x0fgroup_by_fields\x18\v \x03(\tR\rgroupByFieldsB\v\n" +
 	"\t_intervalJ\x04\b\x02\x10\x03\"k\n" +
 	"\bAggField\x12\x14\n" +
 	"\x05field\x18\x01 \x01(\tR\x05field\x12+\n" +

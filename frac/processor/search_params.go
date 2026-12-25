@@ -16,15 +16,26 @@ type AggField struct {
 }
 
 type AggQuery struct {
-	Field     *parser.Literal
-	GroupBy   *parser.Literal
-	Func      seq.AggFunc
-	Quantiles []float64
-	Interval  int64
-	Limit     uint32
-	Order     seq.AggOrder
-	OrderBy   uint32
-	Fields    []AggField
+	Field         *parser.Literal
+	GroupBy       *parser.Literal
+	GroupByFields []*parser.Literal
+	Func          seq.AggFunc
+	Quantiles     []float64
+	Interval      int64
+	Limit         uint32
+	Order         seq.AggOrder
+	OrderBy       uint32
+	Fields        []AggField
+}
+
+func (q AggQuery) AllGroupByFields() []*parser.Literal {
+	if len(q.GroupByFields) == 0 {
+		if q.GroupBy == nil {
+			return nil
+		}
+		return []*parser.Literal{q.GroupBy}
+	}
+	return q.GroupByFields
 }
 
 func (q AggQuery) ValueColumns() []seq.AggValueColumns {
@@ -53,6 +64,9 @@ func (q AggQuery) MarshalLogObject(enc zapcore.ObjectEncoder) error {
 	}
 	if q.GroupBy != nil {
 		enc.AddString("groupBy", q.GroupBy.Field)
+	}
+	for i, groupBy := range q.GroupByFields {
+		enc.AddString(fmt.Sprintf("groupBy_%d", i), groupBy.Field)
 	}
 	enc.AddString("func", q.Func.String())
 	if len(q.Quantiles) != 0 {
@@ -112,8 +126,8 @@ func (p SearchParams) MarshalLogObject(enc zapcore.ObjectEncoder) error {
 	}
 	enc.AddBool("with_total", p.WithTotal)
 	enc.AddString("order", p.Order.String())
-	for i, agg := range p.AggQ {
-		err := enc.AddObject(fmt.Sprintf("agg_%d", i), agg)
+	for i := range p.AggQ {
+		err := enc.AddObject(fmt.Sprintf("agg_%d", i), p.AggQ[i])
 		if err != nil {
 			return err
 		}

@@ -175,8 +175,8 @@ func (si *Ingestor) Search(
 
 	t := time.Now()
 	aggs := make([]seq.AggregatableSamples, len(sr.AggQ))
-	for i, aggQ := range sr.AggQ {
-		aggs[i] = *seq.NewAggregatableSamplesSlots(aggQ.ValueColumns(), 1, 0)
+	for i := range sr.AggQ {
+		aggs[i] = *seq.NewAggregatableSamplesSlots(sr.AggQ[i].ValueColumns(), 1, 0)
 	}
 	qpr = &seq.QPR{
 		Histogram: make(map[seq.MID]uint64),
@@ -233,7 +233,8 @@ func (si *Ingestor) Search(
 
 func aggregateArgsFromAggQ(aggs []AggQuery) []seq.AggregateArgs {
 	args := make([]seq.AggregateArgs, len(aggs))
-	for i, agg := range aggs {
+	for i := range aggs {
+		agg := &aggs[i]
 		args[i] = seq.AggregateArgs{
 			Func:                 agg.Func,
 			Quantiles:            agg.Quantiles,

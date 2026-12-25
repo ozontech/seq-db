@@ -271,15 +271,17 @@ func (g *grpcV1) DeleteAsyncSearch(
 
 func makeProtoRequestAggregations(sourceAggs []search.AggQuery) []*seqproxyapi.AggQuery {
 	aggs := make([]*seqproxyapi.AggQuery, 0, len(sourceAggs))
-	for _, a := range sourceAggs {
+	for i := range sourceAggs {
+		a := &sourceAggs[i]
 		agg := &seqproxyapi.AggQuery{
-			Field:     a.Field,
-			GroupBy:   a.GroupBy,
-			Func:      seqproxyapi.AggFunc(a.Func),
-			Quantiles: a.Quantiles,
-			Limit:     a.Limit,
-			Order:     seqproxyapi.MustProtoAggOrder(a.Order),
-			OrderBy:   a.OrderBy,
+			Field:         a.Field,
+			GroupBy:       a.GroupBy,
+			GroupByFields: a.GroupByFields,
+			Func:          seqproxyapi.AggFunc(a.Func),
+			Quantiles:     a.Quantiles,
+			Limit:         a.Limit,
+			Order:         seqproxyapi.MustProtoAggOrder(a.Order),
+			OrderBy:       a.OrderBy,
 		}
 
 		if a.Interval != 0 {
@@ -296,7 +298,7 @@ func makeProtoRequestAggregations(sourceAggs []search.AggQuery) []*seqproxyapi.A
 		}
 
 		// Support legacy format in which field means groupBy.
-		if len(a.Fields) == 0 && agg.Func == seq.AggFuncCount && agg.GroupBy != "" {
+		if len(a.Fields) == 0 && agg.Func == seq.AggFuncCount && agg.GroupBy != "" && len(agg.GroupByFields) == 0 {
 			agg.Field = agg.GroupBy
 			agg.GroupBy = ""
 		}

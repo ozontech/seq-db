@@ -186,6 +186,56 @@ func BenchmarkAggWide(b *testing.B) {
 	}
 }
 
+func BenchmarkKSourceAggregatorTwoFields(b *testing.B) {
+	const size = 100_000
+
+	r := rand.New(rand.NewSource(benchRandSeed))
+	vals, _ := Generate(r, size)
+	lids := make([]node.LID, len(vals))
+	for i, v := range vals {
+		lids[i] = node.NewAscLID(v)
+	}
+
+	firstSources := make([][]uint32, size)
+	secondSources := make([][]uint32, size)
+	firstTIDs := make([]uint32, size)
+	secondTIDs := make([]uint32, size)
+	for i := range size {
+		firstSources[i] = []uint32{vals[i]}
+		secondSources[i] = []uint32{vals[(i+size/2)%size]}
+		firstTIDs[i] = uint32(i)
+		secondTIDs[i] = uint32(i)
+	}
+	dp := &MockTokenIndex{}
+
+	b.ReportAllocs()
+	for b.Loop() {
+		firstIterator := NewSourcedNodeIterator(
+			node.BuildORTreeAgg(node.MakeStaticNodes(firstSources)),
+			dp, firstTIDs, "first", iteratorLimit{},
+		)
+		secondIterator := NewSourcedNodeIterator(
+			node.BuildORTreeAgg(node.MakeStaticNodes(secondSources)),
+			dp, secondTIDs, "second", iteratorLimit{},
+		)
+		aggregator, err := newKSourceAggregator(
+			nil, []*SourcedNodeIterator{firstIterator, secondIterator}, seq.AggFuncCount,
+			[]seq.AggValueColumns{seq.AggFunc(seq.AggFuncCount).RequiredValueColumns()},
+			nil, nil, provideExtractTimeFunc(nil, nil, 0), AggLimits{},
+		)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err := aggregator.Next(lids); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := aggregator.Aggregate(); err != nil {
+			b.Fatal(err)
+		}
+		aggregator.Release()
+	}
+}
+
 type MockTokenIndex struct {
 	tokenIndex // embed to implement TokenIndex interface and override only needed methods
 }
@@ -196,6 +246,17 @@ func (m *MockTokenIndex) GetValByTID(tid uint32, _ string) []byte {
 
 func (m *MockTokenIndex) GetFreqsByTIDs(tids []uint32, _ string) []uint32 {
 	return make([]uint32, len(tids))
+}
+
+func stringColumns(columns []seq.Column[[]byte]) [][]string {
+	values := make([][]string, len(columns))
+	for i, column := range columns {
+		iter := column.NewIter()
+		for iter.Next() {
+			values[i] = append(values[i], string(iter.Value()))
+		}
+	}
+	return values
 }
 
 type IDSourcePair struct {
@@ -266,16 +327,14 @@ func TestTwoSourceAggregator(t *testing.T) {
 	r.NoError(aggregator.Next([]node.LID{node.NewAscLID(1), node.NewAscLID(2)}))
 
 	// Verify countBySource map.
-	fieldAgg := aggregator.fields[0].(*ValueFieldAggregator)
-	expectedCountBySource := map[twoSources]int64{
-		{GroupBySource: 0, FieldSource: 0}: 1,
-		{GroupBySource: 1, FieldSource: 1}: 1,
+	fieldAgg := aggregator.fields[0].(*ValueFieldAggregator[uint32])
+	expectedCountBySource := map[fieldSources[uint32]]int64{
+		{Group: 0, Field: 0}: 1,
+		{Group: 1, Field: 1}: 1,
 	}
 
 	for source, count := range expectedCountBySource {
-		r.Equal(count, fieldAgg.countBySource[AggBin[twoSources]{
-			Source: source,
-		}])
+		r.Equal(count, fieldAgg.countBySource[AggBin[fieldSources[uint32]]{Source: source}])
 	}
 
 	agg, err := aggregator.Aggregate()
@@ -322,10 +381,10 @@ func TestMultiFieldTwoSourceAggregator(t *testing.T) {
 	vIterator := NewSourcedNodeIterator(vField, dp, []uint32{10, 20}, "v", iteratorLimit{})
 	rpsIterator := NewSourcedNodeIterator(rpsField, dp, []uint32{5, 7}, "rps", iteratorLimit{})
 
-	fields := []FieldAggregator{
-		newValueFieldAggregator(seq.AggFunc(seq.AggFuncMax).RequiredValueColumns(), vIterator, false, false, false, AggLimits{}),
-		newValueFieldAggregator(seq.AggFunc(seq.AggFuncAvg).RequiredValueColumns(), rpsIterator, false, false, false, AggLimits{}),
-		newCountFieldAggregator(seq.AggFunc(seq.AggFuncCount).RequiredValueColumns()),
+	fields := []FieldAggregator[uint32]{
+		newValueFieldAggregator[uint32](seq.AggFunc(seq.AggFuncMax).RequiredValueColumns(), vIterator, false, false, false, AggLimits{}),
+		newValueFieldAggregator[uint32](seq.AggFunc(seq.AggFuncAvg).RequiredValueColumns(), rpsIterator, false, false, false, AggLimits{}),
+		newCountFieldAggregator[uint32](seq.AggFunc(seq.AggFuncCount).RequiredValueColumns()),
 	}
 	aggregator := NewMultiFieldAggregator(groupIterator, fields, provideExtractTimeFunc(nil, nil, 0), false)
 
@@ -376,8 +435,8 @@ func TestMultiFieldNotExistsFlavors(t *testing.T) {
 
 		groupIterator := NewSourcedNodeIterator(groupBy, dp, []uint32{1, 2}, "group_by", iteratorLimit{})
 		vIterator := NewSourcedNodeIterator(vField, dp, []uint32{10, 20, 30}, "v", iteratorLimit{})
-		fieldAgg := newValueFieldAggregator(seq.AggFunc(seq.AggFuncMax).RequiredValueColumns(), vIterator, legacy, false, false, AggLimits{})
-		aggregator := NewMultiFieldAggregator(groupIterator, []FieldAggregator{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), legacy)
+		fieldAgg := newValueFieldAggregator[uint32](seq.AggFunc(seq.AggFuncMax).RequiredValueColumns(), vIterator, legacy, false, false, AggLimits{})
+		aggregator := NewMultiFieldAggregator(groupIterator, []FieldAggregator[uint32]{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), legacy)
 
 		require.NoError(t, aggregator.Next(lids))
 		samples, err := aggregator.Aggregate()
@@ -419,8 +478,8 @@ func TestMultiFieldSameFieldNumericAndUniqueCount(t *testing.T) {
 		{Field: "v", Func: seq.AggFuncMax},
 		{Field: "v", Func: seq.AggFuncUniqueCount},
 	})
-	fieldAgg := newValueFieldAggregator(slots[0], vIterator, false, false, true, AggLimits{})
-	aggregator := NewMultiFieldAggregator(groupIterator, []FieldAggregator{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), false)
+	fieldAgg := newValueFieldAggregator[uint32](slots[0], vIterator, false, false, true, AggLimits{})
+	aggregator := NewMultiFieldAggregator(groupIterator, []FieldAggregator[uint32]{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), false)
 
 	lids := []node.LID{node.NewAscLID(1), node.NewAscLID(2), node.NewAscLID(3)}
 	r.NoError(aggregator.Next(lids))
@@ -461,13 +520,302 @@ func TestMultiFieldMaxFieldValuesExceeded(t *testing.T) {
 		{Field: "v", Func: seq.AggFuncUniqueCount},
 	})
 	limits := AggLimits{MaxFieldValues: 1}
-	fieldAgg := newValueFieldAggregator(slots[0], vIterator, false, false, true, limits)
-	aggregator := NewMultiFieldAggregator(groupIterator, []FieldAggregator{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), false)
+	fieldAgg := newValueFieldAggregator[uint32](slots[0], vIterator, false, false, true, limits)
+	aggregator := NewMultiFieldAggregator(groupIterator, []FieldAggregator[uint32]{fieldAgg}, provideExtractTimeFunc(nil, nil, 0), false)
 
 	r.NoError(aggregator.Next([]node.LID{node.NewAscLID(1), node.NewAscLID(2)}))
 
 	_, err := aggregator.Aggregate()
 	r.ErrorIs(err, consts.ErrTooManyFieldValues)
+}
+
+func TestKSourceAggregatorTwoGroupTuple(t *testing.T) {
+	r := require.New(t)
+	dp := &MockTokenIndex{}
+	field := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 1},
+	}}
+	firstGroup := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 0},
+	}}
+	secondGroup := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 1},
+		{LID: node.NewAscLID(3), Source: 0},
+	}}
+
+	fieldIterator := NewSourcedNodeIterator(field, dp, []uint32{30, 31}, "field", iteratorLimit{})
+	firstIterator := NewSourcedNodeIterator(firstGroup, dp, []uint32{10}, "first", iteratorLimit{})
+	secondIterator := NewSourcedNodeIterator(secondGroup, dp, []uint32{20, 21}, "second", iteratorLimit{})
+	aggregator, err := newKSourceAggregator(
+		[]*SourcedNodeIterator{fieldIterator},
+		[]*SourcedNodeIterator{firstIterator, secondIterator},
+		seq.AggFuncMax,
+		[]seq.AggValueColumns{seq.AggFunc(seq.AggFuncMax).RequiredValueColumns()},
+		[]bool{false}, []bool{false},
+		provideExtractTimeFunc(nil, nil, 0), AggLimits{},
+	)
+	r.NoError(err)
+
+	r.NoError(aggregator.Next([]node.LID{
+		node.NewAscLID(1),
+		node.NewAscLID(2),
+		node.NewAscLID(3),
+		node.NewAscLID(4),
+	}))
+
+	result, err := aggregator.Aggregate()
+	r.NoError(err)
+	r.Equal([][]string{
+		{"10", "10", "_not_exists"},
+		{"20", "21", "20"},
+	}, stringColumns(result.Tokens))
+	r.Nil(result.MIDs)
+	r.Equal(int64(1), result.NotExists)
+
+	got := result.Aggregate(seq.AggregateArgs{Func: seq.AggFuncMax})
+	r.Len(got.Buckets, 3)
+	r.Equal([]string{"10", "21"}, got.Buckets[0].Keys)
+	r.Equal([]string{"10", "20"}, got.Buckets[1].Keys)
+	r.Equal([]string{"_not_exists", "20"}, got.Buckets[2].Keys)
+	r.Equal(31.0, got.Buckets[0].Value)
+	r.Equal(30.0, got.Buckets[1].Value)
+	r.Equal(int64(1), got.Buckets[2].NotExists)
+}
+
+func TestKSourceAggregatorCountTwoGroupTuple(t *testing.T) {
+	r := require.New(t)
+	dp := &MockTokenIndex{}
+	firstGroup := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 0},
+	}}
+	secondGroup := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 1},
+		{LID: node.NewAscLID(3), Source: 0},
+	}}
+	firstIterator := NewSourcedNodeIterator(firstGroup, dp, []uint32{10}, "first", iteratorLimit{})
+	secondIterator := NewSourcedNodeIterator(secondGroup, dp, []uint32{20, 21}, "second", iteratorLimit{})
+
+	aggregator, err := newKSourceAggregator(
+		nil,
+		[]*SourcedNodeIterator{firstIterator, secondIterator},
+		seq.AggFuncCount,
+		[]seq.AggValueColumns{seq.AggFunc(seq.AggFuncCount).RequiredValueColumns()},
+		nil, nil,
+		provideExtractTimeFunc(nil, nil, 0), AggLimits{},
+	)
+	r.NoError(err)
+
+	r.NoError(aggregator.Next([]node.LID{
+		node.NewAscLID(1),
+		node.NewAscLID(2),
+		node.NewAscLID(3),
+		node.NewAscLID(4),
+	}))
+
+	result, err := aggregator.Aggregate()
+	r.NoError(err)
+	r.Equal([][]string{
+		{"10", "10", "_not_exists"},
+		{"20", "21", "20"},
+	}, stringColumns(result.Tokens))
+	r.Equal(int64(1), result.NotExists)
+
+	got := result.Aggregate(seq.AggregateArgs{Func: seq.AggFuncCount})
+	r.Len(got.Buckets, 3)
+	r.Equal(1.0, got.Buckets[0].Value)
+	r.Equal(1.0, got.Buckets[1].Value)
+	r.Equal(1.0, got.Buckets[2].Value)
+}
+
+func TestKSourceAggregatorUniqueTwoGroupTuple(t *testing.T) {
+	r := require.New(t)
+	dp := &MockTokenIndex{}
+	firstGroup := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 0},
+		{LID: node.NewAscLID(3), Source: 0},
+	}}
+	secondGroup := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 0},
+		{LID: node.NewAscLID(3), Source: 1},
+	}}
+	firstIterator := NewSourcedNodeIterator(firstGroup, dp, []uint32{10}, "first", iteratorLimit{})
+	secondIterator := NewSourcedNodeIterator(secondGroup, dp, []uint32{20, 21}, "second", iteratorLimit{})
+
+	aggregator, err := newKSourceAggregator(
+		nil,
+		[]*SourcedNodeIterator{firstIterator, secondIterator},
+		seq.AggFuncUnique,
+		[]seq.AggValueColumns{seq.AggFunc(seq.AggFuncUnique).RequiredValueColumns()},
+		nil, nil,
+		provideExtractTimeFunc(nil, nil, 0), AggLimits{},
+	)
+	r.NoError(err)
+
+	r.NoError(aggregator.Next([]node.LID{
+		node.NewAscLID(1),
+		node.NewAscLID(2),
+		node.NewAscLID(3),
+		node.NewAscLID(4),
+	}))
+
+	result, err := aggregator.Aggregate()
+	r.NoError(err)
+	r.Equal([][]string{
+		{"10", "10"},
+		{"20", "21"},
+	}, stringColumns(result.Tokens))
+	r.Equal(int64(1), result.NotExists)
+
+	got := result.Aggregate(seq.AggregateArgs{Func: seq.AggFuncUnique})
+	r.Len(got.Buckets, 2)
+	r.Zero(got.Buckets[0].Value)
+	r.Zero(got.Buckets[1].Value)
+}
+
+func TestKSourceAggregatorMultiField(t *testing.T) {
+	r := require.New(t)
+	dp := &MockTokenIndex{}
+	firstGroup := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 0},
+	}}
+	secondGroup := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 1},
+	}}
+	vField := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+	}}
+
+	firstIterator := NewSourcedNodeIterator(firstGroup, dp, []uint32{10}, "first", iteratorLimit{})
+	secondIterator := NewSourcedNodeIterator(secondGroup, dp, []uint32{20, 21}, "second", iteratorLimit{})
+	vIterator := NewSourcedNodeIterator(vField, dp, []uint32{30}, "v", iteratorLimit{})
+
+	columns := []seq.AggValueColumns{
+		seq.AggFunc(seq.AggFuncMax).RequiredValueColumns(),
+		seq.AggFunc(seq.AggFuncCount).RequiredValueColumns(),
+	}
+	aggregator, err := newKSourceAggregator(
+		[]*SourcedNodeIterator{vIterator, nil},
+		[]*SourcedNodeIterator{firstIterator, secondIterator},
+		seq.AggFuncCount, columns, []bool{false, false}, []bool{false, false},
+		provideExtractTimeFunc(nil, nil, 0), AggLimits{},
+	)
+	r.NoError(err)
+
+	r.NoError(aggregator.Next([]node.LID{
+		node.NewAscLID(1),
+		node.NewAscLID(2),
+		node.NewAscLID(3),
+	}))
+
+	result, err := aggregator.Aggregate()
+	r.NoError(err)
+	r.Equal([][]string{
+		{"10", "10"},
+		{"20", "21"},
+	}, stringColumns(result.Tokens))
+	r.Equal(int64(1), result.NotExists)
+
+	got := result.Aggregate(seq.AggregateArgs{Fields: []seq.AggregateFieldArgs{
+		{Slot: 0, Func: seq.AggFuncMax},
+		{Slot: 1, Func: seq.AggFuncCount},
+	}})
+	r.Len(got.Buckets, 2)
+	r.Equal([]string{"10", "20"}, got.Buckets[0].Keys)
+	r.Equal([]string{"10", "21"}, got.Buckets[1].Keys)
+	r.Equal(30.0, got.Buckets[0].Values[0].Value)
+	r.Equal(1.0, got.Buckets[0].Values[1].Value)
+	r.True(math.IsNaN(got.Buckets[1].Values[0].Value))
+	r.Equal(int64(1), got.Buckets[1].Values[0].NotExists)
+	r.Equal(1.0, got.Buckets[1].Values[1].Value)
+}
+
+func TestKSourceAggregatorTupleWidths(t *testing.T) {
+	for width := 2; width <= 5; width++ {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			r := require.New(t)
+			dp := &MockTokenIndex{}
+			groupIterators := make([]*SourcedNodeIterator, width)
+			expectedTokens := make([]string, width)
+			for i := range width {
+				group := &MockNode{Pairs: []IDSourcePair{{LID: node.NewAscLID(1), Source: 0}}}
+				tid := uint32(10 + i)
+				groupIterators[i] = NewSourcedNodeIterator(group, dp, []uint32{tid}, "group", iteratorLimit{})
+				expectedTokens[i] = strconv.Itoa(int(tid))
+			}
+
+			aggregator, err := newKSourceAggregator(
+				nil, groupIterators, seq.AggFuncCount,
+				[]seq.AggValueColumns{seq.AggFunc(seq.AggFuncCount).RequiredValueColumns()},
+				nil, nil, provideExtractTimeFunc(nil, nil, 0), AggLimits{},
+			)
+			r.NoError(err)
+			r.NoError(aggregator.Next([]node.LID{node.NewAscLID(1)}))
+
+			result, err := aggregator.Aggregate()
+			r.NoError(err)
+			expectedColumns := make([][]string, width)
+			for i := range width {
+				expectedColumns[i] = []string{expectedTokens[i]}
+			}
+			r.Equal(expectedColumns, stringColumns(result.Tokens))
+			rows := result.Values[0].NewAggBinIter()
+			rows.Next()
+			r.Equal(int64(1), rows.Row().Total)
+		})
+	}
+}
+
+func TestKSourceAggregatorInvalidTupleWidth(t *testing.T) {
+	for _, width := range []int{1, 6} {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			_, err := newKSourceAggregator(
+				nil, make([]*SourcedNodeIterator, width), seq.AggFuncCount,
+				[]seq.AggValueColumns{seq.AggFunc(seq.AggFuncCount).RequiredValueColumns()},
+				nil, nil, provideExtractTimeFunc(nil, nil, 0), AggLimits{},
+			)
+			require.ErrorIs(t, err, consts.ErrInvalidAggQuery)
+		})
+	}
+}
+
+func TestKSourceAggregatorGroupLimit(t *testing.T) {
+	r := require.New(t)
+	dp := &MockTokenIndex{}
+	firstGroup := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 0},
+		{LID: node.NewAscLID(3), Source: 0},
+	}}
+	secondGroup := &MockNode{Pairs: []IDSourcePair{
+		{LID: node.NewAscLID(1), Source: 0},
+		{LID: node.NewAscLID(2), Source: 1},
+		{LID: node.NewAscLID(3), Source: 2},
+	}}
+	firstIterator := NewSourcedNodeIterator(firstGroup, dp, []uint32{10}, "first", iteratorLimit{})
+	secondIterator := NewSourcedNodeIterator(secondGroup, dp, []uint32{20, 21, 22}, "second", iteratorLimit{})
+
+	aggregator, err := newKSourceAggregator(
+		nil, []*SourcedNodeIterator{firstIterator, secondIterator}, seq.AggFuncCount,
+		[]seq.AggValueColumns{seq.AggFunc(seq.AggFuncCount).RequiredValueColumns()},
+		nil, nil, provideExtractTimeFunc(nil, nil, 0), AggLimits{MaxGroupTokens: 2},
+	)
+	r.NoError(err)
+
+	err = aggregator.Next([]node.LID{
+		node.NewAscLID(1),
+		node.NewAscLID(2),
+		node.NewAscLID(3),
+	})
+	r.ErrorIs(err, consts.ErrTooManyGroupTokens)
 }
 
 func TestSingleTreeCountAggregator(t *testing.T) {

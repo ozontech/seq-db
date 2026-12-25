@@ -2,6 +2,7 @@ package asyncsearcher
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/ozontech/seq-db/frac/processor"
 	"github.com/ozontech/seq-db/fracmanager"
 	"github.com/ozontech/seq-db/mappingprovider"
+	"github.com/ozontech/seq-db/parser"
 	"github.com/ozontech/seq-db/seq"
 )
 
@@ -32,6 +34,40 @@ func (f *fakeFrac) Info() *frac.Info {
 
 func (f *fakeFrac) IsIntersecting(from, to seq.MID) bool {
 	return true
+}
+
+func TestAsyncSearchInfoGroupByFieldsRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	info := newAsyncSearchInfo(AsyncSearchRequest{
+		Params: processor.SearchParams{
+			AggQ: []processor.AggQuery{{
+				GroupByFields: []*parser.Literal{
+					{Field: "service"},
+					{Field: "pod"},
+				},
+			}},
+		},
+	})
+
+	data, err := json.Marshal(info)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path.Join(dir, "1.info"), data, 0o666))
+
+	loaded, err := loadAsyncRequests(dir)
+	require.NoError(t, err)
+	require.Equal(t, infoVersion4, loaded["1"].Version)
+	require.Len(t, loaded["1"].Request.Params.AggQ, 1)
+	require.Len(t, loaded["1"].Request.Params.AggQ[0].GroupByFields, 2)
+	require.Equal(t, "service", loaded["1"].Request.Params.AggQ[0].GroupByFields[0].Field)
+	require.Equal(t, "pod", loaded["1"].Request.Params.AggQ[0].GroupByFields[1].Field)
+}
+
+func TestAsyncSearchInfoUnknownVersion(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(path.Join(dir, "1.info"), []byte(`{"Version":5}`), 0o666))
+
+	_, err := loadAsyncRequests(dir)
+	require.ErrorContains(t, err, "unsupported async search info version 5")
 }
 
 func (f *fakeFrac) Search(context.Context, processor.SearchParams) (*seq.QPR, error) {

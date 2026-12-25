@@ -129,8 +129,20 @@ func convertStatsAggToAggQuery(statsAgg parser.StatsAgg) (processor.AggQuery, er
 	}
 
 	// 'groupBy' is required for Count and Unique.
-	if statsAgg.GroupBy == "" && (aggFunc == seq.AggFuncCount || aggFunc == seq.AggFuncUnique) {
+	groupByFields := statsAgg.GroupByFields
+	if len(groupByFields) == 0 && statsAgg.GroupBy != "" {
+		groupByFields = []string{statsAgg.GroupBy}
+	}
+	if len(groupByFields) == 0 && (aggFunc == seq.AggFuncCount || aggFunc == seq.AggFuncUnique) {
 		return processor.AggQuery{}, fmt.Errorf("%w: groupBy is required for %s func", consts.ErrInvalidAggQuery, aggFunc)
+	}
+	if len(groupByFields) > 5 {
+		return processor.AggQuery{}, fmt.Errorf("%w: stats pipe allows at most 5 group by fields", consts.ErrInvalidAggQuery)
+	}
+	for _, groupBy := range groupByFields {
+		if groupBy == "" {
+			return processor.AggQuery{}, fmt.Errorf("%w: groupBy field must not be empty", consts.ErrInvalidAggQuery)
+		}
 	}
 
 	// 'field' is required for stat functions like sum, avg, max and min.
@@ -159,11 +171,23 @@ func convertStatsAggToAggQuery(statsAgg parser.StatsAgg) (processor.AggQuery, er
 		}
 	}
 
+	var procGroupByFields []*parser.Literal
+	if len(groupByFields) > 1 {
+		procGroupByFields = make([]*parser.Literal, len(groupByFields))
+		for i, groupByField := range groupByFields {
+			procGroupByFields[i] = &parser.Literal{
+				Field: groupByField,
+				Terms: searchAllTerms,
+			}
+		}
+	}
+
 	procAgg := processor.AggQuery{
-		Field:     field,
-		GroupBy:   groupBy,
-		Func:      aggFunc,
-		Quantiles: statsAgg.Quantiles,
+		Field:         field,
+		GroupBy:       groupBy,
+		GroupByFields: procGroupByFields,
+		Func:          aggFunc,
+		Quantiles:     statsAgg.Quantiles,
 	}
 
 	if statsAgg.Interval != "" {

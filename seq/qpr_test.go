@@ -79,6 +79,14 @@ func bucketNames(buckets []AggregationBucket) []string {
 	return names
 }
 
+func bucketKeys(buckets []AggregationBucket) [][]string {
+	keys := make([][]string, len(buckets))
+	for i := range buckets {
+		keys[i] = buckets[i].Keys
+	}
+	return keys
+}
+
 func midValues(col Column[int64]) []MID {
 	if col == nil {
 		return nil
@@ -1358,6 +1366,25 @@ func TestMultiColumnAggregatableSamplesOrder(t *testing.T) {
 	}
 	require.Equal(t, []MID{2, 1, 1, consts.DummyMID}, midValues(agg.MIDs))
 	require.Equal(t, []string{"a", "a", "a", "z", "b", "z", "c", "a"}, tokens)
+}
+
+func TestMultiTokenAggregationKeys(t *testing.T) {
+	agg := testAgg(AggFuncCount,
+		testAggRow{tokens: []string{"a", "a"}, mid: 2, total: 2},
+		testAggRow{tokens: []string{"a", "z"}, mid: 1, total: 4},
+		testAggRow{tokens: []string{"b", "z"}, mid: 1, total: 1},
+		testAggRow{tokens: []string{"c", "a"}, mid: consts.DummyMID, total: 3},
+	)
+
+	result := agg.Aggregate(AggregateArgs{Func: AggFuncCount})
+
+	require.Equal(t, [][]string{
+		{"c", "a"},
+		{"a", "z"},
+		{"b", "z"},
+		{"a", "a"},
+	}, bucketKeys(result.Buckets))
+	require.Equal(t, []string{"c", "a", "b", "a"}, bucketNames(result.Buckets))
 }
 
 type multiAggRow struct {

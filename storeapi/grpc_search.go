@@ -427,8 +427,13 @@ func aggQueryFromProto(aggQuery *storeapi.AggQuery) (processor.AggQuery, error) 
 		return multiFieldAggQueryFromProto(aggQuery)
 	}
 
+	groupByFields, err := groupByLiteralsFromProto(aggQuery.GroupBy, aggQuery.GroupByFields)
+	if err != nil {
+		return processor.AggQuery{}, err
+	}
+
 	// 'groupBy' is required for Count and Unique.
-	if aggQuery.GroupBy == "" && (aggQuery.Func == storeapi.AggFunc_AGG_FUNC_COUNT || aggQuery.Func == storeapi.AggFunc_AGG_FUNC_UNIQUE) {
+	if len(groupByFields) == 0 && (aggQuery.Func == storeapi.AggFunc_AGG_FUNC_COUNT || aggQuery.Func == storeapi.AggFunc_AGG_FUNC_UNIQUE) {
 		return processor.AggQuery{}, fmt.Errorf("%w: groupBy is required for %s func", consts.ErrInvalidAggQuery, aggQuery.Func)
 	}
 
@@ -469,19 +474,32 @@ func aggQueryFromProto(aggQuery *storeapi.AggQuery) (processor.AggQuery, error) 
 	}
 
 	return processor.AggQuery{
-		Field:     field,
-		GroupBy:   groupBy,
-		Func:      aggFunc,
-		Interval:  aggQuery.Interval,
-		Quantiles: aggQuery.Quantiles,
-		Limit:     aggQuery.Limit,
-		Order:     aggOrder,
+		Field:         field,
+		GroupBy:       groupBy,
+		GroupByFields: groupByFields,
+		Func:          aggFunc,
+		Interval:      aggQuery.Interval,
+		Quantiles:     aggQuery.Quantiles,
+		Limit:         aggQuery.Limit,
+		Order:         aggOrder,
 	}, nil
 }
 
 func multiFieldAggQueryFromProto(aggQuery *storeapi.AggQuery) (processor.AggQuery, error) {
+	groupByFields, err := groupByLiteralsFromProto(aggQuery.GroupBy, aggQuery.GroupByFields)
+	if err != nil {
+		return processor.AggQuery{}, err
+	}
+
 	// 'groupBy' is required for multi-field aggregations.
-	if aggQuery.GroupBy == "" {
+	var groupBy *parser.Literal
+	if aggQuery.GroupBy != "" {
+		groupBy = &parser.Literal{
+			Field: aggQuery.GroupBy,
+			Terms: searchAll,
+		}
+	}
+	if groupBy == nil && len(groupByFields) == 0 {
 		return processor.AggQuery{}, fmt.Errorf("%w: groupBy is required for multi-field aggregation", consts.ErrInvalidAggQuery)
 	}
 
@@ -514,16 +532,45 @@ func multiFieldAggQueryFromProto(aggQuery *storeapi.AggQuery) (processor.AggQuer
 	}
 
 	return processor.AggQuery{
-		GroupBy: &parser.Literal{
-			Field: aggQuery.GroupBy,
-			Terms: searchAll,
-		},
-		Interval: aggQuery.Interval,
-		Limit:    aggQuery.Limit,
-		Order:    aggOrder,
-		OrderBy:  aggQuery.OrderBy,
-		Fields:   fields,
+		GroupBy:       groupBy,
+		GroupByFields: groupByFields,
+		Interval:      aggQuery.Interval,
+		Limit:         aggQuery.Limit,
+		Order:         aggOrder,
+		OrderBy:       aggQuery.OrderBy,
+		Fields:        fields,
 	}, nil
+}
+
+func groupByLiteralsFromProto(groupBy string, groupByFields []string) ([]*parser.Literal, error) {
+	if groupBy != "" && len(groupByFields) > 0 {
+		return nil, fmt.Errorf("%w: groupBy and groupByFields must not be set together", consts.ErrInvalidAggQuery)
+	}
+	if len(groupByFields) > 5 {
+		return nil, fmt.Errorf("%w: too many groupBy fields: %d", consts.ErrInvalidAggQuery, len(groupByFields))
+	}
+	if len(groupByFields) == 1 {
+		return nil, fmt.Errorf("%w: groupByFields must contain at least 2 fields", consts.ErrInvalidAggQuery)
+	}
+	if len(groupByFields) == 0 {
+		if groupBy == "" {
+			return nil, nil
+		}
+		return nil, nil
+	}
+	for _, field := range groupByFields {
+		if field == "" {
+			return nil, fmt.Errorf("%w: groupBy field must not be empty", consts.ErrInvalidAggQuery)
+		}
+	}
+	literals := make([]*parser.Literal, len(groupByFields))
+	for i, field := range groupByFields {
+		literals[i] = &parser.Literal{
+			Field: field,
+			Terms: searchAll,
+		}
+	}
+	return literals, nil
 }
 
 var searchAll = []parser.Term{{
@@ -535,6 +582,9 @@ type aggQueryMarshaler storeapi.AggQuery
 func (s *aggQueryMarshaler) MarshalLogObject(enc zapcore.ObjectEncoder) error {
 	enc.AddString("field", s.Field)
 	enc.AddString("groupBy", s.GroupBy)
+	for i, groupBy := range s.GroupByFields {
+		enc.AddString(fmt.Sprintf("groupBy_%d", i), groupBy)
+	}
 	enc.AddString("func", s.Func.String())
 	enc.AddInt("quantiles_count", len(s.Quantiles))
 	for i, f := range s.Fields {

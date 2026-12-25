@@ -13,15 +13,16 @@ type AggField struct {
 }
 
 type AggQuery struct {
-	Field     string
-	GroupBy   string
-	Func      seq.AggFunc
-	Quantiles []float64
-	Interval  seq.MID
-	Limit     uint32
-	Order     seq.AggOrder
-	OrderBy   uint32
-	Fields    []AggField
+	Field         string
+	GroupBy       string
+	GroupByFields []string
+	Func          seq.AggFunc
+	Quantiles     []float64
+	Interval      seq.MID
+	Limit         uint32
+	Order         seq.AggOrder
+	OrderBy       uint32
+	Fields        []AggField
 }
 
 func (q AggQuery) FieldArgs() []seq.AggFieldArg {
@@ -78,18 +79,25 @@ func convertToAggsQuery(aggs []AggQuery) []*storeapi.AggQuery {
 	buf := make([]storeapi.AggQuery, len(aggs))
 	aggQ := make([]*storeapi.AggQuery, len(aggs))
 
-	for i, query := range aggs {
+	for i := range aggs {
+		query := &aggs[i]
 		groupBy := query.GroupBy
+		groupByFields := query.GroupByFields
 		field := query.Field
 
+		if len(groupByFields) == 1 {
+			groupByFields = nil
+		}
+
 		// Support legacy format in which field means groupBy.
-		if query.Func == seq.AggFuncCount && query.Field != "" {
+		if query.Func == seq.AggFuncCount && query.Field != "" && len(query.GroupByFields) == 0 {
 			groupBy = query.Field
 			field = ""
 		}
 
 		buf[i].Field = field
 		buf[i].GroupBy = groupBy
+		buf[i].GroupByFields = groupByFields
 
 		buf[i].Func = storeapi.AggFunc(query.Func)
 		buf[i].Quantiles = query.Quantiles

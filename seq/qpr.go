@@ -337,6 +337,7 @@ func (q *AggregatableSamples) Count() int {
 
 type AggregationBucket struct {
 	Name      string
+	Keys      []string
 	Value     float64
 	Quantiles []float64
 	NotExists int64
@@ -415,7 +416,10 @@ func (q *AggregatableSamples) Aggregate(args AggregateArgs) AggregationResult {
 
 	buckets := make([]AggregationBucket, 0, q.Count())
 
-	tokens := q.Tokens[0].NewIter()
+	tokenIters := make([]Iter[[]byte], len(q.Tokens))
+	for i := range q.Tokens {
+		tokenIters[i] = q.Tokens[i].NewIter()
+	}
 	var mids Iter[int64]
 	if q.MIDs != nil {
 		mids = q.MIDs.NewIter()
@@ -423,7 +427,14 @@ func (q *AggregatableSamples) Aggregate(args AggregateArgs) AggregationResult {
 	}
 	rows := q.Values[0].NewAggBinIter()
 	rows.Next()
-	for tokens.Next() {
+	keys := make([]string, len(tokenIters))
+	for tokenIters[0].Next() {
+		for i := 1; i < len(tokenIters); i++ {
+			tokenIters[i].Next()
+		}
+		for i := range tokenIters {
+			keys[i] = string(tokenIters[i].Value())
+		}
 		mid := MID(consts.DummyMID)
 		if mids != nil {
 			mid = MID(mids.Value())
@@ -433,8 +444,12 @@ func (q *AggregatableSamples) Aggregate(args AggregateArgs) AggregationResult {
 			rows.Next()
 			continue
 		}
-		bin := AggBin{MID: mid, Token: string(tokens.Value())}
-		buckets = append(buckets, aggBucket(bin, rows.Row(), args))
+		bin := AggBin{MID: mid, Token: keys[0]}
+		bucket := aggBucket(bin, rows.Row(), args)
+		if len(keys) > 1 {
+			bucket.Keys = slices.Clone(keys)
+		}
+		buckets = append(buckets, bucket)
 		rows.Next()
 	}
 
@@ -449,7 +464,10 @@ func (q *AggregatableSamples) Aggregate(args AggregateArgs) AggregationResult {
 func (q *AggregatableSamples) aggregateMulti(args AggregateArgs) AggregationResult {
 	buckets := make([]AggregationBucket, 0, q.Count())
 
-	tokens := q.Tokens[0].NewIter()
+	tokenIters := make([]Iter[[]byte], len(q.Tokens))
+	for i := range q.Tokens {
+		tokenIters[i] = q.Tokens[i].NewIter()
+	}
 	var mids Iter[int64]
 	if q.MIDs != nil {
 		mids = q.MIDs.NewIter()
@@ -460,7 +478,14 @@ func (q *AggregatableSamples) aggregateMulti(args AggregateArgs) AggregationResu
 		rows[i] = q.Values[i].NewAggBinIter()
 		rows[i].Next()
 	}
-	for tokens.Next() {
+	keys := make([]string, len(tokenIters))
+	for tokenIters[0].Next() {
+		for i := 1; i < len(tokenIters); i++ {
+			tokenIters[i].Next()
+		}
+		for i := range tokenIters {
+			keys[i] = string(tokenIters[i].Value())
+		}
 		mid := MID(consts.DummyMID)
 		if mids != nil {
 			mid = MID(mids.Value())
@@ -473,9 +498,12 @@ func (q *AggregatableSamples) aggregateMulti(args AggregateArgs) AggregationResu
 			continue
 		}
 		bucket := AggregationBucket{
-			Name:   string(tokens.Value()),
+			Name:   keys[0],
 			MID:    mid,
 			Values: make([]AggregationBucketValue, len(args.Fields)),
+		}
+		if len(keys) > 1 {
+			bucket.Keys = slices.Clone(keys)
 		}
 		for i, f := range args.Fields {
 			bucket.Values[i] = aggBucketValue(rows[f.Slot].Row(), f.Func, f.Quantiles)
@@ -492,7 +520,7 @@ func (q *AggregatableSamples) aggregateMulti(args AggregateArgs) AggregationResu
 			return cmp.Or(
 				cmp.Compare(left.MID, right.MID),
 				cmpLimitValues(left.Values[orderBy].Value, right.Values[orderBy].Value, args.Limit.Order),
-				cmp.Compare(left.Name, right.Name),
+				compareAggregationBucketKeys(left, right),
 			)
 		})
 	}
@@ -503,19 +531,26 @@ func (q *AggregatableSamples) aggregateMulti(args AggregateArgs) AggregationResu
 	}
 }
 
+func compareAggregationBucketKeys(left, right AggregationBucket) int {
+	if len(left.Keys) != 0 || len(right.Keys) != 0 {
+		return slices.Compare(left.Keys, right.Keys)
+	}
+	return cmp.Compare(left.Name, right.Name)
+}
+
 func sortBuckets(args AggregateArgs, buckets []AggregationBucket) {
 	sortByValueDescNameAsc := func(left, right AggregationBucket) int {
 		return cmp.Or(
 			cmp.Compare(left.MID, right.MID),
 			cmp.Compare(right.Value, left.Value),
-			cmp.Compare(left.Name, right.Name),
+			compareAggregationBucketKeys(left, right),
 		)
 	}
 
 	sortByNameAscValueDesc := func(left, right AggregationBucket) int {
 		return cmp.Or(
 			cmp.Compare(left.MID, right.MID),
-			cmp.Compare(left.Name, right.Name),
+			compareAggregationBucketKeys(left, right),
 			cmp.Compare(right.Value, left.Value),
 		)
 	}
@@ -524,7 +559,7 @@ func sortBuckets(args AggregateArgs, buckets []AggregationBucket) {
 		return cmp.Or(
 			cmp.Compare(left.MID, right.MID),
 			cmp.Compare(left.Value, right.Value),
-			cmp.Compare(left.Name, right.Name),
+			compareAggregationBucketKeys(left, right),
 		)
 	}
 
@@ -532,7 +567,7 @@ func sortBuckets(args AggregateArgs, buckets []AggregationBucket) {
 		return cmp.Or(
 			cmp.Compare(left.MID, right.MID),
 			cmpLimitValues(left.Value, right.Value, args.Limit.Order),
-			cmp.Compare(left.Name, right.Name),
+			compareAggregationBucketKeys(left, right),
 		)
 	}
 

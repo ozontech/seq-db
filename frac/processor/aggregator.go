@@ -24,16 +24,26 @@ type AggBin[T comparable] struct {
 	Source T
 }
 
+type aggBinTokens[T comparable] struct {
+	bin    AggBin[T]
+	tokens []string
+}
+
+func compareAggBinTokens[T comparable](left, right aggBinTokens[T]) int {
+	if c := cmp.Compare(right.bin.MID, left.bin.MID); c != 0 {
+		return c
+	}
+	return slices.Compare(left.tokens, right.tokens)
+}
+
 // ExtractMIDFunc is necessary since in aggregators we do not have [idsIndex] interface,
 // we need a way to extract timestamps of documents to build time series.
 // Must return nil slice for ordinary aggs.
 type ExtractMIDFunc func(lids []node.LID, dst []seq.MID) []seq.MID
 
-// twoSources contains sources for groupBy and field
-// Source actually means id in the TIDs slice.
-type twoSources struct {
-	GroupBySource uint32
-	FieldSource   uint32
+type fieldSources[T comparable] struct {
+	Group T
+	Field uint32
 }
 
 // TwoSourceAggregator implements Aggregator interface
@@ -41,14 +51,16 @@ type twoSources struct {
 // TODO(cheb0) probably need to rename to ManySourceAggregator.
 type TwoSourceAggregator struct {
 	groupBy *TokenCachingSourcedNodeIterator
-	fields  []FieldAggregator
+	fields  []FieldAggregator[uint32]
 	// groupNotExists is the counter for non-existent groups.
 	groupNotExists int64
 	// legacyNotExists calculates top-level not_exists same as TwoSourceAggregator did for single-field agg - docs which do not have both group and field are not counted in not_exists
 	legacyNotExists bool
 	// extractMID will be used for building time series.
-	extractMID ExtractMIDFunc
-	midsBuf    []seq.MID
+	extractMID  ExtractMIDFunc
+	midsBuf     []seq.MID
+	groupValues []uint32
+	groupExists []bool
 }
 
 func NewGroupAndFieldAggregator(
@@ -56,12 +68,14 @@ func NewGroupAndFieldAggregator(
 	fn ExtractMIDFunc, collectSamples bool, collectValues bool,
 	limits AggLimits,
 ) *TwoSourceAggregator {
-	fieldAgg := newValueFieldAggregator(aggFunc.RequiredValueColumns(), fieldIterator, true, collectSamples, collectValues, limits)
-	return NewMultiFieldAggregator(groupByIterator, []FieldAggregator{fieldAgg}, fn, true)
+	fieldAgg := newValueFieldAggregator[uint32](
+		aggFunc.RequiredValueColumns(), fieldIterator, true, collectSamples, collectValues, limits,
+	)
+	return NewMultiFieldAggregator(groupByIterator, []FieldAggregator[uint32]{fieldAgg}, fn, true)
 }
 
 func NewMultiFieldAggregator(
-	groupByIterator *SourcedNodeIterator, fields []FieldAggregator,
+	groupByIterator *SourcedNodeIterator, fields []FieldAggregator[uint32],
 	fn ExtractMIDFunc, legacyNotExists bool,
 ) *TwoSourceAggregator {
 	return &TwoSourceAggregator{
@@ -82,6 +96,18 @@ func (n *TwoSourceAggregator) Next(lids []node.LID) error {
 	mids := n.extractMID(lids, n.midsBuf)
 	n.midsBuf = mids[:0]
 
+	n.groupValues = slices.Grow(n.groupValues[:0], len(lids))[:len(lids)]
+	n.groupExists = slices.Grow(n.groupExists[:0], len(lids))[:len(lids)]
+	groupValues := n.groupValues
+	groupExists := n.groupExists
+	for i, source := range groupSources {
+		if source < 0 {
+			continue
+		}
+		groupValues[i] = uint32(source)
+		groupExists[i] = true
+	}
+
 	var groupNotExists int64
 	if !n.legacyNotExists {
 		// Every matching document without a group counts once, regardless of the fields.
@@ -93,7 +119,7 @@ func (n *TwoSourceAggregator) Next(lids []node.LID) error {
 	}
 
 	for _, f := range n.fields {
-		legacyCnt, err := f.next(lids, groupSources, mids)
+		legacyCnt, err := f.next(lids, groupValues, groupExists, mids)
 		if err != nil {
 			return err
 		}
@@ -111,11 +137,11 @@ func (n *TwoSourceAggregator) Aggregate() (seq.AggregatableSamples, error) {
 	}
 
 	slotCnt := len(n.fields)
-	bins := make(map[seq.AggBin][]*seq.SamplesContainer, n.groupBy.UniqueSources())
+	bins := make(map[AggBin[uint32]][]*seq.SamplesContainer, n.groupBy.UniqueSources())
 	pool := newValuePoolBuilder(slotCnt)
 
 	for slot, f := range n.fields {
-		getContainers := func(bin seq.AggBin) *seq.SamplesContainer {
+		getContainers := func(bin AggBin[uint32]) *seq.SamplesContainer {
 			containers, ok := bins[bin]
 			if !ok {
 				containers = make([]*seq.SamplesContainer, slotCnt)
@@ -126,17 +152,20 @@ func (n *TwoSourceAggregator) Aggregate() (seq.AggregatableSamples, error) {
 			}
 			return containers[slot]
 		}
-		err := f.populate(n.groupBy, getContainers, pool.forSlot(slot))
+		err := f.populate([]*TokenCachingSourcedNodeIterator{n.groupBy}, getContainers, pool.forSlot(slot))
 		if err != nil {
 			return seq.AggregatableSamples{}, err
 		}
 	}
 
-	sortedBins := make([]seq.AggBin, 0, len(bins))
+	sortedBins := make([]aggBinTokens[uint32], 0, len(bins))
 	for bin := range bins {
-		sortedBins = append(sortedBins, bin)
+		sortedBins = append(sortedBins, aggBinTokens[uint32]{
+			bin:    bin,
+			tokens: []string{n.groupBy.ValueBySource(bin.Source)},
+		})
 	}
-	slices.SortFunc(sortedBins, seq.CompareAggBin)
+	slices.SortFunc(sortedBins, compareAggBinTokens[uint32])
 
 	columns := make([]seq.AggValueColumns, slotCnt)
 	for i, f := range n.fields {
@@ -149,9 +178,9 @@ func (n *TwoSourceAggregator) Aggregate() (seq.AggregatableSamples, error) {
 	rows := make([]seq.AggRow, slotCnt)
 	for i := range sortedBins {
 		for k := range rows {
-			rows[k] = aggRowFromSamples(bins[sortedBins[i]][k])
+			rows[k] = aggRowFromSamples(bins[sortedBins[i].bin][k])
 		}
-		result.AppendRows([]string{sortedBins[i].Token}, sortedBins[i].MID, rows)
+		result.AppendRows(sortedBins[i].tokens, sortedBins[i].bin.MID, rows)
 	}
 	for i := range result.Values {
 		seq.SortCompressValuePool(&result.Values[i])
@@ -191,11 +220,11 @@ func (n *TwoSourceAggregator) Release() {
 // FieldAggregator is used multi-field aggregations in TwoSourceAggregator. Each field slot has a single field aggregator.
 // For example, consider the query max(rps), avg(request_ms), min(rps), count() by service. We will create 3 FieldAggregator
 // structs: ValueFieldAggregator for rps, ValueFieldAggregator for request_ms and CountFieldAggregator.
-type FieldAggregator interface {
-	next(lids []node.LID, groupSources []int, mids []seq.MID) (int64, error)
+type FieldAggregator[T comparable] interface {
+	next(lids []node.LID, groups []T, groupExists []bool, mids []seq.MID) (int64, error)
 	populate(
-		groupBy *TokenCachingSourcedNodeIterator,
-		getContainer func(seq.AggBin) *seq.SamplesContainer,
+		groups []*TokenCachingSourcedNodeIterator,
+		getContainer func(AggBin[T]) *seq.SamplesContainer,
 		pool *slotValuePool,
 	) error
 	prefetchTokenValues()
@@ -206,7 +235,7 @@ type FieldAggregator interface {
 // ValueFieldAggregator computes the aggregation state of a single field slot. If we compute a few aggregates for a single field,
 // then a single ValueFieldAggregator is created for both computes, i.e. a single ValueFieldAggregator can compute both
 // avg(f) and min(f).
-type ValueFieldAggregator struct {
+type ValueFieldAggregator[T comparable] struct {
 	columns        seq.AggValueColumns
 	field          *TokenCachingSourcedNodeIterator
 	limits         AggLimits
@@ -216,16 +245,16 @@ type ValueFieldAggregator struct {
 	// legacyNotExists calculates top-level not_exists same as TwoSourceAggregator did for single-field agg - docs which do not have both group and field are not counted in not_exists
 	legacyNotExists bool
 	// groupByNotExists is the map to count non-existent groups by source.
-	groupByNotExists map[uint32]int64
+	groupByNotExists map[T]int64
 	// countBySource map to count occurrences by histogram source.
-	countBySource map[AggBin[twoSources]]int64
+	countBySource map[AggBin[fieldSources[T]]]int64
 }
 
-func newValueFieldAggregator(
+func newValueFieldAggregator[T comparable](
 	columns seq.AggValueColumns, fieldIterator *SourcedNodeIterator,
 	legacy bool, collectSamples bool, collectValues bool, limits AggLimits,
-) *ValueFieldAggregator {
-	return &ValueFieldAggregator{
+) *ValueFieldAggregator[T] {
+	return &ValueFieldAggregator[T]{
 		columns:          columns,
 		field:            NewTokenCachingSourcedNodeIterator(fieldIterator),
 		limits:           limits,
@@ -233,25 +262,26 @@ func newValueFieldAggregator(
 		collectNumeric:   columns.Sums || columns.Mins || columns.Maxs,
 		collectSamples:   collectSamples,
 		collectValues:    collectValues,
-		groupByNotExists: make(map[uint32]int64),
-		countBySource:    make(map[AggBin[twoSources]]int64),
+		groupByNotExists: make(map[T]int64),
+		countBySource:    make(map[AggBin[fieldSources[T]]]int64),
 	}
 }
 
 // next consumes a batch of lids. It returns the number of documents without a
 // group which have the field present; the value is used only if legacyNotExists is enabled.
-func (f *ValueFieldAggregator) next(lids []node.LID, groupSources []int, mids []seq.MID) (int64, error) {
-	fieldSources, err := f.field.ConsumeTokenSource(lids)
+func (f *ValueFieldAggregator[T]) next(
+	lids []node.LID, groups []T, groupExists []bool, mids []seq.MID,
+) (int64, error) {
+	fieldSourceValues, err := f.field.ConsumeTokenSource(lids)
 	if err != nil {
 		return 0, err
 	}
 
 	var legacyGroupNotExists int64
 	for i := range lids {
-		fieldSource := fieldSources[i]
-		groupSource := groupSources[i]
+		fieldSource := fieldSourceValues[i]
 
-		if groupSource < 0 {
+		if !groupExists[i] {
 			// Group does not exist. The fields flavor counts such documents
 			// at the group level; the legacy flavor counts only those with the field.
 			if f.legacyNotExists && fieldSource >= 0 {
@@ -262,7 +292,7 @@ func (f *ValueFieldAggregator) next(lids []node.LID, groupSources []int, mids []
 
 		if fieldSource < 0 {
 			// Field does not exist, but group exists.
-			f.groupByNotExists[uint32(groupSource)]++
+			f.groupByNotExists[groups[i]]++
 			continue
 		}
 
@@ -272,11 +302,11 @@ func (f *ValueFieldAggregator) next(lids []node.LID, groupSources []int, mids []
 		}
 
 		// Both group and field exist, increment the count for the combined sources.
-		source := AggBin[twoSources]{
+		source := AggBin[fieldSources[T]]{
 			MID: mid,
-			Source: twoSources{
-				GroupBySource: uint32(groupSource),
-				FieldSource:   uint32(fieldSource),
+			Source: fieldSources[T]{
+				Group: groups[i],
+				Field: uint32(fieldSource),
 			},
 		}
 
@@ -285,26 +315,25 @@ func (f *ValueFieldAggregator) next(lids []node.LID, groupSources []int, mids []
 	return legacyGroupNotExists, nil
 }
 
-func (f *ValueFieldAggregator) prefetchTokenValues() {
+func (f *ValueFieldAggregator[T]) prefetchTokenValues() {
 	f.field.prefetchTokenValues()
 }
 
-func (f *ValueFieldAggregator) populate(
-	groupBy *TokenCachingSourcedNodeIterator,
-	getContainer func(seq.AggBin) *seq.SamplesContainer,
+func (f *ValueFieldAggregator[T]) populate(
+	groups []*TokenCachingSourcedNodeIterator,
+	getContainer func(AggBin[T]) *seq.SamplesContainer,
 	pool *slotValuePool,
 ) error {
-	for groupBySource, cnt := range f.groupByNotExists {
-		container := getContainer(seq.AggBin{Token: groupBy.ValueBySource(groupBySource)})
-		container.NotExists = cnt
+	for group, cnt := range f.groupByNotExists {
+		container := getContainer(AggBin[T]{Source: group})
+		container.NotExists += cnt
 	}
 
 	for bin, cnt := range f.countBySource {
-		// Name of the group, for example, it can be service name.
-		container := getContainer(seq.AggBin{MID: bin.MID, Token: groupBy.ValueBySource(bin.Source.GroupBySource)})
+		container := getContainer(AggBin[T]{MID: bin.MID, Source: bin.Source.Group})
 
 		// For example, for a value named "request_duration" it can be "42.13"
-		value := f.field.ValueBySource(bin.Source.FieldSource)
+		value := f.field.ValueBySource(bin.Source.Field)
 
 		if f.collectNumeric {
 			num, err := parseNum(value)
@@ -336,63 +365,374 @@ func (f *ValueFieldAggregator) populate(
 	return nil
 }
 
-func (f *ValueFieldAggregator) valueColumns() seq.AggValueColumns {
+func (f *ValueFieldAggregator[T]) valueColumns() seq.AggValueColumns {
 	return f.columns
 }
 
-func (f *ValueFieldAggregator) release() {
+func (f *ValueFieldAggregator[T]) release() {
 	f.field.Release()
 }
 
 // CountFieldAggregator used as a FieldAggregator in multi-field aggs if the corresponding field slot is count func.
 // Example: max(rps), count() by service. We create a CountFieldAggregator for count() expression.
-type CountFieldAggregator struct {
+type CountFieldAggregator[T comparable] struct {
 	columns seq.AggValueColumns
 	// counts keeps per group source (and time bin) document counts for the count slot.
-	counts map[AggBin[uint32]]int64
+	counts map[AggBin[T]]int64
 }
 
-func newCountFieldAggregator(columns seq.AggValueColumns) *CountFieldAggregator {
-	return &CountFieldAggregator{
+func newCountFieldAggregator[T comparable](columns seq.AggValueColumns) *CountFieldAggregator[T] {
+	return &CountFieldAggregator[T]{
 		columns: columns,
-		counts:  make(map[AggBin[uint32]]int64),
+		counts:  make(map[AggBin[T]]int64),
 	}
 }
 
-func (f *CountFieldAggregator) next(lids []node.LID, groupSources []int, mids []seq.MID) (int64, error) {
+func (f *CountFieldAggregator[T]) next(
+	lids []node.LID, groups []T, groupExists []bool, mids []seq.MID,
+) (int64, error) {
 	for i := range lids {
-		groupSource := groupSources[i]
-		if groupSource < 0 {
+		if !groupExists[i] {
 			continue
 		}
 		mid := seq.MID(consts.DummyMID)
 		if mids != nil {
 			mid = mids[i]
 		}
-		f.counts[AggBin[uint32]{MID: mid, Source: uint32(groupSource)}]++
+		f.counts[AggBin[T]{MID: mid, Source: groups[i]}]++
 	}
 	return 0, nil
 }
 
-func (f *CountFieldAggregator) prefetchTokenValues() {}
+func (f *CountFieldAggregator[T]) prefetchTokenValues() {}
 
-func (f *CountFieldAggregator) populate(
-	groupBy *TokenCachingSourcedNodeIterator,
-	getContainer func(seq.AggBin) *seq.SamplesContainer,
+func (f *CountFieldAggregator[T]) populate(
+	groups []*TokenCachingSourcedNodeIterator,
+	getContainer func(AggBin[T]) *seq.SamplesContainer,
 	_ *slotValuePool,
 ) error {
 	for bin, cnt := range f.counts {
-		container := getContainer(seq.AggBin{MID: bin.MID, Token: groupBy.ValueBySource(bin.Source)})
-		container.Total = cnt
+		container := getContainer(bin)
+		container.Total += cnt
 	}
 	return nil
 }
 
-func (f *CountFieldAggregator) valueColumns() seq.AggValueColumns {
+func (f *CountFieldAggregator[T]) valueColumns() seq.AggValueColumns {
 	return f.columns
 }
 
-func (f *CountFieldAggregator) release() {}
+func (f *CountFieldAggregator[T]) release() {}
+
+type UniqueFieldAggregator[T comparable] struct {
+	columns seq.AggValueColumns
+	groups  map[AggBin[T]]struct{}
+}
+
+func newUniqueFieldAggregator[T comparable](columns seq.AggValueColumns) *UniqueFieldAggregator[T] {
+	return &UniqueFieldAggregator[T]{
+		columns: columns,
+		groups:  make(map[AggBin[T]]struct{}),
+	}
+}
+
+func (f *UniqueFieldAggregator[T]) next(
+	lids []node.LID, groups []T, groupExists []bool, mids []seq.MID,
+) (int64, error) {
+	for i := range lids {
+		if !groupExists[i] {
+			continue
+		}
+		mid := seq.MID(consts.DummyMID)
+		if mids != nil {
+			mid = mids[i]
+		}
+		f.groups[AggBin[T]{MID: mid, Source: groups[i]}] = struct{}{}
+	}
+	return 0, nil
+}
+
+func (f *UniqueFieldAggregator[T]) prefetchTokenValues() {}
+
+func (f *UniqueFieldAggregator[T]) populate(
+	groups []*TokenCachingSourcedNodeIterator,
+	getContainer func(AggBin[T]) *seq.SamplesContainer,
+	_ *slotValuePool,
+) error {
+	for bin := range f.groups {
+		getContainer(bin)
+	}
+	return nil
+}
+
+func (f *UniqueFieldAggregator[T]) valueColumns() seq.AggValueColumns {
+	return f.columns
+}
+
+func (f *UniqueFieldAggregator[T]) release() {}
+
+const missingGroupSource = ^uint32(0)
+
+type groupBuffer [5]uint32
+
+type groupTuple interface {
+	[2]uint32 | [3]uint32 | [4]uint32 | [5]uint32
+}
+
+type KSourceAggregator[T groupTuple] struct {
+	groups         []*TokenCachingSourcedNodeIterator
+	fields         []FieldAggregator[T]
+	groupNotExists int64
+	extractMID     ExtractMIDFunc
+	midsBuf        []seq.MID
+	groupSources   [][]int
+	groupValues    []T
+	groupExists    []bool
+	seenBins       map[AggBin[T]]struct{}
+	limits         AggLimits
+	narrow         func(groupBuffer) T
+	widen          func(T) groupBuffer
+	wide           groupBuffer
+}
+
+func newKSourceAggregator(
+	fieldIterators []*SourcedNodeIterator,
+	groupIterators []*SourcedNodeIterator,
+	aggFunc seq.AggFunc,
+	columns []seq.AggValueColumns,
+	collectSamples []bool,
+	collectValues []bool,
+	fn ExtractMIDFunc,
+	limits AggLimits,
+) (Aggregator, error) {
+	switch len(groupIterators) {
+	case 2:
+		return newTypedKSourceAggregator[[2]uint32](
+			fieldIterators, groupIterators, aggFunc, columns, collectSamples, collectValues, fn, limits,
+			func(wide groupBuffer) [2]uint32 { return [2]uint32{wide[0], wide[1]} },
+			func(group [2]uint32) groupBuffer { return groupBuffer{group[0], group[1]} },
+		), nil
+	case 3:
+		return newTypedKSourceAggregator[[3]uint32](
+			fieldIterators, groupIterators, aggFunc, columns, collectSamples, collectValues, fn, limits,
+			func(wide groupBuffer) [3]uint32 { return [3]uint32{wide[0], wide[1], wide[2]} },
+			func(group [3]uint32) groupBuffer { return groupBuffer{group[0], group[1], group[2]} },
+		), nil
+	case 4:
+		return newTypedKSourceAggregator[[4]uint32](
+			fieldIterators, groupIterators, aggFunc, columns, collectSamples, collectValues, fn, limits,
+			func(wide groupBuffer) [4]uint32 { return [4]uint32{wide[0], wide[1], wide[2], wide[3]} },
+			func(group [4]uint32) groupBuffer { return groupBuffer{group[0], group[1], group[2], group[3]} },
+		), nil
+	case 5:
+		return newTypedKSourceAggregator[[5]uint32](
+			fieldIterators, groupIterators, aggFunc, columns, collectSamples, collectValues, fn, limits,
+			func(wide groupBuffer) [5]uint32 { return wide },
+			func(group [5]uint32) groupBuffer { return group },
+		), nil
+	default:
+		return nil, fmt.Errorf(
+			"%w: unsupported number of group by fields: %d",
+			consts.ErrInvalidAggQuery, len(groupIterators),
+		)
+	}
+}
+
+func newTypedKSourceAggregator[T groupTuple](
+	fieldIterators []*SourcedNodeIterator,
+	groupIterators []*SourcedNodeIterator,
+	aggFunc seq.AggFunc,
+	columns []seq.AggValueColumns,
+	collectSamples []bool,
+	collectValues []bool,
+	fn ExtractMIDFunc,
+	limits AggLimits,
+	narrow func(groupBuffer) T,
+	widen func(T) groupBuffer,
+) *KSourceAggregator[T] {
+	groups := make([]*TokenCachingSourcedNodeIterator, len(groupIterators))
+	for i := range groupIterators {
+		groups[i] = NewTokenCachingSourcedNodeIterator(groupIterators[i])
+	}
+
+	var fields []FieldAggregator[T]
+	if len(fieldIterators) == 0 {
+		if aggFunc == seq.AggFuncUnique {
+			fields = append(fields, newUniqueFieldAggregator[T](columns[0]))
+		} else {
+			fields = append(fields, newCountFieldAggregator[T](columns[0]))
+		}
+	} else {
+		fields = make([]FieldAggregator[T], len(fieldIterators))
+		for i := range fieldIterators {
+			if fieldIterators[i] == nil {
+				fields[i] = newCountFieldAggregator[T](columns[i])
+				continue
+			}
+			fields[i] = newValueFieldAggregator[T](
+				columns[i], fieldIterators[i], false, collectSamples[i], collectValues[i], limits,
+			)
+		}
+	}
+
+	aggregator := &KSourceAggregator[T]{
+		groups:       groups,
+		fields:       fields,
+		extractMID:   fn,
+		groupSources: make([][]int, len(groups)),
+		limits:       limits,
+		narrow:       narrow,
+		widen:        widen,
+	}
+	if limits.MaxGroupTokens > 0 {
+		aggregator.seenBins = make(map[AggBin[T]]struct{}, limits.MaxGroupTokens+1)
+	}
+	return aggregator
+}
+
+func (n *KSourceAggregator[T]) Next(lids []node.LID) error {
+	for i, group := range n.groups {
+		sources, err := group.ConsumeTokenSource(lids)
+		if err != nil {
+			return err
+		}
+		n.groupSources[i] = sources
+	}
+
+	mids := n.extractMID(lids, n.midsBuf)
+	n.midsBuf = mids[:0]
+
+	n.groupValues = slices.Grow(n.groupValues[:0], len(lids))[:len(lids)]
+	n.groupExists = slices.Grow(n.groupExists[:0], len(lids))[:len(lids)]
+
+	for i := range lids {
+		allMissing := true
+		for j, sources := range n.groupSources {
+			if sources[i] < 0 {
+				n.wide[j] = missingGroupSource
+				continue
+			}
+			n.wide[j] = uint32(sources[i])
+			allMissing = false
+		}
+
+		if allMissing {
+			n.groupNotExists++
+			n.groupExists[i] = false
+			continue
+		}
+
+		group := n.narrow(n.wide)
+		n.groupValues[i] = group
+		n.groupExists[i] = true
+
+		if n.limits.MaxGroupTokens == 0 {
+			continue
+		}
+		mid := seq.MID(consts.DummyMID)
+		if mids != nil {
+			mid = mids[i]
+		}
+		bin := AggBin[T]{MID: mid, Source: group}
+		if _, ok := n.seenBins[bin]; ok {
+			continue
+		}
+		if len(n.seenBins) >= n.limits.MaxGroupTokens {
+			return consts.ErrTooManyGroupTokens
+		}
+		n.seenBins[bin] = struct{}{}
+	}
+
+	for _, field := range n.fields {
+		_, err := field.next(lids, n.groupValues, n.groupExists, mids)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (n *KSourceAggregator[T]) Aggregate() (seq.AggregatableSamples, error) {
+	for _, group := range n.groups {
+		group.prefetchTokenValues()
+	}
+	for _, field := range n.fields {
+		field.prefetchTokenValues()
+	}
+
+	bins := make(map[AggBin[T]][]*seq.SamplesContainer)
+	pool := newValuePoolBuilder(len(n.fields))
+	for slot, field := range n.fields {
+		getContainers := func(bin AggBin[T]) *seq.SamplesContainer {
+			containers, ok := bins[bin]
+			if !ok {
+				containers = make([]*seq.SamplesContainer, len(n.fields))
+				for i := range containers {
+					containers[i] = seq.NewSamplesContainers()
+				}
+				bins[bin] = containers
+			}
+			return containers[slot]
+		}
+		err := field.populate(n.groups, getContainers, pool.forSlot(slot))
+		if err != nil {
+			return seq.AggregatableSamples{}, err
+		}
+	}
+
+	sortedBins := make([]aggBinTokens[T], 0, len(bins))
+	for bin := range bins {
+		sortedBins = append(sortedBins, aggBinTokens[T]{
+			bin:    bin,
+			tokens: n.groupTokens(bin.Source),
+		})
+	}
+	slices.SortFunc(sortedBins, compareAggBinTokens[T])
+
+	columns := make([]seq.AggValueColumns, len(n.fields))
+	for i, field := range n.fields {
+		columns[i] = field.valueColumns()
+	}
+	result := seq.NewAggregatableSamplesSlots(columns, len(n.groups), len(sortedBins))
+	for i := range result.Values {
+		result.Values[i].ValuesPool = seq.NewValuesPool(pool.values[i])
+	}
+	rows := make([]seq.AggRow, len(n.fields))
+	for i := range sortedBins {
+		for k := range rows {
+			rows[k] = aggRowFromSamples(bins[sortedBins[i].bin][k])
+		}
+		result.AppendRows(sortedBins[i].tokens, sortedBins[i].bin.MID, rows)
+	}
+	for i := range result.Values {
+		seq.SortCompressValuePool(&result.Values[i])
+	}
+	result.NotExists = n.groupNotExists
+	return *result, nil
+}
+
+func (n *KSourceAggregator[T]) groupTokens(group T) []string {
+	wide := n.widen(group)
+	tokens := make([]string, len(n.groups))
+	for i := range n.groups {
+		source := wide[i]
+		if source == missingGroupSource {
+			tokens[i] = "_not_exists"
+			continue
+		}
+		tokens[i] = n.groups[i].ValueBySource(source)
+	}
+	return tokens
+}
+
+func (n *KSourceAggregator[T]) Release() {
+	for _, field := range n.fields {
+		field.release()
+	}
+	for _, group := range n.groups {
+		group.Release()
+	}
+}
 
 // valuePoolBuilder builds per-slot value pools with unique value indexes,
 // so the max values limit counts unique values of each field.

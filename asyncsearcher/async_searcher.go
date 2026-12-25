@@ -50,6 +50,7 @@ const (
 	infoVersion1 infoVersion = iota + 1 // MIDs stored in milliseconds
 	infoVersion2                        // MIDs stored in nanoseconds
 	infoVersion3                        // one file per N-minute interval instead of per fraction
+	infoVersion4                        // processor.AggQuery.GroupByFields
 )
 
 type searchInterval [2]seq.MID
@@ -201,7 +202,7 @@ type asyncSearchInfo struct {
 func newAsyncSearchInfo(r AsyncSearchRequest) asyncSearchInfo {
 	ctx, cancel := context.WithCancel(context.Background())
 	return asyncSearchInfo{
-		Version:       infoVersion2,
+		Version:       infoVersion4,
 		Finished:      false,
 		Error:         "",
 		CanceledAt:    time.Time{},
@@ -788,6 +789,9 @@ func loadAsyncRequests(dataDir string) (map[string]asyncSearchInfo, error) {
 			info.Request.Params.From = seq.MillisToMID(uint64(info.Request.Params.From))
 			info.Request.Params.To = seq.MillisToMID(uint64(info.Request.Params.To))
 			info.Version = infoVersion2
+		}
+		if info.Version > infoVersion4 {
+			return fmt.Errorf("unsupported async search info version %d in %q", info.Version, name)
 		}
 
 		if info.SearchFrom == 0 && info.SearchTo == 0 {

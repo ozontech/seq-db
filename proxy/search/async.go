@@ -577,14 +577,15 @@ func buildRequestAggs(in []*storeapi.AggQuery) []AggQuery {
 	reqAggs := make([]AggQuery, 0, len(in))
 	for _, agg := range in {
 		reqAgg := AggQuery{
-			Field:     agg.Field,
-			GroupBy:   agg.GroupBy,
-			Func:      agg.Func.MustAggFunc(),
-			Quantiles: agg.Quantiles,
-			Interval:  seq.MillisToMID(uint64(agg.Interval)),
-			Limit:     agg.Limit,
-			Order:     agg.Order.MustAggOrder(),
-			OrderBy:   agg.OrderBy,
+			Field:         agg.Field,
+			GroupBy:       agg.GroupBy,
+			GroupByFields: agg.GroupByFields,
+			Func:          agg.Func.MustAggFunc(),
+			Quantiles:     agg.Quantiles,
+			Interval:      seq.MillisToMID(uint64(agg.Interval)),
+			Limit:         agg.Limit,
+			Order:         agg.Order.MustAggOrder(),
+			OrderBy:       agg.OrderBy,
 		}
 		for _, f := range agg.Fields {
 			reqAgg.Fields = append(reqAgg.Fields, AggField{

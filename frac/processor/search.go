@@ -177,9 +177,10 @@ func IndexSearch(
 			defer mAgg.Stop()
 
 			aggs := make([]Aggregator, len(params.AggQ))
-			for i, query := range params.AggQ {
+			for i := range params.AggQ {
+				query := &params.AggQ[i]
 				aggs[i], err = evalAgg(
-					index, query, sw, stats, minLID, maxLID, aggLimits,
+					index, *query, sw, stats, minLID, maxLID, aggLimits,
 					provideExtractTimeFunc(sw, index, query.Interval), params.Order,
 					queryStats, queryOpt,
 				)
@@ -258,8 +259,8 @@ func emptyQPR(params SearchParams) *seq.QPR {
 	}
 	if params.HasAgg() {
 		qpr.Aggs = make([]seq.AggregatableSamples, len(params.AggQ))
-		for i, query := range params.AggQ {
-			qpr.Aggs[i] = *seq.NewAggregatableSamplesSlots(query.ValueColumns(), 1, 0)
+		for i := range params.AggQ {
+			qpr.Aggs[i] = *seq.NewAggregatableSamplesSlots(params.AggQ[i].ValueColumns(), 1, 0)
 		}
 	}
 	return qpr
@@ -546,8 +547,8 @@ func MergeQPRs(qprs []*seq.QPR, params SearchParams) *seq.QPR {
 			Histogram: make(map[seq.MID]uint64),
 			Aggs:      make([]seq.AggregatableSamples, len(params.AggQ)),
 		}
-		for i, query := range params.AggQ {
-			result.Aggs[i] = *seq.NewAggregatableSamplesSlots(query.ValueColumns(), 1, 0)
+		for i := range params.AggQ {
+			result.Aggs[i] = *seq.NewAggregatableSamplesSlots(params.AggQ[i].ValueColumns(), 1, 0)
 		}
 		return result
 	}
