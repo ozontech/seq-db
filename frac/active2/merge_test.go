@@ -33,6 +33,10 @@ func TestMergeIndexes(t *testing.T) {
 	}, 2)
 
 	merged := mergeIndexes([]*memIndex{idxA, idxB, idxC})
+	defer merged.Release()
+	idxA.Release()
+	idxB.Release()
+	idxC.Release()
 
 	// docs are unique and sorted DESC, the duplicate (MID 200) is deduplicated
 	require.Equal(t, uint32(4), merged.docsCount)
@@ -74,6 +78,9 @@ func TestMergeIndexesEmptyOverlap(t *testing.T) {
 	}, 1)
 
 	merged := mergeIndexes([]*memIndex{idxA, idxB})
+	defer merged.Release()
+	idxA.Release()
+	idxB.Release()
 
 	require.Equal(t, uint32(2), merged.docsCount)
 	require.Equal(t, [][]uint32{{}, {1, 2}}, merged.tokenLIDs[:2])
@@ -137,6 +144,9 @@ func TestMergeIndexesNestedDocs(t *testing.T) {
 	}, 1)
 
 	merged := mergeIndexes([]*memIndex{idxA, idxB})
+	defer merged.Release()
+	idxA.Release()
+	idxB.Release()
 
 	// nested docs share the parent's ID: both LIDs are kept
 	require.Equal(t, []seq.ID{
@@ -165,6 +175,9 @@ func TestMergeIndexesTokenOnlyOnDuplicatedDoc(t *testing.T) {
 	}, 1)
 
 	merged := mergeIndexes([]*memIndex{idxA, idxB})
+	defer merged.Release()
+	idxA.Release()
+	idxB.Release()
 
 	// the token of the losing copy is dropped: no documents are left behind it,
 	// and an empty LID list must only mean the reserved _all_ token
@@ -181,6 +194,10 @@ func TestMergeIndexesTokenCoveringAllDocs(t *testing.T) {
 	idxA, idxB, idxC := mkIdx(100), mkIdx(200), mkIdx(300)
 
 	merged := mergeIndexes([]*memIndex{idxA, idxB, idxC})
+	defer merged.Release()
+	idxA.Release()
+	idxB.Release()
+	idxC.Release()
 
 	// full coverage takes the pre-filled all-LIDs path in mergeTokens
 	require.Equal(t, uint32(3), merged.docsCount)
@@ -199,6 +216,10 @@ func TestMergeIndexesDedupPicksLowestStreamIndex(t *testing.T) {
 	}, 2)
 
 	merged := mergeIndexes([]*memIndex{idxA, idxB, idxC})
+	defer merged.Release()
+	idxA.Release()
+	idxB.Release()
+	idxC.Release()
 
 	// the copy from the earliest stream wins, including its position
 	require.Equal(t, uint32(1), merged.docsCount)

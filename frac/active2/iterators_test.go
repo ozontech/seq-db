@@ -62,6 +62,7 @@ func TestDocStreamAndTokenStream(t *testing.T) {
 	}
 	idx, err := NewMemIndex(buildMetaBlock(t, metas), 0)
 	require.NoError(t, err)
+	defer idx.Release()
 
 	var ids []seq.ID
 	ds := DocStream{idx: idx}

@@ -2,6 +2,7 @@ package active2
 
 import (
 	"sort"
+	"sync"
 
 	"github.com/ozontech/seq-db/seq"
 )
@@ -31,6 +32,9 @@ type memIndex struct {
 	docsCount         uint32 // number of documents in the index
 	hasNested         bool   // the index contains nested document metadata (zero-size entries)
 	allTokenLIDsCount int    // total number of tokenLIDs (for fast calc allocation size in merging)
+
+	wg    sync.WaitGroup // used to wait for background operations to finish before releasing resources
+	arena *Arena         // shared memory arena, all index allocations come from it
 }
 
 func (idx *memIndex) IsIntersecting(from, to seq.MID) bool {
@@ -65,5 +69,16 @@ func (idx *memIndex) getTokenProvider(field string) *tokenProvider {
 
 // newMemIndex creates a new in-memory index and initializes resources.
 func newMemIndex() *memIndex {
-	return &memIndex{}
+	return &memIndex{
+		arena: NewArena(),
+	}
+}
+
+// Release frees the index resources in a separate goroutine once all
+// ongoing operations (protected by wg) are completed.
+func (idx *memIndex) Release() {
+	go func() {
+		idx.wg.Wait()
+		idx.arena.Release()
+	}()
 }
