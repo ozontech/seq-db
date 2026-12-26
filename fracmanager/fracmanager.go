@@ -24,8 +24,9 @@ import (
 
 // FracManager manages database fractions with lifecycle operations
 type FracManager struct {
-	mu sync.Mutex // todo: get rid of mutex after removing SealForcedForTests method
-	lc *lifecycleManager
+	mu  sync.Mutex // todo: get rid of mutex after removing SealForcedForTests method
+	ctx context.Context
+	lc  *lifecycleManager
 }
 
 var defaultStorageState = StorageState{
@@ -66,13 +67,15 @@ func New(ctx context.Context, cfg *Config, s3cli *s3.Client) (*FracManager, func
 
 	// Create lc manager to handle fraction maintenance
 	lc := newLifecycleManager(infoCache, provider, storageState, registry, cleaner)
-	fm := FracManager{
-		lc: lc,
-	}
 
 	// Start background workers and get stop function
 	ctx, cancel := context.WithCancel(ctx)
 	wg := sync.WaitGroup{}
+
+	fm := FracManager{
+		ctx: ctx,
+		lc:  lc,
+	}
 
 	cleaner.Start(ctx, &wg)
 	if cfg.OffloadingEnabled {
@@ -123,11 +126,15 @@ func (fm *FracManager) SealedFractionsSnapshot() []*sealed.Sealed {
 	return fm.lc.registry.sealedSnapshot()
 }
 
+func (fm *FracManager) FractionsSnapshot() []frac.Fraction {
+	return fm.lc.registry.fractionSnapshot()
+}
+
 func (fm *FracManager) AcquireFraction(name string) (frac.Fraction, func(), bool) {
 	return fm.lc.registry.acquireOneFraction(name)
 }
 
-func (fm *FracManager) AcquireFractionByDataID(dataID string) (frac.Fraction, func(), bool) {
+func (fm *FracManager) AcquireFractionByDataID(dataID string) (frac.Fraction, func(), error) {
 	return fm.lc.registry.acquireHeadByDataID(dataID)
 }
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +23,9 @@ func setupS3Client(t testing.TB) (*s3.Client, func()) {
 	s3Backend := s3mem.New()
 	s3server := httptest.NewServer(gofakes3.New(s3Backend).Server())
 
-	bucketName := fmt.Sprintf("bucket_%s_%d_%d", t.Name(), time.Now().UnixMilli(), rand.Int())
+	// A bucket name must not contain the path separators of a subtest name.
+	bucketName := fmt.Sprintf("bucket_%s_%d_%d",
+		strings.NewReplacer("/", "_").Replace(t.Name()), time.Now().UnixMilli(), rand.Int())
 	err := s3Backend.CreateBucket(bucketName)
 	require.NoError(t, err, "create bucket failed")
 

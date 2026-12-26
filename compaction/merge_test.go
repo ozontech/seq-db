@@ -55,7 +55,11 @@ func TestMergeInheritsSkipMasks(t *testing.T) {
 
 	require.Equal(t, wantMasks, preloaded.Info.SkipMasks)
 
-	lids, err := skipmask.ReadUnion(producedPath, preloaded.Info)
+	unionFile, err := os.Open(producedPath + consts.SkipMaskFileSuffix)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, unionFile.Close()) })
+
+	lids, err := skipmask.ReadUnion(unionFile, preloaded.Info)
 	require.NoError(t, err)
 	require.Equal(t, wantLIDs, lids)
 
@@ -65,6 +69,23 @@ func TestMergeInheritsSkipMasks(t *testing.T) {
 	var block sealed.BlockInfo
 	require.NoError(t, block.Unpack(infoData))
 	require.Equal(t, wantMasks, block.Info.SkipMasks)
+
+	var indexSize int64
+	for _, suffix := range []string{
+		consts.InfoFileSuffix,
+		consts.TokenFileSuffix,
+		consts.OffsetsFileSuffix,
+		consts.IDFileSuffix,
+		consts.LIDFileSuffix,
+	} {
+		st, err := os.Stat(producedPath + suffix)
+		require.NoError(t, err)
+		indexSize += st.Size()
+	}
+	unionStat, err := os.Stat(producedPath + consts.SkipMaskFileSuffix)
+	require.NoError(t, err)
+	require.Equal(t, uint64(indexSize+unionStat.Size()), preloaded.Info.IndexOnDisk,
+		"index size of the merged fraction must include the inherited union")
 
 	unionData, err := os.ReadFile(producedPath + consts.SkipMaskFileSuffix)
 	require.NoError(t, err)
@@ -97,8 +118,8 @@ func TestMergeFailsWhenSourceUnionIsMissing(t *testing.T) {
 	dataID := fm.SealedFractionsSnapshot()[0].Info().DataID
 	require.NoError(t, fm.CommitSkipMask(dataID, "mask", []seq.LID{2}))
 
-	f, release, ok := fm.AcquireFractionByDataID(dataID)
-	require.True(t, ok)
+	f, release, err := fm.AcquireFractionByDataID(dataID)
+	require.NoError(t, err)
 	unionPath := f.Info().Path + consts.SkipMaskFileSuffix
 	release()
 
@@ -108,8 +129,8 @@ func TestMergeFailsWhenSourceUnionIsMissing(t *testing.T) {
 	task, ok := p.pick()
 	require.True(t, ok)
 
-	_, err := (&Executor{params: sealParams}).compact(task)
-	require.ErrorContains(t, err, "is missing")
+	_, err = (&Executor{params: sealParams}).compact(task)
+	require.ErrorContains(t, err, "skip mask file")
 
 	producedPath := task.replacement.ProducedPath()
 	require.NoFileExists(t, producedPath+consts.InfoFileSuffix)

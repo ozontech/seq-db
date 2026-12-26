@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"math/rand/v2"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -3076,6 +3078,30 @@ func (s *SealedFractionTestSuite) TestCorruptSkipMaskFailClosed() {
 	s.Require().Error(err, "even IgnoreSkipMasks search must fail on corrupt union")
 }
 
+func (s *SealedFractionTestSuite) TestMissingSkipMaskFailClosed() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:25Z","service":"service_a","level":"1"}`,
+	}
+
+	s.insertDocuments(docs)
+	sf, ok := s.fraction.(*sealed.Sealed)
+	s.Require().True(ok, "fraction is not of Sealed type")
+	sf.Info().SkipMasks = map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete}
+	s.Require().NoFileExists(sf.BaseFileName + consts.SkipMaskFileSuffix)
+
+	ctx := context.Background()
+	_, err := sf.Search(ctx, *s.query("*"))
+	s.Require().Error(err, "search must fail on missing skip mask union")
+	s.Require().Contains(err.Error(), "can't init fraction", "error must point to fraction initialisation")
+	s.Require().Contains(err.Error(), "skip mask file", "error must name the missing file")
+
+	_, err = sf.Fetch(ctx, []seq.ID{{MID: 1, RID: 1}}, false)
+	s.Require().Error(err, "fetch must fail on missing skip mask union")
+
+	_, err = sf.Search(ctx, *s.query("*", withIgnoreSkipMasks()))
+	s.Require().Error(err, "even IgnoreSkipMasks search must fail on missing union")
+}
+
 func (s *SealedFractionTestSuite) TearDownTest() {
 	if sf, ok := s.fraction.(*sealed.Sealed); ok {
 		sf.Release()
@@ -3163,10 +3189,25 @@ func (u *failAfterUploader) Upload(ctx context.Context, key string, file storage
 RemoteFractionTestSuite runs tests for remote fraction. Fraction is first sealed, then uploaded
 to fakes3 backend.
 */
+// headCounter counts HEAD requests: a remote fraction with a manifest must
+// be readable without them.
+type headCounter struct {
+	http.Handler
+	heads atomic.Int64
+}
+
+func (h *headCounter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodHead {
+		h.heads.Add(1)
+	}
+	h.Handler.ServeHTTP(w, r)
+}
+
 type RemoteFractionTestSuite struct {
 	FractionTestSuite
 
 	s3Backend *s3mem.Backend
+	heads     *headCounter
 	s3server  *httptest.Server
 	s3cli     *s3.Client
 }
@@ -3175,7 +3216,8 @@ func (s *RemoteFractionTestSuite) SetupSuite() {
 	s.SetupSuiteCommon()
 
 	s.s3Backend = s3mem.New()
-	s.s3server = httptest.NewServer(gofakes3.New(s.s3Backend).Server())
+	s.heads = &headCounter{Handler: gofakes3.New(s.s3Backend).Server()}
+	s.s3server = httptest.NewServer(s.heads)
 }
 
 func (s *RemoteFractionTestSuite) SetupTest() {
@@ -3219,6 +3261,39 @@ func (s *RemoteFractionTestSuite) SetupTest() {
 	}
 }
 
+func (s *RemoteFractionTestSuite) offloadMasked(sealedFrac *sealed.Sealed, hidden []seq.LID) *sealed.Remote {
+	ctx := context.Background()
+	base := sealedFrac.BaseFileName
+
+	union := skipmask.MarshalSkipMask(nil, &skipmask.SkipMaskBinIn{LIDs: hidden})
+	s.Require().NoError(os.WriteFile(base+consts.SkipMaskFileSuffix, union, 0o644), "write union failed")
+	sealedFrac.Info().SkipMasks = map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete}
+
+	s.Require().NoError(
+		sealedFrac.Offload(ctx, s3.NewUploader(s.s3cli)),
+		"offload failed",
+	)
+
+	unionKey := filepath.Base(base) + consts.SkipMaskFileSuffix
+	exists, err := s.s3cli.Exists(ctx, unionKey)
+	s.Require().NoError(err)
+	s.Require().True(exists, "union must be uploaded to remote storage")
+
+	sealedFrac.Suicide()
+	s.Require().NoFileExists(base+consts.SkipMaskFileSuffix, "local union must be gone after offload")
+
+	return sealed.NewRemote(
+		ctx,
+		base,
+		storage.NewReadLimiter(1, nil),
+		sealed.NewIndexCache(),
+		cache.NewConcurrentCache[[]byte](nil, nil),
+		nil,
+		s.config,
+		s.s3cli,
+	)
+}
+
 func (s *RemoteFractionTestSuite) TestSearchIgnoreSkipMasks() {
 	docs := []string{
 		`{"timestamp":"2000-01-01T13:00:25Z","service":"service_a","level":"1"}`,
@@ -3227,50 +3302,173 @@ func (s *RemoteFractionTestSuite) TestSearchIgnoreSkipMasks() {
 	}
 
 	sealedFrac := s.newSealed(docs)
-	defer sealedFrac.Suicide()
 
+	ctx := context.Background()
+	rawQPR, err := sealedFrac.Search(ctx, *s.query("level:1", withIgnoreSkipMasks()))
+	s.Require().NoError(err, "raw search failed")
+	s.Require().Equal(2, rawQPR.IDs.Len(), "raw search must see all matching docs")
+
+	maskedLIDs, err := sealedFrac.FindLIDs(ctx, rawQPR.IDs.IDs())
+	s.Require().NoError(err, "find LIDs failed")
+	s.Require().Equal(2, len(maskedLIDs))
+	slices.Sort(maskedLIDs)
+	hidden := maskedLIDs[:1]
+
+	remoteFrac := s.offloadMasked(sealedFrac, hidden)
+	s.fraction = remoteFrac
+
+	union, err := remoteFrac.SkipMaskLIDs()
+	s.Require().NoError(err, "read remote union failed")
+	s.Require().Equal(hidden, union, "remote union must be read from remote storage")
+
+	maskedQPR, err := remoteFrac.Search(ctx, *s.query("level:1"))
+	s.Require().NoError(err, "masked search failed")
+	s.Require().Equal(1, maskedQPR.IDs.Len(), "masked search should hide one doc")
+
+	ignoredQPR, err := remoteFrac.Search(ctx, *s.query("level:1", withIgnoreSkipMasks()))
+	s.Require().NoError(err, "ignore skip masks search failed")
+	s.Require().Equal(2, ignoredQPR.IDs.Len(), "search with IgnoreSkipMasks should return raw results")
+
+	fetched, err := remoteFrac.Fetch(ctx, rawQPR.IDs.IDs(), false)
+	s.Require().NoError(err, "masked fetch failed")
+	s.Require().Len(fetched, 2)
+
+	var hiddenDocs int
+	for _, doc := range fetched {
+		if doc == nil {
+			hiddenDocs++
+		}
+	}
+	s.Require().Equal(1, hiddenDocs, "masked fetch should hide exactly one doc")
+
+	fetched, err = remoteFrac.Fetch(ctx, rawQPR.IDs.IDs(), true)
+	s.Require().NoError(err, "fetch ignoring skip masks failed")
+	s.Require().False(slices.ContainsFunc(fetched, func(doc []byte) bool { return doc == nil }),
+		"fetch ignoring skip masks should return raw docs")
+}
+
+func (s *RemoteFractionTestSuite) TestCorruptRemoteSkipMaskFailClosed() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:25Z","service":"service_a","level":"1"}`,
+	}
+
+	sealedFrac := s.newSealed(docs)
+	remoteFrac := s.offloadMasked(sealedFrac, []seq.LID{1})
+	s.fraction = remoteFrac
+
+	unionKey := filepath.Base(remoteFrac.BaseFileName) + consts.SkipMaskFileSuffix
+	s.Require().NoError(s.s3cli.Remove(context.Background(), unionKey), "remove union failed")
+
+	ctx := context.Background()
+	_, err := remoteFrac.Search(ctx, *s.query("*"))
+	s.Require().Error(err, "search must fail on missing remote skip mask union")
+	s.Require().Contains(err.Error(), "skip mask union", "error must point to skip mask union")
+
+	_, err = remoteFrac.Fetch(ctx, []seq.ID{{MID: 1, RID: 1}}, false)
+	s.Require().Error(err, "fetch must fail on missing remote skip mask union")
+
+	_, err = remoteFrac.SkipMaskLIDs()
+	s.Require().Error(err, "union read must fail on missing remote skip mask union")
+}
+
+func (s *RemoteFractionTestSuite) TestMaskedRemoteNeedsNoHeadRequests() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:25Z","service":"service_a","level":"1"}`,
+		`{"timestamp":"2000-01-01T13:00:32Z","service":"service_b","level":"1"}`,
+		`{"timestamp":"2000-01-01T13:00:43Z","service":"service_c","level":"2"}`,
+	}
+
+	sealedFrac := s.newSealed(docs)
+
+	ctx := context.Background()
+	rawQPR, err := sealedFrac.Search(ctx, *s.query("level:1", withIgnoreSkipMasks()))
+	s.Require().NoError(err, "raw search failed")
+
+	maskedLIDs, err := sealedFrac.FindLIDs(ctx, rawQPR.IDs.IDs())
+	s.Require().NoError(err, "find LIDs failed")
+	slices.Sort(maskedLIDs)
+
+	remoteFrac := s.offloadMasked(sealedFrac, maskedLIDs[:1])
+	s.fraction = remoteFrac
+
+	// The first read initialises the fraction itself: it is not counted.
+	_, err = remoteFrac.Search(ctx, *s.query("level:1", withIgnoreSkipMasks()))
+	s.Require().NoError(err, "initialising search failed")
+	heads := s.heads.heads.Load()
+
+	maskedQPR, err := remoteFrac.Search(ctx, *s.query("level:1"))
+	s.Require().NoError(err, "masked search failed")
+	s.Require().Equal(1, maskedQPR.IDs.Len(), "masked search should hide one doc")
+
+	fetched, err := remoteFrac.Fetch(ctx, rawQPR.IDs.IDs(), false)
+	s.Require().NoError(err, "masked fetch failed")
+	s.Require().Len(fetched, 2)
+
+	lids, err := remoteFrac.SkipMaskLIDs()
+	s.Require().NoError(err)
+	s.Require().Equal(maskedLIDs[:1], lids)
+
+	s.Require().Zero(s.heads.heads.Load()-heads,
+		"search, fetch and union read of a remote fraction with a manifest must not use HEAD requests")
+}
+
+func (s *RemoteFractionTestSuite) TestOffloadEmptySkipMask() {
+	docs := []string{
+		`{"timestamp":"2000-01-01T13:00:25Z","service":"service_a","level":"1"}`,
+	}
+
+	remoteFrac := s.offloadMasked(s.newSealed(docs), nil)
+	s.fraction = remoteFrac
+
+	s.Require().Equal(map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete}, remoteFrac.Info().SkipMasks,
+		"offloaded fraction must keep mask records")
+
+	s.AssertSearch("level:1", docs, []int{0})
+
+	union, err := remoteFrac.SkipMaskLIDs()
+	s.Require().NoError(err)
+	s.Require().Empty(union)
+}
+
+func (s *RemoteFractionTestSuite) newRemoteFromDisk(base string, info *frac.Info) *sealed.Remote {
+	return sealed.NewRemote(
+		context.Background(),
+		base,
+		storage.NewReadLimiter(1, nil),
+		sealed.NewIndexCache(),
+		cache.NewConcurrentCache[[]byte](nil, nil),
+		info,
+		s.config,
+		s.s3cli,
+	)
+}
+
+func (s *RemoteFractionTestSuite) TestFileRefsWithoutManifest() {
+	docs := []string{`{"timestamp":"2000-01-01T13:00:25Z","service":"service_a","message":"first message"}`}
+
+	sealedFrac := s.newSealed(docs)
+	base := sealedFrac.BaseFileName
 	s.Require().NoError(
 		sealedFrac.Offload(context.Background(), s3.NewUploader(s.s3cli)),
 		"offload failed",
 	)
 
-	remoteFrac := sealed.NewRemote(
-		context.Background(),
-		sealedFrac.BaseFileName,
-		storage.NewReadLimiter(1, nil),
-		sealed.NewIndexCache(),
-		cache.NewConcurrentCache[[]byte](nil, nil),
-		sealedFrac.Info(),
-		s.config,
-		s.s3cli,
-	)
+	refs, err := s.newRemoteFromDisk(base, nil).FileRefs()
+	s.Require().NoError(err)
+	s.Require().Len(refs, 6)
 
-	ctx := context.Background()
-	rawParams := s.query("level:1", withIgnoreSkipMasks())
-	rawQPR, err := remoteFrac.Search(ctx, *rawParams)
-	s.Require().NoError(err, "raw search failed")
-	s.Require().Equal(2, rawQPR.IDs.Len(), "raw search must see all matching docs")
+	s.Require().NoError(os.Remove(base + consts.RemoteFractionSuffix))
 
-	maskedLIDs, err := remoteFrac.FindLIDs(ctx, rawQPR.IDs.IDs())
-	s.Require().NoError(err, "find LIDs failed")
-	s.Require().Equal(2, len(maskedLIDs))
+	legacy := s.newRemoteFromDisk(base, nil)
+	s.fraction = legacy
+	s.AssertSearch("message:first", docs, []int{0})
 
-	slices.Sort(maskedLIDs)
-	union := skipmask.MarshalSkipMask(nil, &skipmask.SkipMaskBinIn{LIDs: maskedLIDs[:1]})
-	unionPath := remoteFrac.BaseFileName + consts.SkipMaskFileSuffix
-	s.Require().NoError(os.WriteFile(unionPath, union, 0o644), "write union failed")
-	defer os.Remove(unionPath)
-	remoteFrac.Info().SkipMasks = map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete}
-
-	maskedParams := s.query("level:1")
-	maskedQPR, err := remoteFrac.Search(ctx, *maskedParams)
-	s.Require().NoError(err, "masked search failed")
-	s.Require().Equal(1, maskedQPR.IDs.Len(), "masked search should hide one doc")
-
-	ignoredParams := s.query("level:1", withIgnoreSkipMasks())
-	ignoredQPR, err := remoteFrac.Search(ctx, *ignoredParams)
-	s.Require().NoError(err, "ignore skip masks search failed")
-	s.Require().Equal(2, ignoredQPR.IDs.Len(), "search with IgnoreSkipMasks should return raw results")
+	// Without a manifest the references are probed one by one.
+	heads := s.heads.heads.Load()
+	derived, err := legacy.FileRefs()
+	s.Require().NoError(err)
+	s.Require().Equal(refs, derived, "fraction without remote manifest must resolve the same objects")
+	s.Require().Positive(s.heads.heads.Load()-heads, "HEAD requests must be observable by the test")
 }
 
 func (s *RemoteFractionTestSuite) TestOffloadFailureRetry() {
@@ -3412,10 +3610,14 @@ func (s *CompactedFractionTestSuite) newCompacted(bulks ...[]string) *sealed.Sea
 			fmt.Sprintf("merged-%d", i),
 		)
 
+		mergedSrc, err := sealed.NewSealedSource(merged)
+		s.Require().NoError(err)
+		currentSrc, err := sealed.NewSealedSource(current)
+		s.Require().NoError(err)
+
 		preloaded, err := compaction.Merge(
 			mergedBase, s.sealParams,
-			sealed.NewSealedSource(merged),
-			sealed.NewSealedSource(current),
+			mergedSrc, currentSrc,
 		)
 
 		s.Require().NoError(err)

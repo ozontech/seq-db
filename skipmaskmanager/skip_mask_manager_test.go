@@ -7,14 +7,20 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"math/rand/v2"
+	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/alecthomas/units"
+	"github.com/johannesboyne/gofakes3"
+	"github.com/johannesboyne/gofakes3/backend/s3mem"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/frac/processor"
 	"github.com/ozontech/seq-db/frac/sealed"
@@ -22,6 +28,7 @@ import (
 	"github.com/ozontech/seq-db/indexer"
 	"github.com/ozontech/seq-db/parser"
 	"github.com/ozontech/seq-db/seq"
+	"github.com/ozontech/seq-db/storage/s3"
 )
 
 func TestNew(t *testing.T) {
@@ -131,13 +138,6 @@ func TestLoadPendingTasks(t *testing.T) {
 		want  []maskTask
 	}{
 		{
-			name: "legacy head without mask records",
-			infos: []*frac.Info{
-				testIntersectingInfo("seq-db-a"),
-			},
-			want: []maskTask{{dataID: "seq-db-a", maskID: ruleID}},
-		},
-		{
 			name: "complete record",
 			infos: []*frac.Info{{
 				Path:      "seq-db-a",
@@ -196,28 +196,6 @@ func TestLoadPendingTasks(t *testing.T) {
 			want: []maskTask{{dataID: "seq-db-a", maskID: ruleID}},
 		},
 		{
-			name: "older version is pending and newer is complete",
-			infos: []*frac.Info{
-				{
-					Path:      "seq-db-a-v1",
-					DataID:    "seq-db-a",
-					Version:   1,
-					From:      150,
-					To:        250,
-					DocsTotal: 1,
-				},
-				{
-					Path:      "seq-db-a-v2",
-					DataID:    "seq-db-a",
-					Version:   2,
-					From:      150,
-					To:        250,
-					DocsTotal: 1,
-					SkipMasks: map[string]frac.SkipMaskState{ruleID: frac.SkipMaskComplete},
-				},
-			},
-		},
-		{
 			name: "head before rule range",
 			infos: []*frac.Info{
 				testInfo("seq-db-a", 0, 0, 50),
@@ -261,7 +239,7 @@ func TestLoadPendingTasksNoRules(t *testing.T) {
 	require.Empty(t, smm.loadPendingTasks([]*frac.Info{testIntersectingInfo("seq-db-a")}))
 }
 
-func TestLoadPendingTasksDedup(t *testing.T) {
+func TestLoadPendingTasksPerRule(t *testing.T) {
 	hidden := testRule("service:hidden")
 	visible := testRule("service:visible")
 
@@ -290,7 +268,6 @@ func TestLoadPendingTasksDedup(t *testing.T) {
 		{dataID: "seq-db-b", maskID: visibleID},
 	}
 
-	require.ElementsMatch(t, want, smm.loadPendingTasks(infos))
 	require.ElementsMatch(t, want, smm.loadPendingTasks(infos))
 }
 
@@ -409,6 +386,9 @@ type testCommitter struct {
 	failedCalls int
 	commitDelay time.Duration
 
+	offloadingCalls int
+	acquireCalls    int
+
 	mu        sync.Mutex
 	calls     int
 	results   map[string][]seq.LID
@@ -416,15 +396,27 @@ type testCommitter struct {
 	maxActive map[string]int
 }
 
-func (c *testCommitter) AcquireFractionByDataID(dataID string) (frac.Fraction, func(), bool) {
+func (c *testCommitter) AcquireFractionByDataID(dataID string) (frac.Fraction, func(), error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	f, ok := c.heads[dataID]
 	if !ok {
-		return nil, nil, false
+		return nil, nil, fmt.Errorf("%w %q", fracmanager.ErrNoFractionForDataID, dataID)
 	}
-	return f, func() {}, true
+
+	c.acquireCalls++
+	if c.acquireCalls <= c.offloadingCalls {
+		return nil, nil, fmt.Errorf("%w %q", fracmanager.ErrFractionIsOffloading, dataID)
+	}
+
+	return f, func() {}, nil
+}
+
+func (c *testCommitter) finishOffloading() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.offloadingCalls = 0
 }
 
 func (c *testCommitter) CommitSkipMask(dataID, maskID string, candidate []seq.LID) error {
@@ -555,22 +547,6 @@ func TestQueueCommitsTasks(t *testing.T) {
 	}, c.commits())
 }
 
-func TestQueueSkipsCompleteHead(t *testing.T) {
-	hiddenID := testSkipMaskID(testRule("service:hidden"))
-
-	f := testQueueFraction("seq-db-a", seq.ID{MID: 150, RID: 1})
-	f.info.SkipMasks = map[string]frac.SkipMaskState{hiddenID: frac.SkipMaskComplete}
-
-	c := &testCommitter{heads: map[string]*testFraction{"seq-db-a": f}}
-
-	smm := newQueueManager(t, c, 2, "service:hidden")
-	smm.enqueue([]maskTask{testTask("service:hidden", "seq-db-a")})
-
-	require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond)
-	require.Empty(t, c.commits())
-	require.Zero(t, c.commitCalls())
-}
-
 func TestQueueDropsVanishedHead(t *testing.T) {
 	c := &testCommitter{heads: map[string]*testFraction{}}
 
@@ -579,6 +555,28 @@ func TestQueueDropsVanishedHead(t *testing.T) {
 
 	require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond)
 	require.Empty(t, c.commits())
+}
+
+func TestQueueWaitsForOffloadingHead(t *testing.T) {
+	c := &testCommitter{
+		heads:           map[string]*testFraction{"seq-db-a": testQueueFraction("seq-db-a", seq.ID{MID: 150, RID: 1})},
+		offloadingCalls: math.MaxInt,
+	}
+
+	smm := newQueueManager(t, c, 1, "service:hidden")
+	smm.enqueue([]maskTask{testTask("service:hidden", "seq-db-a")})
+
+	require.Never(t, smm.IsDone, 50*time.Millisecond, 5*time.Millisecond, "task must wait for the offloading instead of being dropped")
+	require.Empty(t, c.commits())
+	require.Zero(t, c.commitCalls())
+
+	c.finishOffloading()
+
+	require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond)
+	require.Equal(t, 1, c.commitCalls(), "candidate must be calculated once, after the offloading")
+	require.Equal(t, map[string][]seq.LID{
+		testCommitKey("service:hidden", "seq-db-a"): {1},
+	}, c.commits())
 }
 
 func TestQueueRetriesOnClaimConflict(t *testing.T) {
@@ -598,19 +596,26 @@ func TestQueueRetriesOnClaimConflict(t *testing.T) {
 	}, c.commits())
 }
 
-func TestQueueDropsWhenNoSealedFraction(t *testing.T) {
-	c := &testCommitter{
-		heads:       map[string]*testFraction{"seq-db-a": testQueueFraction("seq-db-a", seq.ID{MID: 150, RID: 1})},
-		commitErr:   fracmanager.ErrNoSealedFractionForDataID,
-		failedCalls: 1000,
+func TestQueueDropsUnsupportedFraction(t *testing.T) {
+	for _, commitErr := range []error{
+		fracmanager.ErrLegacyRemoteFraction,
+		fracmanager.ErrRemoteStorageNotConfigured,
+	} {
+		t.Run(commitErr.Error(), func(t *testing.T) {
+			c := &testCommitter{
+				heads:       map[string]*testFraction{"seq-db-a": testQueueFraction("seq-db-a", seq.ID{MID: 150, RID: 1})},
+				commitErr:   commitErr,
+				failedCalls: 1000,
+			}
+
+			smm := newQueueManager(t, c, 2, "service:hidden")
+			smm.enqueue([]maskTask{testTask("service:hidden", "seq-db-a")})
+
+			require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond)
+			require.Never(t, func() bool { return c.commitCalls() > 1 }, 100*time.Millisecond, 10*time.Millisecond)
+			require.Empty(t, c.commits())
+		})
 	}
-
-	smm := newQueueManager(t, c, 2, "service:hidden")
-	smm.enqueue([]maskTask{testTask("service:hidden", "seq-db-a")})
-
-	require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond)
-	require.Never(t, func() bool { return c.commitCalls() > 1 }, 100*time.Millisecond, 10*time.Millisecond)
-	require.Empty(t, c.commits())
 }
 
 func TestQueueRetriesOtherErrors(t *testing.T) {
@@ -765,31 +770,6 @@ func TestEnqueuePendingMasksAfterStop(t *testing.T) {
 	require.Zero(t, c.commitCalls())
 }
 
-func TestWorkersStopWhenQueueIsEmpty(t *testing.T) {
-	c := &testCommitter{heads: map[string]*testFraction{
-		"seq-db-a": testQueueFraction("seq-db-a", seq.ID{MID: 150, RID: 1}),
-		"seq-db-b": testQueueFraction("seq-db-b", seq.ID{MID: 150, RID: 1}),
-	}}
-
-	smm := newQueueManager(t, c, 4, "service:hidden")
-
-	smm.enqueue([]maskTask{
-		testTask("service:hidden", "seq-db-a"),
-		testTask("service:hidden", "seq-db-b"),
-	})
-
-	require.Eventually(t, func() bool { return len(c.commits()) == 2 }, 5*time.Second, 10*time.Millisecond)
-	require.Eventually(t, func() bool { return runningWorkers(smm) == 0 }, 5*time.Second, 10*time.Millisecond,
-		"workers stop once the queue is empty")
-
-	smm.enqueue([]maskTask{testTask("service:hidden", "seq-db-a")})
-	require.False(t, smm.IsDone())
-
-	require.Eventually(t, smm.IsDone, 5*time.Second, 10*time.Millisecond,
-		"new task is processed by restarted workers")
-	require.Eventually(t, func() bool { return runningWorkers(smm) == 0 }, 5*time.Second, 10*time.Millisecond)
-}
-
 func runningWorkers(smm *SkipMaskManager) int {
 	smm.mu.Lock()
 	defer smm.mu.Unlock()
@@ -844,7 +824,7 @@ func (s *e2eStore) restart(params ...SkipMaskParams) {
 	require.NoError(s.t, err)
 	smm.backoff = func(int) time.Duration { return 0 }
 
-	require.NoError(s.t, smm.Start(fm, fm.SealedFractionsSnapshot()))
+	require.NoError(s.t, smm.Start(fm, fm.FractionsSnapshot()))
 	require.Eventually(s.t, smm.IsDone, 10*time.Second, 10*time.Millisecond)
 
 	s.fm = fm
@@ -864,26 +844,163 @@ func (s *e2eStore) close() {
 func (s *e2eStore) search(query string, ignoreSkipMasks bool) []seq.ID {
 	s.t.Helper()
 
-	fracs, release := s.fm.AcquireFractions()
+	ids := searchStore(s.t, s.fm, query, ignoreSkipMasks)
+	slices.SortFunc(ids, func(a, b seq.ID) int {
+		return cmp.Compare(a.MID, b.MID)
+	})
+	return ids
+}
+
+func newFakeS3(t *testing.T) (*s3.Client, func()) {
+	t.Helper()
+
+	backend := s3mem.New()
+	server := httptest.NewServer(gofakes3.New(backend).Server())
+
+	bucket := fmt.Sprintf("bucket_%d", time.Now().UnixNano())
+	require.NoError(t, backend.CreateBucket(bucket))
+
+	cli, err := s3.NewClient(server.URL, "ACCESS_KEY", "SECRET_KEY", "eu-west-3", bucket)
+	require.NoError(t, err)
+
+	return cli, server.Close
+}
+
+func searchStore(t *testing.T, fm *fracmanager.FracManager, query string, ignoreSkipMasks bool) []seq.ID {
+	t.Helper()
+
+	fracs, release := fm.AcquireFractions()
 	defer release()
 
 	ast, err := parser.ParseSeqQL(query, testMappingProvider{}.GetMapping())
-	require.NoError(s.t, err)
+	require.NoError(t, err)
 
-	qpr, err := fracmanager.NewSearcher(1, fracmanager.SearcherCfg{}).SearchDocs(s.t.Context(), fracs, processor.SearchParams{
+	qpr, err := fracmanager.NewSearcher(1, fracmanager.SearcherCfg{}).SearchDocs(t.Context(), fracs, processor.SearchParams{
 		AST:             ast.Root,
 		From:            0,
 		To:              seq.MID(math.MaxUint64),
 		Limit:           math.MaxInt32,
 		IgnoreSkipMasks: ignoreSkipMasks,
 	}, nil)
-	require.NoError(s.t, err)
+	require.NoError(t, err)
 
-	ids := qpr.IDs.IDs()
-	slices.SortFunc(ids, func(a, b seq.ID) int {
-		return cmp.Compare(a.MID, b.MID)
-	})
-	return ids
+	return qpr.IDs.IDs()
+}
+
+func TestMaskCandidateIsSorted(t *testing.T) {
+	fm, stopFM, err := fracmanager.New(t.Context(), &fracmanager.Config{
+		DataDir:   t.TempDir(),
+		FracSize:  uint64(units.MiB),
+		TotalSize: uint64(units.GiB),
+		Fraction:  frac.Config{},
+	}, nil)
+	require.NoError(t, err)
+	defer stopFM()
+
+	// Documents are ingested in random ID order.
+	dp := indexer.NewTestDocProvider()
+	for _, id := range rand.Perm(5000) {
+		dp.Append([]byte(`{"service":"hidden","message":"doc"}`), seq.SimpleID(int64(id)), "service:hidden")
+	}
+	docs, metas := dp.Provide()
+	require.NoError(t, fm.Append(t.Context(), docs, metas))
+
+	fm.WaitIdleForTests()
+	fm.SealForcedForTests()
+
+	sealedFracs := fm.SealedFractionsSnapshot()
+	require.Len(t, sealedFracs, 1)
+
+	rule, err := newSkipMask(testRule("service:hidden"))
+	require.NoError(t, err)
+	require.NoError(t, rule.parseAST(testMappingProvider{}.GetMapping()))
+
+	candidate, err := processFrac(t.Context(), sealedFracs[0], rule)
+	require.NoError(t, err)
+	require.NotEmpty(t, candidate)
+
+	// mergeMaskLIDs relies on the candidate being ascending and unique.
+	require.True(t, slices.IsSorted(candidate), "mask candidate must be ascending")
+
+	compacted := slices.Compact(slices.Clone(candidate))
+	require.Len(t, compacted, len(candidate), "mask candidate must not contain duplicates")
+}
+
+func TestManagerMasksRemoteFraction(t *testing.T) {
+	s3cli, stopS3 := newFakeS3(t)
+	defer stopS3()
+
+	cfg := &fracmanager.Config{
+		DataDir:   t.TempDir(),
+		FracSize:  uint64(units.MiB),
+		TotalSize: uint64(units.GiB),
+		Fraction:  frac.Config{},
+	}
+
+	// the store starts without masks: the fraction is sealed, then offloaded
+	fm, stopFM, err := fracmanager.New(t.Context(), cfg, s3cli)
+	require.NoError(t, err)
+
+	appendServiceDocs(t, fm, "hidden", "visible")
+	fm.WaitIdleForTests()
+	fm.SealForcedForTests()
+
+	sealedFracs := fm.SealedFractionsSnapshot()
+	require.Len(t, sealedFracs, 1)
+	dataID := sealedFracs[0].Info().DataID
+	sealedSize := sealedFracs[0].Info().FullSize()
+
+	all, release := fm.AcquireFractions()
+	var localSize uint64
+	for _, f := range all {
+		localSize += f.Info().FullSize()
+	}
+	release()
+
+	stopFM()
+
+	cfg.OffloadingEnabled = true
+	cfg.TotalSize = localSize - sealedSize/2
+
+	startStore := func() (*fracmanager.FracManager, *SkipMaskManager, func()) {
+		fm, stopFM, err := fracmanager.New(t.Context(), cfg, s3cli)
+		require.NoError(t, err)
+
+		wg := sync.WaitGroup{}
+		fm.Maintain(t.Context(), cfg, &wg)
+		wg.Wait()
+
+		smm, err := New(t.Context(), Config{Workers: 4}, []SkipMaskParams{allTimeRule("service:hidden")}, testMappingProvider{})
+		require.NoError(t, err)
+		smm.backoff = func(int) time.Duration { return 0 }
+
+		return fm, smm, func() {
+			smm.Stop()
+			stopFM()
+		}
+	}
+
+	fm, smm, stop := startStore()
+
+	require.FileExists(t, filepath.Join(cfg.DataDir, dataID+consts.RemoteFractionSuffix), "fraction must be offloaded")
+
+	require.NoError(t, smm.Start(fm, fm.FractionsSnapshot()))
+	require.Eventually(t, smm.IsDone, 10*time.Second, 10*time.Millisecond)
+
+	require.Empty(t, searchStore(t, fm, "service:hidden", false), "mask must hide documents of the remote fraction")
+	require.Len(t, searchStore(t, fm, "service:visible", false), 1)
+	require.Len(t, searchStore(t, fm, "service:hidden", true), 1, "IgnoreSkipMasks must see hidden documents")
+
+	stop()
+
+	fm, smm, stop = startStore()
+	defer stop()
+
+	require.NoError(t, smm.Start(fm, fm.FractionsSnapshot()))
+	require.Eventually(t, smm.IsDone, 10*time.Second, 10*time.Millisecond)
+
+	require.Empty(t, searchStore(t, fm, "service:hidden", false), "mask must be kept after restart")
+	require.Len(t, searchStore(t, fm, "service:hidden", true), 1)
 }
 
 func (s *e2eStore) fetch(ids []seq.ID) []string {

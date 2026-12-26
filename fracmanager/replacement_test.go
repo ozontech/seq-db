@@ -2,13 +2,21 @@ package fracmanager
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/alecthomas/units"
+	"github.com/johannesboyne/gofakes3"
+	"github.com/johannesboyne/gofakes3/backend/s3mem"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -17,6 +25,8 @@ import (
 	"github.com/ozontech/seq-db/frac/active"
 	"github.com/ozontech/seq-db/frac/sealed"
 	"github.com/ozontech/seq-db/sealing"
+	"github.com/ozontech/seq-db/seq"
+	"github.com/ozontech/seq-db/storage/s3"
 )
 
 func TestReplacementCommit(t *testing.T) {
@@ -148,18 +158,18 @@ func TestReplacementCommitWaitsForReader(t *testing.T) {
 	_, release, ok := fm.AcquireFraction(sourceName)
 	require.False(t, ok)
 	release()
-	require.FileExists(t, r.claimed[0].BaseFileName+consts.DocsFileSuffix)
+	require.FileExists(t, r.Fractions()[0].BaseFileName+consts.DocsFileSuffix)
 
 	releaseReader()
 	require.True(t, visible)
 	require.NoError(t, <-committed)
-	require.NoFileExists(t, r.claimed[0].BaseFileName+consts.DocsFileSuffix)
+	require.NoFileExists(t, r.Fractions()[0].BaseFileName+consts.DocsFileSuffix)
 }
 
 func setupReplacementTest(t *testing.T) (*FracManager, func()) {
 	t.Helper()
 	lc, tearDown := setupLifecycle(t, nil)
-	return &FracManager{lc: lc}, tearDown
+	return &FracManager{lc: lc, ctx: t.Context()}, tearDown
 }
 
 func addReplacementSource(t *testing.T, fm *FracManager, docCount int) string {
@@ -184,4 +194,150 @@ func buildReplacementOutput(t *testing.T, fm *FracManager, producedPath string, 
 	require.NoError(t, err)
 	activeFrac.Release()
 	return preloaded
+}
+
+// s3Outage fails object uploads or deletions on demand: during an outage
+// remote storage can answer some requests and not others.
+type s3Outage struct {
+	http.Handler
+	uploadsDown  atomic.Bool
+	removalsDown atomic.Bool
+}
+
+func (o *s3Outage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var down *atomic.Bool
+	switch {
+	case r.Method == http.MethodPut:
+		down = &o.uploadsDown
+	case r.Method == http.MethodPost && r.URL.Query().Has("delete"):
+		down = &o.removalsDown
+	}
+	if down != nil && down.Load() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+
+	o.Handler.ServeHTTP(w, r)
+}
+
+// newOutageS3 starts remote storage placed behind s3Outage.
+func newOutageS3(t *testing.T) (*s3.Client, *s3Outage) {
+	t.Helper()
+
+	backend := s3mem.New()
+	outage := &s3Outage{Handler: gofakes3.New(backend).Server()}
+	server := httptest.NewServer(outage)
+	t.Cleanup(server.Close)
+
+	bucket := fmt.Sprintf("bucket_%d", time.Now().UnixNano())
+	require.NoError(t, backend.CreateBucket(bucket))
+	s3cli, err := s3.NewClient(server.URL, "ACCESS_KEY", "SECRET_KEY", "eu-west-3", bucket)
+	require.NoError(t, err)
+
+	return s3cli, outage
+}
+
+// newRemoteReplacementStore starts a fraction manager with offloading enabled
+// and remote storage placed behind s3Outage.
+func newRemoteReplacementStore(t *testing.T) (*FracManager, func(), *s3Outage) {
+	t.Helper()
+
+	s3cli, outage := newOutageS3(t)
+
+	cfg := &Config{
+		DataDir:                t.TempDir(),
+		FracSize:               1 * uint64(units.MiB),
+		TotalSize:              uint64(units.GiB),
+		Fraction:               frac.Config{},
+		OffloadingEnabled:      true,
+		OffloadingRetryDelay:   time.Millisecond,
+		RemoteRemoveRetryDelay: time.Millisecond,
+	}
+
+	fm, stop, err := New(t.Context(), cfg, s3cli)
+	require.NoError(t, err)
+
+	return fm, stop, outage
+}
+
+func TestRemoteReplacementReleaseRemoveFailure(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		restart bool
+	}{
+		{name: "retried_in_process"},
+		{name: "survives_restart", restart: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fm, stop, outage := newRemoteReplacementStore(t)
+
+			sourcePath := addReplacementSource(t, fm, 10)
+			dataID := filepath.Base(sourcePath)
+			source := offloadFraction(t, fm, dataID, true)
+			s3cli := fm.lc.provider.s3cli
+			dataDir := fm.lc.provider.config.DataDir
+
+			// The commit fails between the two uploads, and the storage refuses
+			// the deletion of the objects uploaded before the failure.
+			outage.removalsDown.Store(true)
+			errAborted := errors.New("aborted by hook")
+			maskCommitWriteHook = func(stage string) error {
+				if stage == maskWriteStageRemoteInfo {
+					return errAborted
+				}
+				return nil
+			}
+			err := fm.CommitSkipMask(dataID, "mask-1", []seq.LID{2})
+			maskCommitWriteHook = nil
+			require.ErrorIs(t, err, errAborted)
+
+			// The abort resolves the plan: the aborted version is marked for removal.
+			markers := mustGlob(t, filepath.Join(dataDir, "*"+consts.RemoteFractionRetiredSuffix))
+			require.Len(t, markers, 1)
+			producedBase := strings.TrimSuffix(markers[0], consts.RemoteFractionRetiredSuffix)
+			producedName := filepath.Base(producedBase)
+
+			if tt.restart {
+				stop()
+
+				fm, stop, err = New(t.Context(), fm.lc.provider.config, s3cli)
+				require.NoError(t, err)
+			}
+			defer stop()
+
+			assertRemovalPending := func(t *testing.T) {
+				t.Helper()
+
+				require.Equal(t, source.Info().Name(), remoteHead(t, fm, dataID).Info().Name(), "source must stay the head")
+				require.Len(t, fm.FractionsSnapshot(), 1, "aborted version must not be loaded")
+				require.Equal(t, []string{producedBase + consts.RemoteFractionRetiredSuffix},
+					mustGlob(t, producedBase+"*"),
+					"the retired marker must stay until the objects are deleted")
+				require.NoFileExists(t, producedBase+consts.ReplacementPlan)
+
+				uploaded := 0
+				for _, suffix := range []string{consts.SkipMaskFileSuffix, consts.InfoFileSuffix} {
+					exists, err := s3cli.Exists(t.Context(), producedName+suffix)
+					require.NoError(t, err)
+					if exists {
+						uploaded++
+					}
+				}
+				require.Positive(t, uploaded, "objects uploaded before the failing stage must stay tracked, not orphaned")
+			}
+			assertRemovalPending(t)
+
+			outage.uploadsDown.Store(false)
+			outage.removalsDown.Store(false)
+
+			require.Eventually(t, func() bool { return len(mustGlob(t, producedBase+"*")) == 0 },
+				10*time.Second, 10*time.Millisecond, "aborted version must be removed once S3 accepts deletions")
+			for _, suffix := range []string{consts.SkipMaskFileSuffix, consts.InfoFileSuffix} {
+				exists, err := s3cli.Exists(t.Context(), producedName+suffix)
+				require.NoError(t, err)
+				require.False(t, exists, "object %s of the aborted version must be deleted", suffix)
+			}
+			require.Len(t, fm.FractionsSnapshot(), 1)
+		})
+	}
 }

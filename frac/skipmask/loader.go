@@ -2,51 +2,32 @@ package skipmask
 
 import (
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/RoaringBitmap/roaring/v2"
-	"go.uber.org/zap"
 
 	"github.com/ozontech/seq-db/cache"
-	"github.com/ozontech/seq-db/logger"
+	"github.com/ozontech/seq-db/storage"
 )
 
 type Loader struct {
-	filePath     string
+	file         storage.ImmutableFile
 	headers      []BlockHeader
-	file         *os.File
 	headersCache *cache.ConcurrentCache[[]BlockHeader]
 	cashKey      uint32
 }
 
-func NewLoader(filePath string, headersCache *cache.ConcurrentCache[[]BlockHeader]) *Loader {
+func NewLoader(file storage.ImmutableFile, headersCache *cache.ConcurrentCache[[]BlockHeader]) *Loader {
 	return &Loader{
-		filePath:     filePath,
+		file:         file,
 		headersCache: headersCache,
-		cashKey:      HashFilePath(filePath),
+		cashKey:      HashFilePath(file.Name()),
 	}
-}
-
-func (l *Loader) getFile() (*os.File, error) {
-	if l.file == nil {
-		f, err := os.Open(l.filePath)
-		if err != nil {
-			return nil, err
-		}
-		l.file = f
-	}
-	return l.file, nil
 }
 
 func (l *Loader) GetHeaders() ([]BlockHeader, error) {
-	headers, err := l.headersCache.Get(l.cashKey, l)
-	if err != nil {
-		return headers, errors.Join(err, l.Release())
-	}
-	return headers, nil
+	return l.headersCache.Get(l.cashKey, l)
 }
 
 func (l *Loader) Load(uint32) ([]BlockHeader, int, error) {
@@ -59,13 +40,8 @@ func (l *Loader) Load(uint32) ([]BlockHeader, int, error) {
 }
 
 func (l *Loader) loadHeaders() ([]BlockHeader, error) {
-	file, err := l.getFile()
-	if err != nil {
-		return nil, err
-	}
-
 	numBuf := make([]byte, 1+4) // block version 1 byte + number of blocks 4 bytes
-	n, err := file.ReadAt(numBuf, 0)
+	n, err := l.file.ReadAt(numBuf, 0)
 	if err != nil {
 		return nil, fmt.Errorf("can't read headers from disk: %s", err.Error())
 	}
@@ -82,7 +58,7 @@ func (l *Loader) loadHeaders() ([]BlockHeader, error) {
 	numberOfBlocks := binary.LittleEndian.Uint32(numBuf[1:])
 	headersBuf := make([]byte, numberOfBlocks*uint32(BlockHeaderSizeBytes))
 
-	n, err = file.ReadAt(headersBuf, int64(headersPos))
+	n, err = l.file.ReadAt(headersBuf, int64(headersPos))
 	if err != nil && err != io.EOF {
 		return nil, fmt.Errorf("can't read headers, %s", err.Error())
 	}
@@ -116,15 +92,10 @@ func (l *Loader) LoadBlock(index int, add func(uint32)) error {
 		return fmt.Errorf("can't load block: headers len=%d, index=%d", len(l.headers), index)
 	}
 
-	file, err := l.getFile()
-	if err != nil {
-		return err
-	}
-
 	header := l.headers[index]
 
 	blockBuf := make([]byte, header.Size)
-	n, err := file.ReadAt(blockBuf, int64(header.Offset))
+	n, err := l.file.ReadAt(blockBuf, int64(header.Offset))
 	if err != nil {
 		return err
 	}
@@ -144,11 +115,7 @@ func (l *Loader) LoadBlock(index int, add func(uint32)) error {
 	return nil
 }
 
-func (l *Loader) LoadToBitmap(bitmap *roaring.Bitmap, minLID, maxLID uint32) (err error) {
-	defer func() {
-		err = errors.Join(err, l.Release())
-	}()
-
+func (l *Loader) LoadToBitmap(bitmap *roaring.Bitmap, minLID, maxLID uint32) error {
 	if err := l.ensureHeaders(); err != nil {
 		return err
 	}
@@ -166,7 +133,7 @@ func (l *Loader) LoadToBitmap(bitmap *roaring.Bitmap, minLID, maxLID uint32) (er
 		}
 	}
 
-	return
+	return nil
 }
 
 func (l *Loader) ensureHeaders() error {
@@ -178,16 +145,5 @@ func (l *Loader) ensureHeaders() error {
 		l.headers = headers
 	}
 
-	return nil
-}
-
-func (l *Loader) Release() error {
-	if l.file != nil {
-		if err := l.file.Close(); err != nil {
-			logger.Error("can't close skip mask file", zap.Error(err))
-			return err
-		}
-		l.file = nil
-	}
 	return nil
 }

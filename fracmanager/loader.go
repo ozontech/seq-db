@@ -136,8 +136,9 @@ func (l *Loader) replayAndSeal(
 // discover discovers all fractions in filesystem
 // Returns fractions separated by type: active, local, remote.
 // Fractions whose offloading was interrupted and local files are gone
-// (remote zombies) are returned in remotesRemoving: they are not
-// searchable, their partial remote files are deleted by the remote cleaner.
+// (remote zombies) and versions replaced by another one (retired) are
+// returned in remotesRemoving: they are not searchable, their files are
+// deleted by the remote cleaner.
 func (l *Loader) discover(ctx context.Context) (
 	actives []*active.Active,
 	locals []*sealed.Sealed,
@@ -179,6 +180,11 @@ func (l *Loader) discover(ctx context.Context) (
 			// Register for deletion by the remote cleaner. Info is not
 			// loaded: deletion needs only the base name and S3 client.
 			logger.Warn("remote zombie detected", zap.String("base_path", manifest.basePath))
+			remotesRemoving = append(remotesRemoving, l.provider.NewRemoteZombie(ctx, manifest.basePath))
+		case fracStageRetiredRemote:
+			// A version replaced by another one is never loaded: the cleaner
+			// deletes the objects it owns, docs and index objects are shared.
+			logger.Warn("retired remote fraction version detected", zap.String("base_path", manifest.basePath))
 			remotesRemoving = append(remotesRemoving, l.provider.NewRemoteZombie(ctx, manifest.basePath))
 		default:
 			logger.Error("unexpected fraction stage", zap.Any("manifest", manifest))

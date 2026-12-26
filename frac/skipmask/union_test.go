@@ -1,64 +1,81 @@
 package skipmask
 
 import (
-	"os"
-	"path/filepath"
+	"bytes"
+	"io/fs"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/seq"
 )
+
+type memFile struct {
+	*bytes.Reader
+	name string
+}
+
+func newMemFile(name string, data []byte) *memFile {
+	return &memFile{Reader: bytes.NewReader(data), name: name}
+}
+
+func (f *memFile) Name() string { return f.name }
+
+func (f *memFile) Stat() (fs.FileInfo, error) {
+	return memFileInfo{name: f.name, size: f.Reader.Size()}, nil
+}
+
+func (f *memFile) Close() error { return nil }
+
+type memFileInfo struct {
+	name string
+	size int64
+}
+
+func (i memFileInfo) Name() string       { return i.name }
+func (i memFileInfo) Size() int64        { return i.size }
+func (i memFileInfo) Mode() fs.FileMode  { return 0 }
+func (i memFileInfo) ModTime() time.Time { return time.Time{} }
+func (i memFileInfo) IsDir() bool        { return false }
+func (i memFileInfo) Sys() any           { return nil }
 
 func TestReadUnion(t *testing.T) {
 	t.Parallel()
 
 	lids := []seq.LID{1, 5, MaxLIDsBlockLen + 3}
+	records := map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete}
 
 	tests := []struct {
 		name      string
-		payload   []byte
-		write     bool
+		file      *memFile
 		skipMasks map[string]frac.SkipMaskState
 
 		want    []seq.LID
 		wantErr string
 	}{
 		{
-			name: "no_file_no_records",
-		},
-		{
-			name:      "missing_committed_union",
-			skipMasks: map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete},
-			wantErr:   "is missing",
-		},
-		{
 			name:    "union_without_records",
-			payload: MarshalSkipMask(nil, &SkipMaskBinIn{LIDs: lids}),
-			write:   true,
+			file:    newMemFile("seq-db-test.skipmask", MarshalSkipMask(nil, &SkipMaskBinIn{LIDs: lids})),
 			wantErr: "has no records in fraction info",
 		},
 		{
 			name:      "corrupted_union",
-			payload:   MarshalSkipMask(nil, &SkipMaskBinIn{LIDs: lids})[:7],
-			write:     true,
-			skipMasks: map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete},
+			file:      newMemFile("seq-db-test.skipmask", MarshalSkipMask(nil, &SkipMaskBinIn{LIDs: lids})[:7]),
+			skipMasks: records,
 			wantErr:   "corrupted skip mask",
 		},
 		{
 			name:      "valid_union",
-			payload:   MarshalSkipMask(nil, &SkipMaskBinIn{LIDs: lids}),
-			write:     true,
-			skipMasks: map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete},
+			file:      newMemFile("seq-db-test.skipmask", MarshalSkipMask(nil, &SkipMaskBinIn{LIDs: lids})),
+			skipMasks: records,
 			want:      lids,
 		},
 		{
 			name:      "empty_union",
-			payload:   MarshalSkipMask(nil, &SkipMaskBinIn{}),
-			write:     true,
-			skipMasks: map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete},
+			file:      newMemFile("seq-db-test.skipmask", MarshalSkipMask(nil, &SkipMaskBinIn{})),
+			skipMasks: records,
 		},
 	}
 
@@ -66,13 +83,7 @@ func TestReadUnion(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			basePath := filepath.Join(t.TempDir(), "frac")
-
-			if tc.write {
-				require.NoError(t, os.WriteFile(basePath+consts.SkipMaskFileSuffix, tc.payload, 0o644))
-			}
-
-			got, err := ReadUnion(basePath, &frac.Info{SkipMasks: tc.skipMasks})
+			got, err := ReadUnion(tc.file, &frac.Info{SkipMasks: tc.skipMasks})
 
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)

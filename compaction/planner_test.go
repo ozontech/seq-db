@@ -208,7 +208,7 @@ func TestCompactionWithSkipMasks(t *testing.T) {
 			fm, sealParams, stopManager := setupPlannerManager(t)
 
 			smm := newTestSkipMaskManager(t, skipmaskmanager.SkipMaskParams{Query: "*", From: 1, To: tc.ruleTo})
-			require.NoError(t, smm.Start(fm, fm.SealedFractionsSnapshot()))
+			require.NoError(t, smm.Start(fm, fm.FractionsSnapshot()))
 			require.Eventually(t, smm.IsDone, 10*time.Second, 10*time.Millisecond)
 
 			p := NewPlanner(t.Context(), fm, Config{
@@ -305,7 +305,7 @@ func TestMaskPendingSurvivesRestart(t *testing.T) {
 	defer stopManager2()
 
 	smm := newTestSkipMaskManager(t, skipmaskmanager.SkipMaskParams{Query: "*", From: 1, To: 10})
-	require.NoError(t, smm.Start(fm2, fm2.SealedFractionsSnapshot()))
+	require.NoError(t, smm.Start(fm2, fm2.FractionsSnapshot()))
 	defer smm.Stop()
 
 	produced := requireProducedFraction(t, fm2, smm, 1)

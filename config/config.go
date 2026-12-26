@@ -392,7 +392,6 @@ type Config struct {
 	SkipMaskManager struct {
 		Workers   int              `config:"workers" default:"1"`
 		SkipMasks []SkipMaskParams `config:"skip_masks"`
-		CacheSize Bytes            `config:"cache_size" default:"100MiB"`
 	} `config:"skip_mask_manager"`
 
 	// Experimental provides flags

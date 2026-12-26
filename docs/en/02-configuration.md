@@ -201,6 +201,42 @@ Configuration for asynchronous search operations.
 | `async_search.max_documents_per_request` | int | `100000` | - |
 | `async_search.max_qpr_memory` | Bytes | - | Max heap memory a single merged async search QPR can use; defaults to `limits.qpr_memory_usage` |
 
+## Skip Masks Configuration
+
+Skip masks hide documents matching a query without deleting them from disk.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `skip_mask_manager.workers` | int | `1` | Number of workers that calculate skip masks concurrently |
+| `skip_mask_manager.skip_masks` | []SkipMaskParams | - | List of skip mask rules |
+| `skip_mask_manager.skip_masks[].query` | string | - | SeqQL query matching the documents to hide |
+| `skip_mask_manager.skip_masks[].from` | time | - | Start of the document time range the rule applies to |
+| `skip_mask_manager.skip_masks[].to` | time | - | End of the document time range the rule applies to |
+
+Every rule requires `query`, `from` and `to`, and `from` must be less than `to`.
+Time values are specified in [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339) format.
+
+```yaml
+skip_mask_manager:
+  workers: 1
+  skip_masks:
+    - query: "service:hidden"
+      from: 2024-01-01T00:00:00Z
+      to: 2025-01-01T00:00:00Z
+```
+
+How skip masks work:
+
+- The rules are applied when the store starts. For every rule, each sealed or offloaded fraction
+  whose time range intersects `[from, to]` is searched once, and the matching documents are hidden.
+  Fractions sealed after the start are processed on the next restart
+- Hidden documents are excluded from search, fetch and aggregations. They stay on disk and are
+  deleted only together with their fraction
+- The mask is stored with the fraction: it is kept across restarts, compaction and offloading
+- Hiding can not be undone from the configuration. Removing a rule does not make the documents
+  visible again; changing `query`, `from` or `to` defines a new rule
+- Every rule costs one full search over each matching fraction at start
+
 ## API Configuration
 
 API-related settings.

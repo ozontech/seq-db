@@ -89,6 +89,7 @@ const (
 	RemoteFractionSuffix         = ".remote"
 	RemoteFractionTmpSuffix      = "._remote"
 	RemoteFractionDeletingSuffix = ".remote.del"
+	RemoteFractionRetiredSuffix  = ".remote.retired"
 
 	FracCacheFileSuffix = ".frac-cache"
 

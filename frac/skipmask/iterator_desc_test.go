@@ -59,7 +59,7 @@ func TestIteratorDesc(t *testing.T) {
 			err := os.WriteFile(filePath, rawSkipMask, 0o644)
 			require.NoError(t, err)
 
-			loader := NewLoader(filePath, cache.NewConcurrentCache[[]BlockHeader](nil, nil))
+			loader := NewLoader(openMaskFile(t, filePath), cache.NewConcurrentCache[[]BlockHeader](nil, nil))
 
 			iterator := (*IteratorDesc)(NewIterator(loader, tc.minLID, tc.maxLID))
 			resLIDs := make([]uint32, 0, len(tc.expected))
@@ -67,8 +67,6 @@ func TestIteratorDesc(t *testing.T) {
 				resLIDs = append(resLIDs, lid.Unpack())
 			}
 			require.Equal(t, tc.expected, resLIDs)
-
-			require.NoError(t, loader.Release())
 		})
 	}
 }
@@ -79,10 +77,9 @@ func TestIteratorDescEmpty(t *testing.T) {
 	err := os.WriteFile(filePath, rawSkipMask, 0o644)
 	require.NoError(t, err)
 
-	loader := NewLoader(filePath, cache.NewConcurrentCache[[]BlockHeader](nil, nil))
+	loader := NewLoader(openMaskFile(t, filePath), cache.NewConcurrentCache[[]BlockHeader](nil, nil))
 	iterator := (*IteratorDesc)(NewIterator(loader, 0, math.MaxUint32))
 	require.True(t, iterator.Next().IsNull())
 	require.True(t, iterator.Next().IsNull())
 	require.True(t, iterator.NextGeq(node.NewDescLID(1)).IsNull())
-	require.NoError(t, loader.Release())
 }

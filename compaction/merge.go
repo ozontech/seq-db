@@ -99,6 +99,12 @@ func Merge(filename string, params frac.SealParams, srcs ...Source) (*sealed.Pre
 		info.IndexOnDisk += uint64(st.Size())
 	}
 
+	if st, err := os.Stat(info.Path + consts.SkipMaskFileSuffix); err == nil {
+		info.IndexOnDisk += uint64(st.Size())
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+
 	lidsTable := w.LIDsTable()
 	preloaded := &sealed.PreloadedData{
 		Info:       info,

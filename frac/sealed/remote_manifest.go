@@ -1,14 +1,18 @@
 package sealed
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 
 	"github.com/ozontech/seq-db/config"
+	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/storage"
 	"github.com/ozontech/seq-db/util"
@@ -22,13 +26,14 @@ const (
 type remoteFileRole string
 
 const (
-	remoteFileDocs    remoteFileRole = "docs"
-	remoteFileInfo    remoteFileRole = "info"
-	remoteFileTokens  remoteFileRole = "tokens"
-	remoteFileOffsets remoteFileRole = "offsets"
-	remoteFileIDs     remoteFileRole = "ids"
-	remoteFileLIDs    remoteFileRole = "lids"
-	remoteFileIndex   remoteFileRole = "index"
+	remoteFileDocs     remoteFileRole = "docs"
+	remoteFileInfo     remoteFileRole = "info"
+	remoteFileTokens   remoteFileRole = "tokens"
+	remoteFileOffsets  remoteFileRole = "offsets"
+	remoteFileIDs      remoteFileRole = "ids"
+	remoteFileLIDs     remoteFileRole = "lids"
+	remoteFileIndex    remoteFileRole = "index"
+	remoteFileSkipmask remoteFileRole = "skipmask"
 )
 
 var (
@@ -47,28 +52,82 @@ var (
 	}
 )
 
-type remoteManifestFile struct {
+// RemoteFileRef is a reference to a remote storage object backing a fraction file.
+type RemoteFileRef struct {
 	Key  string `json:"key"`
 	Size int64  `json:"size"`
 }
 
 type remoteManifest struct {
-	Version uint32                                `json:"version"`
-	Info    *frac.Info                            `json:"info"`
-	Files   map[remoteFileRole]remoteManifestFile `json:"files"`
+	Version uint32                           `json:"version"`
+	Info    *frac.Info                       `json:"info"`
+	Files   map[remoteFileRole]RemoteFileRef `json:"files"`
 }
 
-func newRemoteManifest(info *frac.Info, files map[remoteFileRole]storage.ImmutableFile) (*remoteManifest, error) {
-	if info == nil {
-		return nil, errors.New("remote manifest info is nil")
+// LoadRemoteManifest reads and validates the committed remote manifest of the fraction.
+func LoadRemoteManifest(baseFileName string) (*frac.Info, error) {
+	data, err := os.ReadFile(baseFileName + consts.RemoteFractionSuffix)
+	if err != nil {
+		return nil, err
+	}
+	if !hasRemoteManifestMagic(data) {
+		return nil, errors.New("unknown local remote fraction metadata format")
 	}
 
-	infoCopy := *info
-	m := &remoteManifest{
-		Version: remoteManifestVersion,
-		Info:    &infoCopy,
-		Files:   make(map[remoteFileRole]remoteManifestFile, len(files)),
+	manifest, err := parseRemoteManifest(data)
+	if err != nil {
+		return nil, err
 	}
+
+	return manifest.Info, nil
+}
+
+// RemoteVersionWriter publishes a new version of a remote fraction step by step.
+// Inherited files stay referenced by their existing objects, only the new files
+// are uploaded.
+type RemoteVersionWriter struct {
+	baseFileName string
+	manifest     *remoteManifest
+	files        map[remoteFileRole]storage.ImmutableFile
+}
+
+func NewRemoteVersionWriter(
+	baseFileName string,
+	info *frac.Info,
+	inherited map[string]RemoteFileRef,
+	files map[string]storage.ImmutableFile,
+) (*RemoteVersionWriter, error) {
+	refs := make(map[remoteFileRole]RemoteFileRef, len(inherited))
+	for suffix, ref := range inherited {
+		role := remoteFileRoleBySuffix(suffix)
+		if role == "" {
+			return nil, fmt.Errorf("unknown fraction file %q", suffix)
+		}
+		refs[role] = ref
+	}
+
+	uploads := make(map[remoteFileRole]storage.ImmutableFile, len(files))
+	for suffix, file := range files {
+		role := remoteFileRoleBySuffix(suffix)
+		if role == "" {
+			return nil, fmt.Errorf("unknown fraction file %q", suffix)
+		}
+		uploads[role] = file
+	}
+
+	return newRemoteVersionWriter(baseFileName, info, refs, uploads)
+}
+
+// newRemoteVersionWriter materializes the manifest of the new version and
+// persists it as the pending remote marker, before any object is uploaded.
+func newRemoteVersionWriter(
+	baseFileName string,
+	info *frac.Info,
+	inherited map[remoteFileRole]RemoteFileRef,
+	files map[remoteFileRole]storage.ImmutableFile,
+) (*RemoteVersionWriter, error) {
+	refs := make(map[remoteFileRole]RemoteFileRef, len(inherited)+len(files))
+	maps.Copy(refs, inherited)
 
 	for role, file := range files {
 		if file == nil {
@@ -78,10 +137,65 @@ func newRemoteManifest(info *frac.Info, files map[remoteFileRole]storage.Immutab
 		if err != nil {
 			return nil, fmt.Errorf("stat remote manifest file %q: %w", role, err)
 		}
-		m.Files[role] = remoteManifestFile{
-			Key:  filepath.Base(file.Name()),
-			Size: stat.Size(),
-		}
+		refs[role] = RemoteFileRef{Key: filepath.Base(file.Name()), Size: stat.Size()}
+	}
+
+	manifest, err := newRemoteManifestFromRefs(info, refs)
+	if err != nil {
+		return nil, err
+	}
+
+	tmp := baseFileName + consts.RemoteFractionTmpSuffix
+	// Persist the prepared manifest in frac._remote before uploading any objects.
+	// Retries recreate it; writeRemoteManifest safely replaces an old hardlink to .info.
+	if err := writeRemoteManifest(tmp, manifest); err != nil {
+		return nil, err
+	}
+
+	return &RemoteVersionWriter{
+		baseFileName: baseFileName,
+		manifest:     manifest,
+		files:        files,
+	}, nil
+}
+
+func (w *RemoteVersionWriter) Upload(ctx context.Context, u storage.Uploader, suffix string) error {
+	role := remoteFileRoleBySuffix(suffix)
+
+	if _, ok := w.files[role]; !ok {
+		return fmt.Errorf("remote version has no %q file", suffix)
+	}
+
+	return w.upload(ctx, u, role)
+}
+
+func (w *RemoteVersionWriter) upload(ctx context.Context, u storage.Uploader, role remoteFileRole) error {
+	file := w.files[role]
+
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+
+	return u.Upload(ctx, w.manifest.Files[role].Key, file)
+}
+
+func (w *RemoteVersionWriter) Publish() error {
+	return util.DurableRenameFile(
+		w.baseFileName+consts.RemoteFractionTmpSuffix,
+		w.baseFileName+consts.RemoteFractionSuffix,
+	)
+}
+
+func newRemoteManifestFromRefs(info *frac.Info, refs map[remoteFileRole]RemoteFileRef) (*remoteManifest, error) {
+	if info == nil {
+		return nil, errors.New("remote manifest info is nil")
+	}
+
+	infoCopy := *info
+	m := &remoteManifest{
+		Version: remoteManifestVersion,
+		Info:    &infoCopy,
+		Files:   refs,
 	}
 
 	m.normalizeInfo()
@@ -89,7 +203,7 @@ func newRemoteManifest(info *frac.Info, files map[remoteFileRole]storage.Immutab
 	return m, nil
 }
 
-func (m *remoteManifest) fileByRole(role remoteFileRole) (remoteManifestFile, bool) {
+func (m *remoteManifest) fileByRole(role remoteFileRole) (RemoteFileRef, bool) {
 	file, ok := m.Files[role]
 	return file, ok
 }
@@ -109,20 +223,23 @@ func (m *remoteManifest) normalizeInfo() {
 
 	if m.Info.BinaryDataVer < config.BinaryDataV3 {
 		m.Info.IndexOnDisk = uint64(m.Files[remoteFileIndex].Size)
-		return
+	} else {
+		info := m.Files[remoteFileInfo]
+		m.Info.InfoOnDisk = uint64(info.Size)
+		m.Info.IndexOnDisk = m.Info.InfoOnDisk
+
+		for _, role := range []remoteFileRole{
+			remoteFileTokens,
+			remoteFileOffsets,
+			remoteFileIDs,
+			remoteFileLIDs,
+		} {
+			m.Info.IndexOnDisk += uint64(m.Files[role].Size)
+		}
 	}
 
-	info := m.Files[remoteFileInfo]
-	m.Info.InfoOnDisk = uint64(info.Size)
-	m.Info.IndexOnDisk = m.Info.InfoOnDisk
-
-	for _, role := range []remoteFileRole{
-		remoteFileTokens,
-		remoteFileOffsets,
-		remoteFileIDs,
-		remoteFileLIDs,
-	} {
-		m.Info.IndexOnDisk += uint64(m.Files[role].Size)
+	if skipMask, ok := m.fileByRole(remoteFileSkipmask); ok {
+		m.Info.IndexOnDisk += uint64(skipMask.Size)
 	}
 }
 
@@ -148,13 +265,18 @@ func (m *remoteManifest) validate() error {
 	}
 
 	required := m.requiredFiles()
-	if len(m.Files) != len(required) {
-		return fmt.Errorf("remote manifest contains %d files, expected %d", len(m.Files), len(required))
+
+	_, hasSkipMask := m.fileByRole(remoteFileSkipmask)
+	switch {
+	case hasSkipMask && len(m.Info.SkipMasks) == 0:
+		return fmt.Errorf("remote manifest file %q is not allowed: fraction info has no skip mask records", remoteFileSkipmask)
+	case !hasSkipMask && len(m.Info.SkipMasks) > 0:
+		return fmt.Errorf("remote manifest is missing %q role: fraction info has skip mask records", remoteFileSkipmask)
 	}
 
 	seenKeys := make(map[string]struct{}, len(m.Files))
 	for role, file := range m.Files {
-		if _, ok := required[role]; !ok {
+		if _, ok := required[role]; !ok && role != remoteFileSkipmask {
 			return fmt.Errorf("remote manifest file role %q is not allowed", role)
 		}
 		if file.Key == "" {

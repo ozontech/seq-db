@@ -55,8 +55,12 @@ func (e *Executor) compact(t task) (*sealed.PreloadedData, error) {
 	)
 
 	for _, f := range t.replacement.Fractions() {
+		src, err := sealed.NewSealedSource(f)
+		if err != nil {
+			return nil, err
+		}
 		names = append(names, f.Info().Name())
-		srcs = append(srcs, sealed.NewSealedSource(f))
+		srcs = append(srcs, src)
 
 		compactionBytesTotal.
 			WithLabelValues(t.bucketSize).

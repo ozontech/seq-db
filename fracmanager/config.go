@@ -92,16 +92,25 @@ func FillConfigWithDefault(config *Config) *Config {
 		config.SortCacheSize = config.FracSize * SdocsCacheSizeMultiplier
 	}
 
+	// The threshold is derived here, before background workers start: the
+	// maintenance reads it concurrently with the copying of the config.
+	config.suspendThreshold = calcSuspendThreshold(config)
+
 	return config
 }
 
 func (cfg *Config) SuspendThreshold() uint64 {
 	if cfg.suspendThreshold == 0 {
-		cfg.suspendThreshold = cfg.TotalSize
-		cfg.suspendThreshold += cfg.TotalSize / 100 // small buffer
-		if cfg.OffloadingEnabled {
-			cfg.suspendThreshold += cfg.OffloadingQueueSize // offloading queue size
-		}
+		cfg.suspendThreshold = calcSuspendThreshold(cfg)
 	}
 	return cfg.suspendThreshold
+}
+
+func calcSuspendThreshold(cfg *Config) uint64 {
+	threshold := cfg.TotalSize
+	threshold += cfg.TotalSize / 100 // small buffer
+	if cfg.OffloadingEnabled {
+		threshold += cfg.OffloadingQueueSize // offloading queue size
+	}
+	return threshold
 }
