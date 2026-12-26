@@ -22,11 +22,12 @@ import (
 type fractionRegistry struct {
 	mu sync.RWMutex // main mutex for protecting registry state
 
-	sealing    map[string]*syncAppender                 // fractions being sealed (0-5 typical)
-	sealed     PartitionedCollection[*refCountedSealed] // local sealed fractions (can be thousands)
-	replacing  map[string]*refCountedSealed             // fractions being replaced
-	offloading PartitionedCollection[*refCountedSealed] // fractions being offloaded (0-5 typical)
-	remotes    PartitionedCollection[*refCountedRemote] // offloaded fractions (can be thousands)
+	sealing         map[string]*syncAppender                 // fractions being sealed (0-5 typical)
+	sealed          PartitionedCollection[*refCountedSealed] // local sealed fractions (can be thousands)
+	replacing       map[string]*refCountedSealed             // fractions being replaced
+	replacingRemote map[string]*refCountedRemote             // remote fractions being replaced
+	offloading      PartitionedCollection[*refCountedSealed] // fractions being offloaded (0-5 typical)
+	remotes         PartitionedCollection[*refCountedRemote] // offloaded fractions (can be thousands)
 
 	stats  registryStats // size statistics for monitoring
 	epochs epochTracker
@@ -61,11 +62,12 @@ func NewFractionRegistry(
 		sappender: &syncAppender{refCountedActive: refCountedActive{Active: a}},
 		epochs:    epochs,
 
-		sealing:    map[string]*syncAppender{},
-		sealed:     NewPartitionedCollection(func(rcs *refCountedSealed) uint64 { return creationTime(rcs) }),
-		replacing:  map[string]*refCountedSealed{},
-		offloading: NewPartitionedCollection(func(rcs *refCountedSealed) uint64 { return lastDocTime(rcs) }),
-		remotes:    NewPartitionedCollection(func(rcr *refCountedRemote) uint64 { return lastDocTime(rcr) }),
+		sealing:         map[string]*syncAppender{},
+		sealed:          NewPartitionedCollection(func(rcs *refCountedSealed) uint64 { return creationTime(rcs) }),
+		replacing:       map[string]*refCountedSealed{},
+		replacingRemote: map[string]*refCountedRemote{},
+		offloading:      NewPartitionedCollection(func(rcs *refCountedSealed) uint64 { return lastDocTime(rcs) }),
+		remotes:         NewPartitionedCollection(func(rcr *refCountedRemote) uint64 { return lastDocTime(rcr) }),
 	}
 
 	// initialize local sealed fractions
@@ -307,6 +309,9 @@ func (r *fractionRegistry) fractionSizes() []uint64 {
 	}
 	for _, s := range r.replacing {
 		sizes = append(sizes, s.Info().FullSize())
+	}
+	for _, f := range r.replacingRemote {
+		sizes = append(sizes, f.Info().FullSize())
 	}
 	for s := range r.offloading.All() {
 		sizes = append(sizes, s.Info().FullSize())
@@ -551,48 +556,98 @@ func (r *fractionRegistry) sealedSnapshot() []*sealed.Sealed {
 	return result
 }
 
-func (r *fractionRegistry) acquireHeadByDataID(dataID string) (frac.Fraction, func(), bool) {
+func (r *fractionRegistry) acquireHeadByDataID(dataID string) (frac.Fraction, func(), error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	head := r.headForDataIDLocked(dataID)
 	if head == nil {
-		return nil, nil, false
+		return nil, nil, fmt.Errorf("%w %q", ErrNoFractionForDataID, dataID)
+	}
+
+	name := head.Info().Name()
+	if _, offloading := r.offloading.Get(name); offloading {
+		return nil, nil, fmt.Errorf("%w %q", ErrFractionIsOffloading, dataID)
 	}
 
 	r.muSnapshot.RLock()
 	defer r.muSnapshot.RUnlock()
 
-	return r.snapshot.AcquireOne(head.Info().Name())
+	f, release, ok := r.snapshot.AcquireOne(name)
+	if !ok {
+		return nil, nil, fmt.Errorf("%w %q", ErrNoFractionForDataID, dataID)
+	}
+
+	return f, release, nil
 }
 
-func (r *fractionRegistry) headForDataID(dataID string) *sealed.Sealed {
+// fractionSnapshot returns all sealed, offloading and remote fractions,
+// including those being replaced. Active and sealing fractions are excluded.
+func (r *fractionRegistry) fractionSnapshot() []frac.Fraction {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	result := make([]frac.Fraction, 0,
+		r.sealed.Len()+len(r.replacing)+len(r.replacingRemote)+r.offloading.Len()+r.remotes.Len())
+
+	for s := range r.sealed.All() {
+		result = append(result, s)
+	}
+	for _, s := range r.replacing {
+		result = append(result, s)
+	}
+	for _, f := range r.replacingRemote {
+		result = append(result, f)
+	}
+	for s := range r.offloading.All() {
+		result = append(result, s)
+	}
+	for f := range r.remotes.All() {
+		result = append(result, f)
+	}
+
+	return result
+}
+
+// headForDataID returns the fraction with the highest Version of the given
+// DataID among sealed, replacing, offloading and remote fractions, or nil if
+// the DataID has no such fraction.
+func (r *fractionRegistry) headForDataID(dataID string) frac.Fraction {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	return r.headForDataIDLocked(dataID)
 }
 
-func (r *fractionRegistry) headForDataIDLocked(dataID string) *sealed.Sealed {
-	var head *sealed.Sealed
-	for f := range r.sealed.All() {
-		head = newerHeadForDataID(head, f, dataID)
-	}
-	for _, f := range r.replacing {
-		head = newerHeadForDataID(head, f, dataID)
+func (r *fractionRegistry) headForDataIDLocked(dataID string) frac.Fraction {
+	var head frac.Fraction
+
+	consider := func(f frac.Fraction) {
+		info := f.Info()
+		if info.DataID != dataID {
+			return
+		}
+		if head == nil || info.Version > head.Info().Version {
+			head = f
+		}
 	}
 
-	return head
-}
+	for s := range r.sealed.All() {
+		consider(s.Sealed)
+	}
+	for _, s := range r.replacing {
+		consider(s.Sealed)
+	}
+	for _, f := range r.replacingRemote {
+		consider(f.Remote)
+	}
+	for s := range r.offloading.All() {
+		consider(s.Sealed)
+	}
+	for f := range r.remotes.All() {
+		consider(f.Remote)
+	}
 
-func newerHeadForDataID(head *sealed.Sealed, f *refCountedSealed, dataID string) *sealed.Sealed {
-	info := f.Info()
-	if info.DataID != dataID {
-		return head
-	}
-	if head == nil || info.Version > head.Info().Version {
-		return f.Sealed
-	}
 	return head
 }
 
@@ -650,10 +705,59 @@ func (r *fractionRegistry) claimForReplacement(names []string) ([]*refCountedSea
 	return claimed, nil
 }
 
+func (r *fractionRegistry) claimRemoteForReplacement(name string) (*refCountedRemote, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	f, ok := r.remotes.Get(name)
+	if !ok {
+		return nil, fmt.Errorf("fraction %q is not available for replacement", name)
+	}
+
+	r.remotes.Del(name)
+	r.replacingRemote[name] = f
+
+	return f, nil
+}
+
+func (r *fractionRegistry) releaseRemoteReplacement(f *refCountedRemote) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	info := f.Info()
+
+	if _, ok := r.replacingRemote[info.Name()]; !ok {
+		panic("BUG: fraction state was changed during replacement")
+	}
+
+	delete(r.replacingRemote, info.Name())
+	r.remotes.Add(info.Name(), f)
+}
+
+func (r *fractionRegistry) replaceWithRemote(produced *sealed.Remote, consumed *refCountedRemote) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	info := consumed.Info()
+
+	if _, ok := r.replacingRemote[info.Name()]; !ok {
+		panic("BUG: fraction state was changed during replacement")
+	}
+
+	delete(r.replacingRemote, info.Name())
+	r.stats.remotes.Sub(info)
+
+	info = produced.Info()
+	r.stats.remotes.Add(info)
+	r.remotes.Add(info.Name(), &refCountedRemote{Remote: produced})
+
+	r.rebuildSnapshot()
+}
+
 // rebuildSnapshot reconstructs the all fractions list
 func (r *fractionRegistry) rebuildSnapshot() {
-	capacity := r.remotes.Len() + r.offloading.Len() +
-		r.sealed.Len() + len(r.replacing) + len(r.sealing) + 1
+	capacity := r.remotes.Len() + r.offloading.Len() + r.sealed.Len() +
+		len(r.replacing) + len(r.replacingRemote) + len(r.sealing) + 1
 
 	// allocate extra capacity to accommodate appender rotation that may occur during snapshot lifetime
 	all := newFractionsSnapshot(capacity + 1)
@@ -672,6 +776,10 @@ func (r *fractionRegistry) rebuildSnapshot() {
 
 	for _, c := range r.replacing {
 		all.AddSealed(c)
+	}
+
+	for _, f := range r.replacingRemote {
+		all.AddRemote(f)
 	}
 
 	for _, a := range r.sealing {

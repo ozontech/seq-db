@@ -3,7 +3,9 @@ package fracmanager
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ozontech/seq-db/consts"
+	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/frac/sealed"
 	"github.com/ozontech/seq-db/storage/s3"
 )
@@ -212,4 +215,63 @@ func TestRemoteCleanerStopsWithReaders(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("cleaner is blocked by readers")
 	}
+}
+
+func TestRemoteCleanerRetiredVersionNotLoaded(t *testing.T) {
+	s3cli, outage := newOutageS3(t)
+	base := filepath.Join(t.TempDir(), "seq-db-version")
+	name := filepath.Base(base)
+
+	ownedKeys := []string{name + consts.InfoFileSuffix, name + consts.SkipMaskFileSuffix}
+	sharedKey := name + consts.SdocsFileSuffix
+	uploader := s3.NewUploader(s3cli)
+	for _, key := range append(append([]string(nil), ownedKeys...), sharedKey) {
+		object, err := os.CreateTemp(t.TempDir(), "object")
+		require.NoError(t, err)
+		_, err = object.WriteString("payload")
+		require.NoError(t, err)
+		_, err = object.Seek(0, io.SeekStart)
+		require.NoError(t, err)
+		require.NoError(t, uploader.Upload(t.Context(), key, object))
+		require.NoError(t, object.Close())
+	}
+
+	marker := base + consts.RemoteFractionRetiredSuffix
+	require.NoError(t, os.WriteFile(marker, nil, defaultFilePermission))
+
+	infoCache := NewFracInfoCache(filepath.Join(t.TempDir(), consts.FracCacheFileSuffix))
+	infoCache.Add(&frac.Info{Path: base})
+	cleaner := newRemoteCleaner(infoCache, time.Millisecond)
+	cleaner.ctx = t.Context()
+	cleaner.Add(&refCountedRemote{Remote: sealed.NewRemoteZombie(t.Context(), base, s3cli)})
+
+	assertObjectExists := func(key string, want bool) {
+		exists, err := s3cli.Exists(t.Context(), key)
+		require.NoError(t, err)
+		assert.Equal(t, want, exists, "object %s", key)
+	}
+
+	outage.removalsDown.Store(true)
+	cleaner.clean()
+
+	assert.Equal(t, 1, cleaner.Size())
+	assert.Equal(t, []string{marker}, mustGlob(t, base+"*"),
+		"the marker must stay until the objects are deleted: it keeps the next start from losing the version")
+	_, cached := cleaner.infoCache.Get(name)
+	assert.True(t, cached)
+	for _, key := range ownedKeys {
+		assertObjectExists(key, true)
+	}
+
+	outage.removalsDown.Store(false)
+	cleaner.clean()
+
+	assert.Zero(t, cleaner.Size())
+	assert.Empty(t, mustGlob(t, base+"*"), "the marker must be removed together with the objects")
+	_, cached = cleaner.infoCache.Get(name)
+	assert.False(t, cached)
+	for _, key := range ownedKeys {
+		assertObjectExists(key, false)
+	}
+	assertObjectExists(sharedKey, true)
 }

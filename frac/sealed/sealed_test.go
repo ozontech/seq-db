@@ -3,6 +3,7 @@ package sealed
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -12,6 +13,20 @@ import (
 	"github.com/ozontech/seq-db/frac/skipmask"
 	"github.com/ozontech/seq-db/seq"
 )
+
+func TestRemoteSkipMaskLIDs(t *testing.T) {
+	t.Parallel()
+
+	r := &Remote{
+		initMu: &sync.RWMutex{},
+		info:   &frac.Info{},
+	}
+
+	got, err := r.SkipMaskLIDs()
+	require.NoError(t, err)
+	require.Empty(t, got)
+	require.Nil(t, r.skipMaskFile, "union must not be requested when fraction has no mask records")
+}
 
 func TestSealedSkipMaskLIDs(t *testing.T) {
 	t.Parallel()
@@ -32,12 +47,11 @@ func TestSealedSkipMaskLIDs(t *testing.T) {
 		{
 			name:      "committed_union_is_missing",
 			skipMasks: map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete},
-			wantErr:   "is missing",
+			wantErr:   "open skip mask file",
 		},
 		{
-			name:    "union_without_records",
-			write:   true,
-			wantErr: "has no records in fraction info",
+			name:  "union_without_records_is_ignored",
+			write: true,
 		},
 		{
 			name:      "committed_union",
@@ -59,11 +73,16 @@ func TestSealedSkipMaskLIDs(t *testing.T) {
 			}
 
 			f := &Sealed{
+				initMu:       &sync.RWMutex{},
 				BaseFileName: basePath,
 				info:         &frac.Info{SkipMasks: tc.skipMasks},
 			}
 
 			got, err := f.SkipMaskLIDs()
+
+			if f.skipMaskFile != nil {
+				require.NoError(t, f.skipMaskFile.Close())
+			}
 
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)

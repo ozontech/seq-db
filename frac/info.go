@@ -69,9 +69,6 @@ type Info struct {
 	// Version grows monotonically within DataID. Zero means a legacy fraction
 	// without version metadata.
 	Version uint64 `json:"version,omitempty"`
-	// ParentVersionID refers to the previous version of the same DataID and is
-	// empty for lineage roots.
-	ParentVersionID string `json:"parent_version_id,omitempty"`
 	// SkipMasks holds the state of each mask rule by mask ID. A missing record
 	// is equivalent to pending.
 	SkipMasks map[string]SkipMaskState `json:"skip_masks,omitempty"`

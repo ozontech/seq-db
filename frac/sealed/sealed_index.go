@@ -88,11 +88,6 @@ func (dp *sealedDataProvider) getSearchIndex() *sealedSearchIndex {
 }
 
 func (dp *sealedDataProvider) release() {
-	if dp.skipMaskLoader != nil {
-		if err := dp.skipMaskLoader.Release(); err != nil {
-			logger.Error("can't release skip mask loader", zap.Error(err))
-		}
-	}
 	dp.idsProvider.Release()
 }
 
@@ -546,9 +541,9 @@ type sealedSearchIndex struct {
 	skipMaskLoader *skipmask.Loader
 }
 
-func (si *sealedSearchIndex) GetSkipLIDs(minLID, maxLID uint32, reverse bool) (node.Node, bool, func() error, error) {
+func (si *sealedSearchIndex) GetSkipLIDs(minLID, maxLID uint32, reverse bool) (node.Node, bool) {
 	if si.skipMaskLoader == nil {
-		return node.NewStatic(nil, !reverse), false, func() error { return nil }, nil
+		return node.NewStatic(nil, !reverse), false
 	}
 
 	var skipLIDs node.Node
@@ -558,5 +553,5 @@ func (si *sealedSearchIndex) GetSkipLIDs(minLID, maxLID uint32, reverse bool) (n
 		skipLIDs = (*skipmask.IteratorAsc)(skipmask.NewIterator(si.skipMaskLoader, minLID, maxLID))
 	}
 
-	return skipLIDs, true, si.skipMaskLoader.Release, nil
+	return skipLIDs, true
 }

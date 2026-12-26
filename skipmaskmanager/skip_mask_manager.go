@@ -13,7 +13,6 @@ import (
 
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/frac/processor"
-	"github.com/ozontech/seq-db/frac/sealed"
 	"github.com/ozontech/seq-db/fracmanager"
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/seq"
@@ -29,7 +28,7 @@ type MappingProvider interface {
 }
 
 type skipMaskCommitter interface {
-	AcquireFractionByDataID(dataID string) (_ frac.Fraction, release func(), ok bool)
+	AcquireFractionByDataID(dataID string) (_ frac.Fraction, release func(), _ error)
 	CommitSkipMask(dataID, maskID string, candidate []seq.LID) error
 }
 
@@ -123,7 +122,7 @@ func New(
 //   - Begins asynchronous processing of the queue
 //
 // This method must be called before using the manager.
-func (smm *SkipMaskManager) Start(committer skipMaskCommitter, fractions []*sealed.Sealed) error {
+func (smm *SkipMaskManager) Start(committer skipMaskCommitter, fractions []frac.Fraction) error {
 	mapping := smm.mp.GetMapping()
 	for _, sm := range smm.skipMasks {
 		if err := sm.parseAST(mapping); err != nil {
@@ -220,9 +219,9 @@ func (smm *SkipMaskManager) worker() {
 }
 
 func (smm *SkipMaskManager) processTask(ctx context.Context, task maskTask) error {
-	f, release, ok := smm.committer.AcquireFractionByDataID(task.dataID)
-	if !ok {
-		return fmt.Errorf("%w %q", fracmanager.ErrNoSealedFractionForDataID, task.dataID)
+	f, release, err := smm.committer.AcquireFractionByDataID(task.dataID)
+	if err != nil {
+		return err
 	}
 
 	if f.Info().SkipMasks[task.maskID] == frac.SkipMaskComplete {
@@ -342,7 +341,7 @@ func (smm *SkipMaskManager) finish(task maskTask, err error) {
 	case err == nil:
 		delete(smm.pending, task)
 		tasks.WithLabelValues("committed").Inc()
-	case errors.Is(err, fracmanager.ErrNoSealedFractionForDataID):
+	case errors.Is(err, fracmanager.ErrNoFractionForDataID):
 		logger.Info("skip mask task is dropped, fraction is gone",
 			zap.String("data_id", task.dataID),
 			zap.String("mask_id", task.maskID),
@@ -350,11 +349,24 @@ func (smm *SkipMaskManager) finish(task maskTask, err error) {
 		)
 		delete(smm.pending, task)
 		tasks.WithLabelValues("dropped").Inc()
+	case errors.Is(err, fracmanager.ErrLegacyRemoteFraction),
+		errors.Is(err, fracmanager.ErrRemoteStorageNotConfigured):
+		logger.Warn("skip mask task is dropped, fraction can't be masked",
+			zap.String("data_id", task.dataID),
+			zap.String("mask_id", task.maskID),
+			zap.Error(err),
+		)
+		delete(smm.pending, task)
+		tasks.WithLabelValues("unsupported").Inc()
+	case errors.Is(err, fracmanager.ErrFractionIsOffloading):
+		smm.reschedule(task)
+
+		logger.Info("skip mask task is waiting for fraction offloading",
+			zap.String("data_id", task.dataID),
+			zap.String("mask_id", task.maskID),
+		)
 	default:
-		state := smm.pending[task]
-		state.attempts++
-		state.nextAt = smm.now().Add(smm.backoff(state.attempts))
-		smm.pending[task] = state
+		state := smm.reschedule(task)
 
 		logger.Warn("skip mask task failed, retrying",
 			zap.String("data_id", task.dataID),
@@ -367,6 +379,16 @@ func (smm *SkipMaskManager) finish(task maskTask, err error) {
 	}
 
 	inProgress.Set(float64(len(smm.pending)))
+}
+
+// reschedule moves the task to its next attempt. Must be called under smm.mu.
+func (smm *SkipMaskManager) reschedule(task maskTask) maskTaskState {
+	state := smm.pending[task]
+	state.attempts++
+	state.nextAt = smm.now().Add(smm.backoff(state.attempts))
+	smm.pending[task] = state
+
+	return state
 }
 
 func (smm *SkipMaskManager) waitWake(wait time.Duration) {

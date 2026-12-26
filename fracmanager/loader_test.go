@@ -560,6 +560,34 @@ func TestLoadRemote_Legacy(t *testing.T) {
 	require.NotNil(t, remote)
 	assert.True(t, remote.IsSingleIndex(), "should be legacy")
 }
+func TestDiscover_RetiredRemote(t *testing.T) {
+	fp, loader, tearDown := setupLoaderTest(t, nil)
+	defer tearDown()
+
+	a := fp.CreateActive()
+	appendDocsToActive(t, a, 10)
+	s, err := fp.Seal(a)
+	require.NoError(t, err)
+
+	r, err := fp.Offload(t.Context(), s)
+	require.NoError(t, err)
+
+	// A version replaced by another one: only the retired marker is left.
+	basePath := r.BaseFileName
+	require.NoError(t, os.Rename(basePath+consts.RemoteFractionSuffix, basePath+consts.RemoteFractionRetiredSuffix))
+
+	actives, locals, remotes, remotesRemoving, err := loader.discover(t.Context())
+	require.NoError(t, err)
+
+	assert.Empty(t, actives, "no active fractions expected")
+	assert.Empty(t, locals, "no local fractions expected")
+	assert.Empty(t, remotes, "retired version must not be loaded")
+	require.Len(t, remotesRemoving, 1, "retired version must be scheduled for remote deletion")
+	assert.Equal(t, filepath.Base(basePath), remotesRemoving[0].Info().Name())
+
+	_, statErr := os.Stat(basePath + consts.RemoteFractionRetiredSuffix)
+	assert.NoError(t, statErr, "retired marker must survive discovery")
+}
 
 // TestDiscover_ZombieRemote verifies recovery of an interrupted offloading:
 // ._remote without .remote and without local files is a remote zombie - it

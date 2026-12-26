@@ -196,7 +196,9 @@ func NewTestingEnv(cfg *TestingEnvConfig) *TestingEnv {
 		cfg.Mapping = seq.TestMapping
 	}
 
-	if cfg.FracManagerConfig != nil && cfg.FracManagerConfig.OffloadingEnabled {
+	if cfg.FracManagerConfig != nil && cfg.FracManagerConfig.OffloadingEnabled && cfg.S3Cli == nil {
+		// A fresh bucket is created unless the environment reuses the storage
+		// of the previous one: offloaded fractions must stay reachable.
 		cli, err := seqs3.NewClient(
 			"http://localhost:9000/",
 			"minioadmin", "minioadmin",

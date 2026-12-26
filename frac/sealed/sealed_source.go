@@ -34,8 +34,10 @@ type SealedSource struct {
 	tokenTableLoader *token.TableLoader
 }
 
-func NewSealedSource(f *Sealed) *SealedSource {
-	f.init(true)
+func NewSealedSource(f *Sealed) (*SealedSource, error) {
+	if err := f.init(true); err != nil {
+		return nil, err
+	}
 
 	ir := f.indexReaders()
 	s := &SealedSource{
@@ -67,7 +69,7 @@ func NewSealedSource(f *Sealed) *SealedSource {
 		f.IsSingleIndex(), &s.tokenReader, cache.NewScan[token.Table](),
 	)
 
-	return s
+	return s, nil
 }
 
 func (s *SealedSource) Info() *frac.Info {

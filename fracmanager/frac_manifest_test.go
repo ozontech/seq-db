@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -354,6 +355,223 @@ func TestSkipMaskTmpFileRemovedOnLoad(t *testing.T) {
 	require.Len(t, manifests, 1)
 	require.Equal(t, fracStageSealed, manifests[0].Stage())
 	require.NoFileExists(t, base+consts.SkipMaskTmpFileSuffix)
+}
+
+func TestCleanupRemoteFracRemovesLocalSkipMask(t *testing.T) {
+	base := filepath.Join(t.TempDir(), fileBasePattern+"remote")
+
+	for _, suffix := range []string{consts.RemoteFractionSuffix, consts.SkipMaskFileSuffix} {
+		require.NoError(t, os.WriteFile(base+suffix, nil, defaultFilePermission))
+	}
+
+	manifests, err := analyzeFiles([]string{
+		base + consts.RemoteFractionSuffix,
+		base + consts.SkipMaskFileSuffix,
+	})
+	require.NoError(t, err)
+	require.Len(t, manifests, 1)
+	require.Equal(t, fracStageRemote, manifests[0].Stage())
+
+	cleanupFrac(manifests[0])
+
+	require.FileExists(t, base+consts.RemoteFractionSuffix)
+	require.NoFileExists(t, base+consts.SkipMaskFileSuffix, "local union must be dropped: remote fraction reads it from remote storage")
+}
+
+func TestRemoteReplacementRecovery(t *testing.T) {
+	const remoteManifest = `SEQR{"version":1,"info":{"name":"seq-db-source"},` +
+		`"files":{"docs":{"key":"seq-db-source.docs","size":1},"index":{"key":"seq-db-source.index","size":1}}}`
+
+	tests := []struct {
+		name    string
+		output  []string // suffixes of the produced fraction remote markers
+		corrupt bool     // produced remote manifest or marker is unreadable
+		plan    string   // "", "valid" or "corrupt"
+		source  string   // suffix of the source remote marker before the recovery
+		loaded  []string // base names of the fractions left for loading
+		retired []string // base names of the versions left for the remote cleaner
+		kept    []string // suffixes of the produced fraction left on disk besides the retired marker
+		marker  string   // suffix of the source remote marker after the recovery
+	}{
+		{
+			name:   "plan_only",
+			plan:   "valid",
+			source: consts.RemoteFractionSuffix,
+			loaded: []string{"seq-db-source"},
+			marker: consts.RemoteFractionSuffix,
+		},
+		{
+			name:    "pending_manifest",
+			output:  []string{consts.RemoteFractionTmpSuffix},
+			plan:    "valid",
+			source:  consts.RemoteFractionSuffix,
+			loaded:  []string{"seq-db-source"},
+			retired: []string{"seq-db-produced"},
+			marker:  consts.RemoteFractionSuffix,
+		},
+		{
+			name:    "published",
+			output:  []string{consts.RemoteFractionSuffix},
+			plan:    "valid",
+			source:  consts.RemoteFractionSuffix,
+			loaded:  []string{"seq-db-produced"},
+			retired: []string{"seq-db-source"},
+			kept:    []string{consts.RemoteFractionSuffix},
+			marker:  consts.RemoteFractionRetiredSuffix,
+		},
+		{
+			name:    "published_retired_source",
+			output:  []string{consts.RemoteFractionSuffix},
+			plan:    "valid",
+			source:  consts.RemoteFractionRetiredSuffix,
+			loaded:  []string{"seq-db-produced"},
+			retired: []string{"seq-db-source"},
+			kept:    []string{consts.RemoteFractionSuffix},
+			marker:  consts.RemoteFractionRetiredSuffix,
+		},
+		{
+			// The source predates remote manifests and has no local file: there
+			// is nothing to mark, the version leaves no trace on disk.
+			name:   "published_source_without_local_files",
+			output: []string{consts.RemoteFractionSuffix},
+			plan:   "valid",
+			loaded: []string{"seq-db-produced"},
+			kept:   []string{consts.RemoteFractionSuffix},
+		},
+		{
+			// The published output is being deleted as a whole fraction.
+			name:    "deleting_output",
+			output:  []string{consts.RemoteFractionDeletingSuffix},
+			plan:    "valid",
+			source:  consts.RemoteFractionSuffix,
+			loaded:  []string{"seq-db-produced"},
+			retired: []string{"seq-db-source"},
+			kept:    []string{consts.RemoteFractionDeletingSuffix},
+			marker:  consts.RemoteFractionRetiredSuffix,
+		},
+		{
+			name:   "deleting_output_without_source",
+			output: []string{consts.RemoteFractionDeletingSuffix},
+			plan:   "valid",
+			loaded: []string{"seq-db-produced"},
+			kept:   []string{consts.RemoteFractionDeletingSuffix},
+		},
+		{
+			// The rollback was interrupted after the version had been marked,
+			// but before its plan was removed.
+			name:    "rolled_back_with_plan",
+			output:  []string{consts.RemoteFractionRetiredSuffix},
+			plan:    "valid",
+			source:  consts.RemoteFractionSuffix,
+			loaded:  []string{"seq-db-source"},
+			retired: []string{"seq-db-produced"},
+			marker:  consts.RemoteFractionSuffix,
+		},
+		{
+			name:    "rolled_back_with_plan_and_pending_manifest",
+			output:  []string{consts.RemoteFractionTmpSuffix, consts.RemoteFractionRetiredSuffix},
+			plan:    "valid",
+			source:  consts.RemoteFractionSuffix,
+			loaded:  []string{"seq-db-source"},
+			retired: []string{"seq-db-produced"},
+			marker:  consts.RemoteFractionSuffix,
+		},
+		{
+			name:    "corrupt_manifest",
+			output:  []string{consts.RemoteFractionSuffix},
+			corrupt: true,
+			plan:    "valid",
+			source:  consts.RemoteFractionSuffix,
+			loaded:  []string{"seq-db-source"},
+			retired: []string{"seq-db-produced"},
+			marker:  consts.RemoteFractionSuffix,
+		},
+		{
+			name:    "corrupt_plan",
+			output:  []string{consts.RemoteFractionSuffix},
+			plan:    "corrupt",
+			source:  consts.RemoteFractionSuffix,
+			loaded:  []string{"seq-db-source"},
+			retired: []string{"seq-db-produced"},
+			marker:  consts.RemoteFractionSuffix,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			source := filepath.Join(dir, "seq-db-source")
+			produced := filepath.Join(dir, "seq-db-produced")
+
+			files := make([]string, 0, 4)
+			if tt.source != "" {
+				require.NoError(t, os.WriteFile(source+tt.source, []byte(remoteManifest), defaultFilePermission))
+				files = append(files, source+tt.source)
+
+				require.NoError(t, os.WriteFile(source+consts.TokenFileSuffix, []byte("x"), defaultFilePermission))
+				files = append(files, source+consts.TokenFileSuffix)
+			}
+			if tt.plan != "" {
+				plan := `{"participants":["seq-db-source"]}`
+				if tt.plan == "corrupt" {
+					plan = "{"
+				}
+				require.NoError(t, os.WriteFile(produced+consts.ReplacementPlan, []byte(plan), defaultFilePermission))
+				files = append(files, produced+consts.ReplacementPlan)
+			}
+			for _, suffix := range tt.output {
+				data := []byte(remoteManifest)
+				if tt.corrupt {
+					data = []byte("SEQR{")
+				}
+				require.NoError(t, os.WriteFile(produced+suffix, data, defaultFilePermission))
+				files = append(files, produced+suffix)
+			}
+
+			manifests, err := analyzeFiles(files)
+			require.NoError(t, err)
+
+			var loaded, retired []string
+			for _, m := range manifests {
+				name := filepath.Base(m.basePath)
+				if m.Stage() == fracStageRetiredRemote {
+					retired = append(retired, name)
+					continue
+				}
+				loaded = append(loaded, name)
+			}
+			slices.Sort(loaded)
+			require.Equal(t, tt.loaded, loaded)
+			require.Equal(t, tt.retired, retired)
+
+			// The plan is resolved: the retired markers alone keep their versions from being loaded.
+			require.NoFileExists(t, produced+consts.ReplacementPlan)
+
+			var producedFiles []string
+			for _, f := range mustGlob(t, produced+"*") {
+				producedFiles = append(producedFiles, strings.TrimPrefix(f, produced))
+			}
+			want := append([]string(nil), tt.kept...)
+			if slices.Contains(tt.retired, "seq-db-produced") {
+				// The version is not loaded: its local files are dropped, only
+				// the marker stays until the cleaner deletes the objects.
+				want = append(want, consts.RemoteFractionRetiredSuffix)
+			}
+			require.ElementsMatch(t, want, producedFiles)
+
+			for _, suffix := range []string{
+				consts.RemoteFractionSuffix, consts.RemoteFractionTmpSuffix,
+				consts.RemoteFractionDeletingSuffix, consts.RemoteFractionRetiredSuffix,
+				consts.TokenFileSuffix,
+			} {
+				if suffix == tt.marker {
+					require.FileExists(t, source+suffix, "recovery must leave the source %s marker", suffix)
+				} else {
+					require.NoFileExists(t, source+suffix, "recovery must not leave the source %s marker", suffix)
+				}
+			}
+		})
+	}
 }
 
 func mustGlob(t *testing.T, pattern string) []string {

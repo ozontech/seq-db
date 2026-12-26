@@ -54,13 +54,6 @@ func (c *StoreConfig) setDefaults() error {
 	return nil
 }
 
-func (c *StoreConfig) disableOffloadingWithSkipMasks(hasSkipMasks bool) {
-	if hasSkipMasks && c.FracManager.OffloadingEnabled {
-		logger.Warn("offloading is disabled: masked fractions can't be offloaded while skip masks are configured")
-		c.FracManager.OffloadingEnabled = false
-	}
-}
-
 func NewStore(
 	ctx context.Context,
 	c StoreConfig,
@@ -72,8 +65,6 @@ func NewStore(
 		return nil, err
 	}
 
-	c.disableOffloadingWithSkipMasks(len(skipMaskParams) > 0)
-
 	skipMaskManager, err := skipmaskmanager.New(ctx, c.SkipMaskManagerConfig, skipMaskParams, mappingProvider)
 	if err != nil {
 		return nil, fmt.Errorf("initializing skip mask manager: %w", err)
@@ -84,7 +75,7 @@ func NewStore(
 		return nil, fmt.Errorf("loading fractions error: %w", err)
 	}
 
-	if err := skipMaskManager.Start(fracManager, fracManager.SealedFractionsSnapshot()); err != nil {
+	if err := skipMaskManager.Start(fracManager, fracManager.FractionsSnapshot()); err != nil {
 		skipMaskManager.Stop()
 		stop()
 		return nil, fmt.Errorf("starting skip mask manager: %w", err)

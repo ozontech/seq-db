@@ -147,16 +147,14 @@ func TestInfo_LegacyNormalization(t *testing.T) {
 
 	assert.Equal(t, "test-frac", info.DataID, "legacy fraction should be normalized to DataID = name")
 	assert.Equal(t, uint64(0), info.Version)
-	assert.Empty(t, info.ParentVersionID)
 	assert.Empty(t, info.SkipMasks)
 }
 
 func TestInfo_VersionedMarshalUnmarshal(t *testing.T) {
 	original := &Info{
-		Path:            "seq-db-01JXXXXXXXXXXXXXXX",
-		DataID:          "seq-db-01JAAAAAAAAAAAAAAA",
-		Version:         5,
-		ParentVersionID: "seq-db-01JBBBBBBBBBBBBBBB",
+		Path:    "seq-db-01JXXXXXXXXXXXXXXX",
+		DataID:  "seq-db-01JAAAAAAAAAAAAAAA",
+		Version: 5,
 		SkipMasks: map[string]SkipMaskState{
 			"mask-a": SkipMaskComplete,
 		},
@@ -182,7 +180,7 @@ func TestInfo_LegacyMarshalOmitsVersionFields(t *testing.T) {
 	err = json.Unmarshal(jsonBytes, &jsonMap)
 	require.NoError(t, err)
 
-	for _, key := range []string{"data_id", "version", "parent_version_id", "skip_masks"} {
+	for _, key := range []string{"data_id", "version", "skip_masks"} {
 		_, ok := jsonMap[key]
 		assert.False(t, ok, "legacy info should not contain %q", key)
 	}

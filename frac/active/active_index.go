@@ -192,8 +192,8 @@ type activeSearchIndex struct {
 	*activeTokenIndex
 }
 
-func (si *activeSearchIndex) GetSkipLIDs(_, _ uint32, reverse bool) (node.Node, bool, func() error, error) {
-	return node.NewStatic(nil, !reverse), false, func() error { return nil }, nil
+func (si *activeSearchIndex) GetSkipLIDs(_, _ uint32, reverse bool) (node.Node, bool) {
+	return node.NewStatic(nil, !reverse), false
 }
 
 type activeTokenIndex struct {

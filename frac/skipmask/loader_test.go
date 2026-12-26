@@ -13,6 +13,26 @@ import (
 	"github.com/ozontech/seq-db/seq"
 )
 
+func openMaskFile(t *testing.T, path string) *os.File {
+	t.Helper()
+
+	file, err := os.Open(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, file.Close()) })
+
+	return file
+}
+
+type countingFile struct {
+	*memFile
+	reads int
+}
+
+func (f *countingFile) ReadAt(p []byte, off int64) (int, error) {
+	f.reads++
+	return f.memFile.ReadAt(p, off)
+}
+
 func TestLoader(t *testing.T) {
 	multipleBlocksSize := MaxLIDsBlockLen*3 + 15
 	multipleBlocksLIDs := make([]seq.LID, 0, multipleBlocksSize)
@@ -25,7 +45,7 @@ func TestLoader(t *testing.T) {
 	err := os.WriteFile(filePath, rawSkipMask, 0o644)
 	require.NoError(t, err)
 
-	loader := NewLoader(filePath, cache.NewConcurrentCache[[]BlockHeader](nil, nil))
+	loader := NewLoader(openMaskFile(t, filePath), cache.NewConcurrentCache[[]BlockHeader](nil, nil))
 
 	// test load to []uint32
 	resLIDs := make([]uint32, 0, len(multipleBlocksLIDs))
@@ -37,7 +57,6 @@ func TestLoader(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.Equal(t, lidsToUint32s(multipleBlocksLIDs), resLIDs)
-	require.NoError(t, loader.Release())
 
 	// test load to bitmap
 	bitmap := roaring.New()
@@ -46,7 +65,27 @@ func TestLoader(t *testing.T) {
 	require.Equal(t, lidsToUint32s(multipleBlocksLIDs), bitmap.ToArray())
 }
 
-func TestLoaderReleasesFileOnHeadersError(t *testing.T) {
+func TestLoaderCachesHeadersByFileName(t *testing.T) {
+	payload := MarshalSkipMask(nil, &SkipMaskBinIn{LIDs: []seq.LID{1, 2, 3}})
+	file := &countingFile{memFile: newMemFile("seq-db-test.skipmask", payload)}
+	headersCache := cache.NewConcurrentCache[[]BlockHeader](nil, nil)
+
+	_, err := NewLoader(file, headersCache).GetHeaders()
+	require.NoError(t, err)
+	reads := file.reads
+	require.Positive(t, reads)
+
+	_, err = NewLoader(file, headersCache).GetHeaders()
+	require.NoError(t, err)
+	require.Equal(t, reads, file.reads, "headers must be cached by file name")
+
+	other := &countingFile{memFile: newMemFile("seq-db-other.skipmask", payload)}
+	_, err = NewLoader(other, headersCache).GetHeaders()
+	require.NoError(t, err)
+	require.Positive(t, other.reads, "another file name must not share cached headers")
+}
+
+func TestLoaderGetHeadersCorruptFile(t *testing.T) {
 	valid := MarshalSkipMask(nil, &SkipMaskBinIn{LIDs: []seq.LID{1}})
 
 	tests := []struct {
@@ -68,10 +107,9 @@ func TestLoaderReleasesFileOnHeadersError(t *testing.T) {
 			filePath := filepath.Join(t.TempDir(), "corrupt.skipmask")
 			require.NoError(t, os.WriteFile(filePath, tc.data, 0o644))
 
-			loader := NewLoader(filePath, cache.NewConcurrentCache[[]BlockHeader](nil, nil))
+			loader := NewLoader(openMaskFile(t, filePath), cache.NewConcurrentCache[[]BlockHeader](nil, nil))
 			_, err := loader.GetHeaders()
 			require.Error(t, err)
-			require.Nil(t, loader.file)
 		})
 	}
 }

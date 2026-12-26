@@ -61,7 +61,7 @@ type FieldLIDs interface {
 type searchIndex interface {
 	tokenIndex
 	idsIndex
-	GetSkipLIDs(minLID, maxLID uint32, reverse bool) (node.Node, bool, func() error, error)
+	GetSkipLIDs(minLID, maxLID uint32, reverse bool) (node.Node, bool)
 }
 
 type searchBuffers struct {
@@ -117,21 +117,12 @@ func IndexSearch(
 	var (
 		skipLIDs    node.Node
 		hasSkipLIDs bool
-		release     = func() error { return nil }
 	)
 	if !params.IgnoreSkipMasks {
 		m = sw.Start("get_skip_lids")
-		var rel func() error
-		skipLIDs, hasSkipLIDs, rel, err = index.GetSkipLIDs(minLID, maxLID, params.Order.IsReverse())
-		release = rel
+		skipLIDs, hasSkipLIDs = index.GetSkipLIDs(minLID, maxLID, params.Order.IsReverse())
 		m.Stop()
-		if err != nil {
-			return nil, err
-		}
 	}
-	defer func() {
-		err = errors.Join(err, release())
-	}()
 
 	m = sw.Start("build_batch_eval_tree")
 	// TODO(cheb0) skipmasks block batched execution

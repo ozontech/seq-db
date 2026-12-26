@@ -46,6 +46,8 @@ type Sealed struct {
 
 	legacyFile *os.File
 
+	skipMaskFile *os.File
+
 	blocksData BlocksData
 	indexCache *IndexCache
 
@@ -258,15 +260,19 @@ func (f *Sealed) tryLoadLegacyInfo() {
 	}
 }
 
-func (f *Sealed) init(full bool) {
+func (f *Sealed) init(full bool) error {
 	f.initMu.Lock()
 	defer f.initMu.Unlock()
 
 	f.openDocs()
 	f.openIndex()
 
+	if err := f.openSkipMask(); err != nil {
+		return err
+	}
+
 	if f.isInited || !full {
-		return
+		return nil
 	}
 
 	if f.IsSingleIndex() {
@@ -279,19 +285,41 @@ func (f *Sealed) init(full bool) {
 		)
 
 		f.isInited = true
-		return
+		return nil
 	}
 
 	(&Loader{}).Load(&f.blocksData, f.info, f.indexReaders())
 	f.isInited = true
+
+	return nil
+}
+
+func (f *Sealed) openSkipMask() error {
+	if f.skipMaskFile != nil || len(f.info.SkipMasks) == 0 {
+		return nil
+	}
+
+	file, err := os.Open(f.BaseFileName + consts.SkipMaskFileSuffix)
+	if err != nil {
+		return fmt.Errorf("open skip mask file: %w", err)
+	}
+
+	f.skipMaskFile = file
+	return nil
 }
 
 // Offload saves all index files and docs to remote storage.
 func (f *Sealed) Offload(ctx context.Context, u storage.Uploader) error {
-	f.init(false)
+	if err := f.init(false); err != nil {
+		return err
+	}
 
 	files := map[remoteFileRole]storage.ImmutableFile{
 		remoteFileDocs: f.docsFile,
+	}
+
+	if f.skipMaskFile != nil {
+		files[remoteFileSkipmask] = f.skipMaskFile
 	}
 
 	if f.IsSingleIndex() {
@@ -315,38 +343,24 @@ func (f *Sealed) Offload(ctx context.Context, u storage.Uploader) error {
 }
 
 func (f *Sealed) offloadFiles(ctx context.Context, u storage.Uploader, files map[remoteFileRole]storage.ImmutableFile) error {
-	manifest, err := newRemoteManifest(f.info, files)
+	writer, err := newRemoteVersionWriter(f.BaseFileName, f.info, nil, files)
 	if err != nil {
 		return err
 	}
 
-	tmp := f.BaseFileName + consts.RemoteFractionTmpSuffix
-	// Persist the prepared manifest in frac._remote before uploading any objects.
-	// Retries recreate it; writeRemoteManifest safely replaces an old hardlink to .info.
-	if err := writeRemoteManifest(tmp, manifest); err != nil {
-		return err
-	}
-
 	g, gctx := errgroup.WithContext(ctx)
-	for role, manifestFile := range manifest.Files {
-		file := files[role]
-		g.Go(func() error {
-			if _, err := file.Seek(0, io.SeekStart); err != nil {
-				return err
-			}
-			return u.Upload(gctx, manifestFile.Key, file)
-		})
+	for role := range files {
+		g.Go(func() error { return writer.upload(gctx, u, role) })
 	}
 	if err := g.Wait(); err != nil {
 		return err
 	}
 
-	// Rename frac._remote -> frac.remote to commit the completed offload.
-	return util.DurableRenameFile(tmp, f.BaseFileName+consts.RemoteFractionSuffix)
+	return writer.Publish()
 }
 
 func (f *Sealed) Release() {
-	f.init(false)
+	_ = f.init(false)
 
 	indexFiles := []*os.File{
 		f.docsFile,
@@ -354,12 +368,14 @@ func (f *Sealed) Release() {
 		f.offsetsFile,
 		f.idFile,
 		f.lidFile,
+		f.skipMaskFile,
 	}
 
 	if f.IsSingleIndex() {
 		indexFiles = []*os.File{
 			f.docsFile,
 			f.legacyFile,
+			f.skipMaskFile,
 		}
 	}
 
@@ -491,7 +507,9 @@ func (f *Sealed) FindLIDs(ctx context.Context, ids []seq.ID) ([]seq.LID, error) 
 }
 
 func (f *Sealed) createDataProvider(ctx context.Context) (*sealedDataProvider, error) {
-	f.init(true)
+	if err := f.init(true); err != nil {
+		return nil, fmt.Errorf("can't init fraction: %w", err)
+	}
 
 	ir := f.indexReaders()
 	dp := &sealedDataProvider{
@@ -521,10 +539,7 @@ func (f *Sealed) createDataProvider(ctx context.Context) (*sealedDataProvider, e
 	}
 
 	if len(f.info.SkipMasks) > 0 {
-		loader := skipmask.NewLoader(
-			f.BaseFileName+consts.SkipMaskFileSuffix,
-			f.indexCache.SkipMaskHeaders,
-		)
+		loader := skipmask.NewLoader(f.skipMaskFile, f.indexCache.SkipMaskHeaders)
 		if _, err := loader.GetHeaders(); err != nil {
 			return nil, fmt.Errorf("can't load skip mask union: %w", err)
 		}
@@ -538,8 +553,28 @@ func (f *Sealed) Info() *frac.Info {
 	return f.info
 }
 
+// SkipMaskLIDs returns the committed skipmask union of the fraction.
+//
+// The skipmask file is opened lazily, and the method may be called before the
+// first search (e.g. by a skip mask commit), so it calls openSkipMask instead
+// of the full init: docs and index tables are not needed to read the union.
+// openSkipMask runs under initMu, so the file is opened once and does not
+// race with init. The file is read outside the lock: reading it must not
+// hold init, which the searches of the same fraction wait for.
 func (f *Sealed) SkipMaskLIDs() ([]seq.LID, error) {
-	return skipmask.ReadUnion(f.BaseFileName, f.info)
+	f.initMu.Lock()
+	err := f.openSkipMask()
+	file := f.skipMaskFile
+	f.initMu.Unlock()
+
+	if err != nil {
+		return nil, err
+	}
+	if file == nil {
+		return nil, nil
+	}
+
+	return skipmask.ReadUnion(file, f.info)
 }
 
 func (f *Sealed) Contains(id seq.MID) bool {
@@ -589,6 +624,24 @@ func (f *Sealed) docsReader() storage.DocsReader {
 	)
 }
 
+// skipMaskSize returns the size of the skip mask union file of the fraction,
+// or zero if the fraction has none.
+func (f *Sealed) skipMaskSize() int64 {
+	st, err := os.Stat(f.BaseFileName + consts.SkipMaskFileSuffix)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0
+	}
+	if err != nil {
+		logger.Fatal(
+			"can't stat skip mask file",
+			zap.String("file", f.BaseFileName+consts.SkipMaskFileSuffix),
+			zap.Error(err),
+		)
+	}
+
+	return st.Size()
+}
+
 // computeIndexOnDisk returns the total on-disk size of index files for a local fraction.
 func (f *Sealed) computeIndexSize() {
 	f.openIndex()
@@ -620,6 +673,8 @@ func (f *Sealed) computeIndexSize() {
 
 		f.info.IndexOnDisk += uint64(st.Size())
 	}
+
+	f.info.IndexOnDisk += uint64(f.skipMaskSize())
 }
 
 func loadInfoLegacy(infoReader storage.IndexReader) (*frac.Info, error) {
