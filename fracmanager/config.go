@@ -10,9 +10,10 @@ import (
 type Config struct {
 	DataDir string
 
-	FracSize  uint64
-	TotalSize uint64
-	CacheSize uint64
+	FracSize                 uint64
+	TotalSize                uint64
+	CacheSize                uint64
+	SkipMaskHeadersCacheSize uint64
 
 	suspendThreshold uint64
 	SealingQueueLen  uint64
@@ -85,6 +86,10 @@ func FillConfigWithDefault(config *Config) *Config {
 	}
 	if config.ReplayWorkers == 0 {
 		config.ReplayWorkers = consts.DefaultReplayWorkers
+	}
+
+	if config.SkipMaskHeadersCacheSize == 0 {
+		config.SkipMaskHeadersCacheSize = defaultSkipMaskHeadersCacheSize
 	}
 
 	if config.Fraction.EnableSortDocs && config.SortCacheSize == 0 {

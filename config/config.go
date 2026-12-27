@@ -390,8 +390,9 @@ type Config struct {
 	Filtering SkipMaskParams `config:"filtering"`
 
 	SkipMaskManager struct {
-		Workers   int              `config:"workers" default:"1"`
-		SkipMasks []SkipMaskParams `config:"skip_masks"`
+		Workers          int              `config:"workers" default:"1"`
+		HeadersCacheSize Bytes            `config:"headers_cache_size" default:"64MiB"`
+		SkipMasks        []SkipMaskParams `config:"skip_masks"`
 	} `config:"skip_mask_manager"`
 
 	// Experimental provides flags

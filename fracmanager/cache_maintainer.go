@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alecthomas/units"
 	"go.uber.org/zap"
 
 	"github.com/ozontech/seq-db/cache"
@@ -28,6 +29,9 @@ const (
 	docsName       = "docblock"
 
 	skipMaskHeadersName = "skipmask_headers"
+	skipMaskLIDsName    = "skipmask_lids"
+
+	defaultSkipMaskHeadersCacheSize = uint64(units.MiB * 64)
 )
 
 type cleanerConf struct {
@@ -36,7 +40,7 @@ type cleanerConf struct {
 	weight    uint64 // or relative size
 }
 
-func cleanerConfig() []cleanerConf {
+func cleanerConfig(skipMaskHeadersCacheSize uint64) []cleanerConf {
 	return []cleanerConf{
 		{
 			layers: []string{indexName},
@@ -67,7 +71,11 @@ func cleanerConfig() []cleanerConf {
 			weight: 8,
 		},
 		{
-			layers: []string{skipMaskHeadersName},
+			layers:    []string{skipMaskHeadersName},
+			sizeLimit: skipMaskHeadersCacheSize,
+		},
+		{
+			layers: []string{skipMaskLIDsName},
 			weight: 1,
 		},
 	}
@@ -125,8 +133,8 @@ func cleanersToLayers(cfg []cleanerConf, cleaners []*cache.Cleaner, metrics *Cac
 	return res
 }
 
-func NewCacheMaintainer(totalCacheSize uint64, metrics *CacheMaintainerMetrics) *CacheMaintainer {
-	config := cleanerConfig()
+func NewCacheMaintainer(totalCacheSize, skipMaskHeadersCacheSize uint64, metrics *CacheMaintainerMetrics) *CacheMaintainer {
+	config := cleanerConfig(skipMaskHeadersCacheSize)
 	cleaners, labels := createCleaners(config, totalCacheSize, metrics)
 	return &CacheMaintainer{
 		cleanerLabels: labels,
@@ -166,6 +174,7 @@ func (cm *CacheMaintainer) CreateIndexCache() *sealed.IndexCache {
 		ExprTIDs: newCache[sealed.ExprTIDs](cm, exprTIDsName),
 
 		SkipMaskHeaders: newCache[[]skipmask.BlockHeader](cm, skipMaskHeadersName),
+		SkipMaskLIDs:    newCache[[]uint32](cm, skipMaskLIDsName),
 	}
 }
 

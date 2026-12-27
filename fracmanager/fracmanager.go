@@ -46,7 +46,7 @@ func New(ctx context.Context, cfg *Config, s3cli *s3.Client) (*FracManager, func
 
 	readLimiter := storage.NewReadLimiter(config.ReaderWorkers, storeBytesRead)
 	idx, stopIdx := active.NewActiveIndexer(config.IndexWorkers, config.IndexWorkers)
-	cache := NewCacheMaintainer(cfg.CacheSize, newDefaultCacheMetrics())
+	cache := NewCacheMaintainer(cfg.CacheSize, cfg.SkipMaskHeadersCacheSize, newDefaultCacheMetrics())
 	provider := newFractionProvider(cfg, s3cli, cache, readLimiter, idx)
 	infoCache := NewFracInfoCache(filepath.Join(cfg.DataDir, consts.FracCacheFileSuffix))
 

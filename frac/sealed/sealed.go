@@ -539,7 +539,7 @@ func (f *Sealed) createDataProvider(ctx context.Context) (*sealedDataProvider, e
 	}
 
 	if len(f.info.SkipMasks) > 0 {
-		loader := skipmask.NewLoader(f.skipMaskFile, f.indexCache.SkipMaskHeaders)
+		loader := skipmask.NewLoader(f.skipMaskFile, f.indexCache.SkipMaskHeaders, f.indexCache.SkipMaskLIDs)
 		if _, err := loader.GetHeaders(); err != nil {
 			return nil, fmt.Errorf("can't load skip mask union: %w", err)
 		}

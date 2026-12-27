@@ -59,7 +59,7 @@ func TestIteratorDesc(t *testing.T) {
 			err := os.WriteFile(filePath, rawSkipMask, 0o644)
 			require.NoError(t, err)
 
-			loader := NewLoader(openMaskFile(t, filePath), cache.NewConcurrentCache[[]BlockHeader](nil, nil))
+			loader := NewLoader(openMaskFile(t, filePath), cache.NewConcurrentCache[[]BlockHeader](nil, nil), newLIDsCache())
 
 			iterator := (*IteratorDesc)(NewIterator(loader, tc.minLID, tc.maxLID))
 			resLIDs := make([]uint32, 0, len(tc.expected))
@@ -77,7 +77,7 @@ func TestIteratorDescEmpty(t *testing.T) {
 	err := os.WriteFile(filePath, rawSkipMask, 0o644)
 	require.NoError(t, err)
 
-	loader := NewLoader(openMaskFile(t, filePath), cache.NewConcurrentCache[[]BlockHeader](nil, nil))
+	loader := NewLoader(openMaskFile(t, filePath), cache.NewConcurrentCache[[]BlockHeader](nil, nil), newLIDsCache())
 	iterator := (*IteratorDesc)(NewIterator(loader, 0, math.MaxUint32))
 	require.True(t, iterator.Next().IsNull())
 	require.True(t, iterator.Next().IsNull())

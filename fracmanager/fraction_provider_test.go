@@ -41,7 +41,7 @@ func setupFractionProvider(t testing.TB, cfg *Config) (*fractionProvider, func()
 	rl := storage.NewReadLimiter(1, nil)
 	s3cli, stopS3 := setupS3Client(t)
 	idx, stopIdx := active.NewActiveIndexer(1, 1)
-	cache := NewCacheMaintainer(uint64(units.MB), nil)
+	cache := NewCacheMaintainer(uint64(units.MB), uint64(units.KB), nil)
 	provider := newFractionProvider(cfg, s3cli, cache, rl, idx)
 	return provider, func() {
 		stopIdx()

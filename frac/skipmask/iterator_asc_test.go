@@ -54,7 +54,7 @@ func TestIteratorAsc(t *testing.T) {
 			err := os.WriteFile(filePath, rawSkipMask, 0o644)
 			require.NoError(t, err)
 
-			loader := NewLoader(openMaskFile(t, filePath), cache.NewConcurrentCache[[]BlockHeader](nil, nil))
+			loader := NewLoader(openMaskFile(t, filePath), cache.NewConcurrentCache[[]BlockHeader](nil, nil), newLIDsCache())
 
 			iterator := (*IteratorAsc)(NewIterator(loader, tc.minLID, tc.maxLID))
 			resLIDs := make([]uint32, 0, len(tc.expected))
@@ -72,7 +72,7 @@ func TestIteratorAscEmpty(t *testing.T) {
 	err := os.WriteFile(filePath, rawSkipMask, 0o644)
 	require.NoError(t, err)
 
-	loader := NewLoader(openMaskFile(t, filePath), cache.NewConcurrentCache[[]BlockHeader](nil, nil))
+	loader := NewLoader(openMaskFile(t, filePath), cache.NewConcurrentCache[[]BlockHeader](nil, nil), newLIDsCache())
 	iterator := (*IteratorAsc)(NewIterator(loader, 0, math.MaxUint32))
 	require.True(t, iterator.Next().IsNull())
 	require.True(t, iterator.Next().IsNull())

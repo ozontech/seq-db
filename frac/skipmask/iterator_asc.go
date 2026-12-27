@@ -54,10 +54,7 @@ func (it *IteratorAsc) loadNextLIDsBlock() {
 		return
 	}
 
-	lids := make([]uint32, 0, it.loader.headers[it.blockIndex].Length)
-	err := it.loader.LoadBlock(it.blockIndex, func(lid uint32) {
-		lids = append(lids, lid)
-	})
+	lids, err := it.loader.GetBlock(it.blockIndex)
 	if err != nil {
 		logger.Panic("error loading LIDs block", zap.Error(err))
 	}

@@ -209,6 +209,7 @@ Skip masks hide documents matching a query without deleting them from disk.
 |-------|------|---------|-------------|
 | `skip_mask_manager.workers` | int | `1` | Number of workers that calculate skip masks concurrently |
 | `skip_mask_manager.skip_masks` | []SkipMaskParams | - | List of skip mask rules |
+| `skip_mask_manager.headers_cache_size` | Bytes | `64MiB` | Size of the cache for skip mask block headers. The limit is fixed: it is taken out of `resources.cache_size` before the rest is split between the other cache layers |
 | `skip_mask_manager.skip_masks[].query` | string | - | SeqQL query matching the documents to hide |
 | `skip_mask_manager.skip_masks[].from` | time | - | Start of the document time range the rule applies to |
 | `skip_mask_manager.skip_masks[].to` | time | - | End of the document time range the rule applies to |

@@ -208,6 +208,7 @@ id: configuration
 |----------|-----|----------------------|-----------|
 | `skip_mask_manager.workers` | int | `1` | Количество воркеров, одновременно вычисляющих скипмаски |
 | `skip_mask_manager.skip_masks` | []SkipMaskParams | - | Список правил скипмасок |
+| `skip_mask_manager.headers_cache_size` | Bytes | `64MiB` | Размер кэша заголовков блоков скипмасок. Лимит фиксированный: он вычитается из `resources.cache_size` до того, как остаток делится между остальными слоями кэша |
 | `skip_mask_manager.skip_masks[].query` | string | - | SeqQL-запрос, которому соответствуют скрываемые документы |
 | `skip_mask_manager.skip_masks[].from` | time | - | Начало диапазона времени документов, к которому применяется правило |
 | `skip_mask_manager.skip_masks[].to` | time | - | Конец диапазона времени документов, к которому применяется правило |

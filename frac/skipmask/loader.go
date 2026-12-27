@@ -11,23 +11,29 @@ import (
 	"github.com/ozontech/seq-db/storage"
 )
 
+const headersCacheKey = 1
+
 type Loader struct {
 	file         storage.ImmutableFile
 	headers      []BlockHeader
 	headersCache *cache.ConcurrentCache[[]BlockHeader]
-	cashKey      uint32
+	blocksCache  *cache.ConcurrentCache[[]uint32]
 }
 
-func NewLoader(file storage.ImmutableFile, headersCache *cache.ConcurrentCache[[]BlockHeader]) *Loader {
+func NewLoader(
+	file storage.ImmutableFile,
+	headersCache *cache.ConcurrentCache[[]BlockHeader],
+	blocksCache *cache.ConcurrentCache[[]uint32],
+) *Loader {
 	return &Loader{
 		file:         file,
 		headersCache: headersCache,
-		cashKey:      HashFilePath(file.Name()),
+		blocksCache:  blocksCache,
 	}
 }
 
 func (l *Loader) GetHeaders() ([]BlockHeader, error) {
-	return l.headersCache.Get(l.cashKey, l)
+	return l.headersCache.Get(headersCacheKey, l)
 }
 
 func (l *Loader) Load(uint32) ([]BlockHeader, int, error) {
@@ -83,13 +89,19 @@ func (l *Loader) loadHeaders() ([]BlockHeader, error) {
 	return headers, nil
 }
 
-func (l *Loader) LoadBlock(index int, add func(uint32)) error {
+func (l *Loader) GetBlock(index int) ([]uint32, error) {
 	if err := l.ensureHeaders(); err != nil {
-		return err
+		return nil, err
 	}
 
-	if len(l.headers) < index+1 {
-		return fmt.Errorf("can't load block: headers len=%d, index=%d", len(l.headers), index)
+	return l.blocksCache.Get(uint32(index), (*blockLoader)(l))
+}
+
+type blockLoader Loader
+
+func (l *blockLoader) Load(index uint32) ([]uint32, int, error) {
+	if len(l.headers) <= int(index) {
+		return nil, 0, fmt.Errorf("can't load block: headers len=%d, index=%d", len(l.headers), index)
 	}
 
 	header := l.headers[index]
@@ -97,22 +109,25 @@ func (l *Loader) LoadBlock(index int, add func(uint32)) error {
 	blockBuf := make([]byte, header.Size)
 	n, err := l.file.ReadAt(blockBuf, int64(header.Offset))
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	if n != len(blockBuf) {
-		return fmt.Errorf("can't read lids block, read=%d, requested=%d", n, len(blockBuf))
+		return nil, 0, fmt.Errorf("can't read lids block, read=%d, requested=%d", n, len(blockBuf))
 	}
 
-	blockBuf, err = unmarshalLIDsBlock(blockBuf, header, add)
+	lids := make([]uint32, 0, header.Length)
+	blockBuf, err = unmarshalLIDsBlock(blockBuf, header, func(lid uint32) {
+		lids = append(lids, lid)
+	})
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 
 	if len(blockBuf) > 0 {
-		return fmt.Errorf("unexpected tail when unmarshaling LIDs block")
+		return nil, 0, fmt.Errorf("unexpected tail when unmarshaling LIDs block")
 	}
 
-	return nil
+	return lids, len(lids) * int(sizeOfUint32), nil
 }
 
 func (l *Loader) LoadToBitmap(bitmap *roaring.Bitmap, minLID, maxLID uint32) error {
@@ -125,12 +140,11 @@ func (l *Loader) LoadToBitmap(bitmap *roaring.Bitmap, minLID, maxLID uint32) err
 			continue
 		}
 
-		err := l.LoadBlock(i, func(lid uint32) {
-			bitmap.Add(lid)
-		})
+		lids, err := l.GetBlock(i)
 		if err != nil {
 			return err
 		}
+		bitmap.AddMany(lids)
 	}
 
 	return nil

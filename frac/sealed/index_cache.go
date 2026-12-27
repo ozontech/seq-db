@@ -31,6 +31,7 @@ func NewIndexCache() *IndexCache {
 		LIDs:       cache.NewConcurrentCache[*lids.Block](nil, nil),
 
 		SkipMaskHeaders: cache.NewConcurrentCache[[]skipmask.BlockHeader](nil, nil),
+		SkipMaskLIDs:    cache.NewConcurrentCache[[]uint32](nil, nil),
 
 		ExprTIDs: cache.NewConcurrentCache[ExprTIDs](nil, nil),
 	}
@@ -56,8 +57,9 @@ type IndexCache struct {
 
 	LIDs *cache.ConcurrentCache[*lids.Block]
 
-	// SkipMaskHeaders caches union file headers, keyed by HashFilePath.
+	// SkipMaskHeaders caches union file headers.
 	SkipMaskHeaders *cache.ConcurrentCache[[]skipmask.BlockHeader]
+	SkipMaskLIDs    *cache.ConcurrentCache[[]uint32]
 
 	ExprTIDs *cache.ConcurrentCache[ExprTIDs]
 }
@@ -80,6 +82,7 @@ func (s *IndexCache) Release() {
 	s.LIDs.Release()
 
 	s.SkipMaskHeaders.Release()
+	s.SkipMaskLIDs.Release()
 
 	s.ExprTIDs.Release()
 }
