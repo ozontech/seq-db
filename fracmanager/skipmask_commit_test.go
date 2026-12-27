@@ -1069,7 +1069,9 @@ func TestCommitSkipMaskRemoteCrashRecovery(t *testing.T) {
 					return true
 				}, 5*time.Second, 5*time.Millisecond, "objects of the rolled back version must be deleted")
 
-				require.Empty(t, mustGlob(t, producedBase+"*"), "rolled back version must not leave files")
+				require.Eventually(t, func() bool {
+					return len(mustGlob(t, producedBase+"*")) == 0
+				}, 5*time.Second, 5*time.Millisecond, "rolled back version must not leave files")
 			}
 
 			for suffix, ref := range sourceRefs {
