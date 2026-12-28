@@ -83,7 +83,8 @@ func (c *Config) storeValidations() []validateFn {
 		greaterThan("sealing.tokens.block_size", 0, c.Sealing.Tokens.BlockSize),
 		greaterOrEqThan("sealing.tokens.freq_threshold_percentage", 0.0, c.Sealing.Tokens.FreqThresholdPercentage),
 		lessOrEqThan("sealing.tokens.freq_threshold_percentage", 100.0, c.Sealing.Tokens.FreqThresholdPercentage),
-		inRange("offloading.queue_size_percent", 0, 100, c.Offloading.QueueSizePercent),
+		greaterOrEqThan("offloading.queue_size_percent", 0, c.Offloading.QueueSizePercent),
+		lessThan("offloading.queue_size_percent", 100, c.Offloading.QueueSizePercent),
 
 		greaterThan("experimental.max_regex_tokens_check", -1, c.Experimental.MaxRegexTokensCheck),
 
@@ -149,6 +150,18 @@ func greaterThan[T cmp.Ordered](field string, base, v T) validateFn {
 		if v <= base {
 			return fmt.Errorf(
 				"field %q must be greater than %v",
+				field, base,
+			)
+		}
+		return nil
+	}
+}
+
+func lessThan[T cmp.Ordered](field string, base, v T) validateFn {
+	return func() error {
+		if v >= base {
+			return fmt.Errorf(
+				"field %q must be less than %v",
 				field, base,
 			)
 		}

@@ -56,7 +56,7 @@ func (lc *lifecycleManager) Maintain(ctx context.Context, cfg *Config, wg *sync.
 	currentEpoch.Set(float64(lc.registry.rollEpoch(time.Now())))
 	lc.rotate(cfg.FracSize, wg)
 	if cfg.OffloadingEnabled {
-		lc.offloadLocal(ctx, cfg.TotalSize, cfg.OffloadingRetryDelay, wg)
+		lc.offloadLocal(ctx, cfg.LocalSealedLimit(), cfg.OffloadingRetryDelay, wg)
 		if cfg.OffloadingQueueSize > 0 {
 			lc.removeOverflowedOffloads(cfg.OffloadingQueueSize, wg)
 		}
