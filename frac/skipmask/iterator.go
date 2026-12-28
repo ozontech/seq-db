@@ -1,6 +1,12 @@
 package skipmask
 
-import "sort"
+import (
+	"sort"
+
+	"go.uber.org/zap"
+
+	"github.com/ozontech/seq-db/logger"
+)
 
 type Iterator struct {
 	loader *Loader
@@ -10,6 +16,7 @@ type Iterator struct {
 
 	blockIndex   int
 	tryNextBlock bool
+	initialized  bool
 
 	lids []uint32
 }
@@ -58,4 +65,26 @@ func (it *Iterator) narrowLIDsRange(lids []uint32) []uint32 {
 	}
 
 	return lids
+}
+
+func (it *Iterator) ensureHeaders(reverse bool) {
+	if it.initialized {
+		return
+	}
+
+	headers := it.loader.headers
+	if headers == nil {
+		var err error
+		headers, err = it.loader.GetHeaders()
+		if err != nil {
+			logger.Panic("can't load skip mask file headers", zap.Error(err))
+		}
+		it.loader.headers = headers
+		it.tryNextBlock = len(headers) > 0
+	}
+
+	if reverse && it.tryNextBlock {
+		it.blockIndex = len(headers) - 1
+	}
+	it.initialized = true
 }
