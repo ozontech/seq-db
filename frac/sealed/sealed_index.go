@@ -242,7 +242,7 @@ func (ti *sealedTokenIndex) GetValByTID(tid uint32, field string) []byte {
 	}
 	tokenTable := ti.tokenTableLoader.Load()
 	if entry := tokenTable.GetEntryByTID(tid, field); entry != nil {
-		block := ti.tokenBlockLoader.GetTokenBlock(entry.BlockIndex)
+		block := ti.tokenBlockLoader.GetTokenBlock(entry.BlockIndex, field)
 		return block.GetToken(entry.GetIndexInTokensBlock(tid))
 	}
 	return nil
@@ -308,6 +308,25 @@ func tokenKeyHash(key string) uint32 {
 	return uint32(maphash.String(tokenKeyHashSeed, key))
 }
 
+func tokenAccessKind(t parser.Token) string {
+	switch t := t.(type) {
+	case *parser.Literal:
+		if pattern.IsExactLiteral(t) {
+			return "exact"
+		}
+		if parser.GetHint(t) != "" {
+			return "prefix"
+		}
+	case *parser.Re:
+		if len(t.Prefix.Value) > 0 && !t.Prefix.Foldable {
+			return "prefix"
+		}
+	case *parser.Range, *parser.IPRange:
+		return "range"
+	}
+	return "scan"
+}
+
 func (ti *sealedTokenIndex) lookupTIDs(t parser.Token) ([]uint32, error) {
 	field := parser.GetField(t)
 	searchStr := parser.GetHint(t)
@@ -319,6 +338,7 @@ func (ti *sealedTokenIndex) lookupTIDs(t parser.Token) ([]uint32, error) {
 	}
 
 	tp := token.NewProvider(ti.tokenBlockLoader, entries)
+	tp.TraceAccess = cache.TraceAccess{Kind: tokenAccessKind(t), Field: field, Candidates: len(entries)}
 
 	tids, err := pattern.Search(ti.ctx, t, tp)
 	if err != nil {
@@ -343,7 +363,7 @@ func (ti *sealedTokenIndex) GetFreqsByTIDs(tids []uint32, field string) []uint32
 			continue
 		}
 		entry := tokenTable.GetEntryByTID(tid, field)
-		block := ti.tokenBlockLoader.GetTokenBlock(entry.BlockIndex)
+		block := ti.tokenBlockLoader.GetFreqBlock(entry.BlockIndex, field)
 		freqs[i] = block.GetFreq(entry.GetIndexInTokensBlock(tid))
 	}
 	return freqs

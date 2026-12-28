@@ -4,11 +4,14 @@ import (
 	"math"
 	"sort"
 
+	"github.com/ozontech/seq-db/cache"
 	"github.com/ozontech/seq-db/pattern"
 	"github.com/ozontech/seq-db/util"
 )
 
 type Provider struct {
+	TraceAccess cache.TraceAccess
+
 	loader   *BlockLoader
 	entries  []*TableEntry // continuous monotonic sequence of token table entries
 	curEntry *TableEntry
@@ -49,7 +52,7 @@ func (tp *Provider) findEntry(tid uint32) *TableEntry {
 func (tp *Provider) findBlock(blockIndex uint32) *Block {
 	if tp.curBlockIndex != blockIndex {
 		tp.curBlockIndex = blockIndex
-		tp.curBlock = tp.loader.GetTokenBlock(blockIndex)
+		tp.curBlock = tp.loader.getTokenBlock(blockIndex, tp.TraceAccess)
 	}
 	return tp.curBlock
 }

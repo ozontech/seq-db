@@ -1,12 +1,14 @@
 package fracmanager
 
 import (
+	"cmp"
 	"strings"
 	"time"
 
 	"go.uber.org/zap"
 
 	"github.com/ozontech/seq-db/cache"
+	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/frac/sealed"
 	"github.com/ozontech/seq-db/frac/sealed/lids"
 	"github.com/ozontech/seq-db/frac/sealed/seqids"
@@ -28,45 +30,25 @@ const (
 )
 
 type cleanerConf struct {
-	layers    []string
-	sizeLimit uint64 // either fixed size
-	weight    uint64 // or relative size
+	layers []string
+	weight int
 }
 
-func cleanerConfig() []cleanerConf {
+func cleanerConfig(weights config.CacheWeights) []cleanerConf {
+	defaults := config.DefaultCacheWeights()
 	return []cleanerConf{
-		{
-			layers: []string{indexName},
-			weight: 3,
-		},
-		{
-			layers: []string{midsName, ridsName, paramsName},
-			weight: 8,
-		},
-		{
-			layers: []string{tokenTableName},
-			weight: 8,
-		},
-		{
-			layers: []string{exprTIDsName},
-			weight: 3,
-		},
-		{
-			layers: []string{tokensName},
-			weight: 36,
-		},
-		{
-			layers: []string{lidsName},
-			weight: 37,
-		},
-		{
-			layers: []string{docsName},
-			weight: 8,
-		},
+		{layers: []string{indexName}, weight: cmp.Or(weights.Index, defaults.Index)},
+		{layers: []string{midsName, ridsName, paramsName}, weight: cmp.Or(weights.MIDsRIDsParams, defaults.MIDsRIDsParams)},
+		{layers: []string{tokenTableName}, weight: cmp.Or(weights.TokenTable, defaults.TokenTable)},
+		{layers: []string{exprTIDsName}, weight: cmp.Or(weights.ExprTIDs, defaults.ExprTIDs)},
+		{layers: []string{tokensName}, weight: cmp.Or(weights.Tokens, defaults.Tokens)},
+		{layers: []string{lidsName}, weight: cmp.Or(weights.LIDs, defaults.LIDs)},
+		{layers: []string{docsName}, weight: cmp.Or(weights.DocBlock, defaults.DocBlock)},
 	}
 }
 
 type CacheMaintainer struct {
+	trace         *cache.Trace
 	layers        map[string]layer
 	cleaners      []*cache.Cleaner
 	cleanerLabels []string
@@ -83,16 +65,15 @@ func createCleaners(cfg []cleanerConf, totalSize uint64, metrics *CacheMaintaine
 
 	s := float64(totalSize) * 0.9 // reserve 10% for spikes
 
-	totalWeights := 0
-	for i := range cfg {
-		s -= float64(cfg[i].sizeLimit)
-		totalWeights += int(cfg[i].weight)
+	var totalWeight float64
+	for _, item := range cfg {
+		totalWeight += float64(item.weight)
 	}
 
 	for i, cfgItem := range cfg {
-		sizeLimit := cfgItem.sizeLimit
-		if sizeLimit == 0 {
-			sizeLimit = uint64(s * float64(cfgItem.weight) / float64(totalWeights))
+		sizeLimit := uint64(s * float64(cfgItem.weight) / totalWeight)
+		if totalSize > 0 {
+			sizeLimit = max(sizeLimit, 1)
 		}
 		labels[i] = strings.Join(cfgItem.layers, "-")
 		cleaners[i] = cache.NewCleaner(sizeLimit, metrics.GetCleanerMetrics(labels[i]))
@@ -119,18 +100,26 @@ func cleanersToLayers(cfg []cleanerConf, cleaners []*cache.Cleaner, metrics *Cac
 }
 
 func NewCacheMaintainer(totalCacheSize uint64, metrics *CacheMaintainerMetrics) *CacheMaintainer {
-	config := cleanerConfig()
-	cleaners, labels := createCleaners(config, totalCacheSize, metrics)
+	return newCacheMaintainer(totalCacheSize, config.CacheWeights{}, metrics)
+}
+
+func newCacheMaintainer(totalCacheSize uint64, weights config.CacheWeights, metrics *CacheMaintainerMetrics) *CacheMaintainer {
+	cfg := cleanerConfig(weights)
+	cleaners, labels := createCleaners(cfg, totalCacheSize, metrics)
 	return &CacheMaintainer{
 		cleanerLabels: labels,
 		cleaners:      cleaners,
-		layers:        cleanersToLayers(config, cleaners, metrics),
+		layers:        cleanersToLayers(cfg, cleaners, metrics),
 	}
 }
 
 func newCache[V any](cm *CacheMaintainer, layerName string) *cache.ConcurrentCache[V] {
 	c := cm.layers[layerName]
-	return cache.NewConcurrentCache[V](c.cleaner, c.metrics)
+	bucket := cache.NewConcurrentCache[V](c.cleaner, c.metrics)
+	if cm.trace != nil {
+		bucket.SetTrace(cm.trace, layerName)
+	}
+	return bucket
 }
 
 func (cm *CacheMaintainer) CreateDocBlockCache() *cache.ConcurrentCache[[]byte] {

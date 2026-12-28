@@ -131,7 +131,7 @@ func (s *SealedSource) postingsForField(field string) iter.Seq2[frac.TokenLIDs, 
 	var lidsBuf []uint32
 	return func(yield func(frac.TokenLIDs, error) bool) {
 		for _, entry := range tokenTable[field].Entries {
-			block := s.tokenBlockLoader.GetTokenBlock(entry.BlockIndex)
+			block := s.tokenBlockLoader.GetTokenBlock(entry.BlockIndex, field)
 
 			for tid := entry.StartTID; tid <= entry.GetLastTID(); tid++ {
 				lidsBuf = lidsBuf[:0]

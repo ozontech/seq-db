@@ -10,6 +10,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/ozontech/seq-db/cache"
 	"github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
@@ -43,22 +44,34 @@ var defaultStorageState = StorageState{
 func New(ctx context.Context, cfg *Config, s3cli *s3.Client, skipMaskProvider skipMaskProvider) (*FracManager, func(), error) {
 	FillConfigWithDefault(cfg)
 
+	var trace *cache.Trace
+	if cfg.CacheTraceDir != "" {
+		var err error
+		trace, err = cache.NewTrace(cfg.CacheTraceDir, cfg.CacheTraceMaxEvents)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
 	readLimiter := storage.NewReadLimiter(config.ReaderWorkers, storeBytesRead)
 	idx, stopIdx := active.NewActiveIndexer(config.IndexWorkers, config.IndexWorkers)
-	cache := NewCacheMaintainer(cfg.CacheSize, newDefaultCacheMetrics())
-	provider := newFractionProvider(cfg, s3cli, cache, readLimiter, idx, skipMaskProvider)
+	maintainer := newCacheMaintainer(cfg.CacheSize, cfg.CacheWeights, newDefaultCacheMetrics())
+	maintainer.trace = trace
+	provider := newFractionProvider(cfg, s3cli, maintainer, readLimiter, idx, skipMaskProvider)
 	infoCache := NewFracInfoCache(filepath.Join(cfg.DataDir, consts.FracCacheFileSuffix))
 
 	// Load existing fractions into registry
 	loader := NewLoader(cfg, provider, infoCache)
 	registry, remotesRemoving, err := loader.Load(ctx)
 	if err != nil {
+		trace.Close()
 		return nil, nil, err
 	}
 
 	// Initialize storage state manager to track capacity status
 	storageState, err := NewStateManager(cfg.DataDir, defaultStorageState)
 	if err != nil {
+		trace.Close()
 		return nil, nil, err
 	}
 
@@ -82,9 +95,10 @@ func New(ctx context.Context, cfg *Config, s3cli *s3.Client, skipMaskProvider sk
 	}
 	startStatsWorker(ctx, cfg, registry, &wg)
 	startMaintWorker(ctx, cfg, &fm, &wg)
-	startCacheWorker(ctx, cfg, cache, &wg)
+	startCacheWorker(ctx, cfg, maintainer, &wg)
 
 	stop := func() {
+		defer trace.Close()
 		n := time.Now()
 		logger.Info("start stopping fracmanager's workers")
 
@@ -181,14 +195,14 @@ func (fm *FracManager) Maintain(ctx context.Context, cfg *Config, wg *sync.WaitG
 }
 
 // startCacheWorker starts background cache garbage collection
-func startCacheWorker(ctx context.Context, cfg *Config, cache *CacheMaintainer, wg *sync.WaitGroup) {
+func startCacheWorker(ctx context.Context, cfg *Config, maintainer *CacheMaintainer, wg *sync.WaitGroup) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 
 		logger.Info("cache cleanup loop is started")
 		// Run cache cleanup with specified intervals
-		cache.RunCleanLoop(ctx.Done(), cfg.CacheCleanupDelay, cfg.CacheGCDelay)
+		maintainer.RunCleanLoop(ctx.Done(), cfg.CacheCleanupDelay, cfg.CacheGCDelay)
 		logger.Info("cache cleanup loop is stopped")
 	}()
 }

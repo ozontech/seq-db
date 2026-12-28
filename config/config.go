@@ -20,8 +20,32 @@ const (
 	DocIDModeTsAndHash DocIDMode = "ts_and_hash"
 )
 
+type CacheWeights struct {
+	Index          int `config:"index"`
+	MIDsRIDsParams int `config:"mids_rids_params"`
+	TokenTable     int `config:"token_table"`
+	ExprTIDs       int `config:"expr_tids"`
+	Tokens         int `config:"tokens"`
+	LIDs           int `config:"lids"`
+	DocBlock       int `config:"docblock"`
+}
+
+func DefaultCacheWeights() CacheWeights {
+	return CacheWeights{
+		Index:          3,
+		MIDsRIDsParams: 8,
+		TokenTable:     8,
+		ExprTIDs:       3,
+		Tokens:         36,
+		LIDs:           37,
+		DocBlock:       8,
+	}
+}
+
 func Parse(path string) (Config, error) {
 	var c Config
+	c.Resources.CacheWeights = DefaultCacheWeights()
+	c.Resources.CacheTraceMaxEvents = 5_000_000
 	c.QueryOptimization.MaterializedColumnAgg.Enabled = true
 
 	abs, err := filepath.Abs(path)
@@ -235,9 +259,12 @@ type Config struct {
 		ReplayWorkers int `config:"replay_workers" default:"2"`
 		// CacheSize specifies maxium size of cache.
 		// By default this setting is equal to 30% of available RAM.
-		CacheSize         Bytes `config:"cache_size"`
-		SortDocsCacheSize Bytes `config:"sort_docs_cache_size"`
-		SkipFsync         bool  `config:"skip_fsync"`
+		CacheSize           Bytes        `config:"cache_size"`
+		CacheWeights        CacheWeights `config:"cache_weights"`
+		CacheTraceDir       string       `config:"cache_trace_dir"`
+		CacheTraceMaxEvents int64        `config:"cache_trace_max_events"`
+		SortDocsCacheSize   Bytes        `config:"sort_docs_cache_size"`
+		SkipFsync           bool         `config:"skip_fsync"`
 	} `config:"resources"`
 
 	Compression struct {

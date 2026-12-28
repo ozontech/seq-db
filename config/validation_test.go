@@ -40,6 +40,25 @@ limits:
 		expectErr bool
 	}{
 		{
+			name:      "Zero cache weight",
+			cfg:       baseCfg,
+			env:       map[string]string{"SEQDB_RESOURCES_CACHE_WEIGHTS_TOKENS": "0"},
+			expectErr: true,
+		},
+		{
+			name:      "Negative cache weight",
+			cfg:       baseCfg,
+			env:       map[string]string{"SEQDB_RESOURCES_CACHE_WEIGHTS_LIDS": "-1"},
+			mode:      "single",
+			expectErr: true,
+		},
+		{
+			name:      "Invalid cache trace capacity",
+			cfg:       baseCfg,
+			env:       map[string]string{"SEQDB_RESOURCES_CACHE_TRACE_MAX_EVENTS": "0"},
+			expectErr: true,
+		},
+		{
 			name:      "Invalid storage.sealing_queue_len 1",
 			cfg:       baseCfg,
 			env:       map[string]string{"SEQDB_STORAGE_SEALING_QUEUE_LEN": "-1"},
@@ -362,6 +381,27 @@ mapping:
 	c, err := Parse(createCfgFile(t, cfg))
 	assert.NoError(t, err)
 	assert.Equal(t, true, c.QueryOptimization.MaterializedColumnAgg.Enabled)
+	assert.Equal(t, int64(5_000_000), c.Resources.CacheTraceMaxEvents)
+	assert.Equal(t, DefaultCacheWeights(), c.Resources.CacheWeights)
+}
+
+func TestCacheWeights(t *testing.T) {
+	cfg, err := Parse(createCfgFile(t, `resources:
+  cache_weights:
+    tokens: 42
+    mids_rids_params: 5
+`))
+	assert.NoError(t, err)
+	want := DefaultCacheWeights()
+	want.Tokens = 42
+	want.MIDsRIDsParams = 5
+	assert.Equal(t, want, cfg.Resources.CacheWeights)
+
+	_, err = Parse(createCfgFile(t, `resources:
+  cache_weights:
+    unknown: 1
+`))
+	assert.Error(t, err)
 }
 
 func createCfgFile(t *testing.T, data string) string {

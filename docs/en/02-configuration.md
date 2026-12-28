@@ -98,8 +98,30 @@ Resource allocation settings.
 | `resources.reader_workers` | int | runtime.GOMAXPROCS | Number of workers for readers pool. By default this setting is equal to runtime.GOMAXPROCS |
 | `resources.search_workers` | int | runtime.GOMAXPROCS | Number of workers for searchers pool. By default this setting is equal to runtime.GOMAXPROCS |
 | `resources.cache_size` | Bytes | 30% of available RAM | Maxium size of cache. By default this setting is equal to 30% of available RAM |
+| `resources.cache_weights` | object | See below | Relative weights of cache groups |
 | `resources.sort_docs_cache_size` | Bytes | - | Total size of raw documents that fractions being sorted may load into memory at once; defaults to 8 × `storage.frac_size`. Required when `docs_sorting.field` is set. All uncompressed documents of the sortable fraction must fit within this limit, otherwise sealing fails |
 | `resources.skip_fsync` | bool | `false` | Whether to skip fsync operations |
+
+### Cache group weights
+
+The store reserves 10% of the cache budget and divides the remainder in proportion to each group's weight.
+For example, the default limit for `tokens` is `cache_size × 0.9 × 36 / 103`.
+The `mids`, `rids` and `params` layers share one limit.
+
+Weights are positive integers. You can override individual groups.
+Omitted groups retain the default weights shown below.
+
+```yaml
+resources:
+  cache_weights:
+    index: 3
+    mids_rids_params: 8
+    token_table: 8
+    expr_tids: 3
+    tokens: 36
+    lids: 37
+    docblock: 8
+```
 
 ## Compression Configuration
 

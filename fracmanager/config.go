@@ -3,6 +3,7 @@ package fracmanager
 import (
 	"time"
 
+	seqdbconfig "github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
 )
@@ -10,9 +11,12 @@ import (
 type Config struct {
 	DataDir string
 
-	FracSize  uint64
-	TotalSize uint64
-	CacheSize uint64
+	FracSize            uint64
+	TotalSize           uint64
+	CacheSize           uint64
+	CacheWeights        seqdbconfig.CacheWeights
+	CacheTraceDir       string
+	CacheTraceMaxEvents int64
 
 	suspendThreshold uint64
 	SealingQueueLen  uint64

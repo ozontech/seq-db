@@ -323,6 +323,7 @@ func (b *Block) find(from, to int, searcher pattern.Searcher) ([]int, error) {
 // NOT THREAD SAFE. Do not use concurrently.
 // Use your own BlockLoader instance for each search query
 type BlockLoader struct {
+	access    cache.TraceAccess
 	fracName  string
 	fracVer   config.BinaryDataVersion
 	cache     cache.Cache[*Block]
@@ -355,7 +356,20 @@ func (l *BlockLoader) Load(index uint32) (*Block, int, error) {
 	return block, size, nil
 }
 
-func (l *BlockLoader) GetTokenBlock(index uint32) *Block {
+func (l *BlockLoader) TraceAccess() cache.TraceAccess {
+	return l.access
+}
+
+func (l *BlockLoader) GetTokenBlock(index uint32, field string) *Block {
+	return l.getTokenBlock(index, cache.TraceAccess{Kind: "value", Field: field})
+}
+
+func (l *BlockLoader) GetFreqBlock(index uint32, field string) *Block {
+	return l.getTokenBlock(index, cache.TraceAccess{Kind: "freq", Field: field})
+}
+
+func (l *BlockLoader) getTokenBlock(index uint32, access cache.TraceAccess) *Block {
+	l.access = access
 	block, err := l.cache.Get(index, l)
 	if err != nil {
 		logger.Panic("error reading tokens block", // todo: get rid of panic here

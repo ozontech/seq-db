@@ -8,7 +8,7 @@ Core concepts:
 - `cache.Cache`: single cache instance, mimicking generic map with uint32 keys;
 - `cache.bucket`: interface, implemented by `Cache` and used by `Cleaner`;
 - `cache.Cleaner`: keeps collection of `bucket`s, implements cleaning
-- layer: type of data we are to cache. There's six different layers;
+- A layer groups cached data by type.
 - `frac.SealedIndexCache`: one for a fraction. Keeps together `Cache` instances
   for this fraction, one per layer;
 - `fracmanager.CacheMaintainer`: keeps all `Cleaner`s, is responsible
@@ -34,22 +34,20 @@ our layers, limits and workflow.
 
 See [Index File Format](./format-index-file.md).
 
-There are 7 cache layers:
+The cache has nine layers.
 - `index`: also called `Registry`, contains information on the fraction index
   file layout;
 - `tokens`: all the tokens from all the indexed fields in docs in fraction;
 - `lids`: for every token list of lids that match it;
-- `docsdocblock`: for docblocks read during Fetch;
+- `token_table` holds the lookup table for token blocks.
+- `expr_tids` stores token IDs for expressions.
+- `docblock` stores document blocks read during Fetch.
 - `mids`, `rids`, `params`: mid, rid and position (docs block index, doc offset)
   of every lid, allowing to identify and locate corresponding doc.
 
 `Cache` instances related to same layer are maintained by the same `Cleaner`.
-There are currently 5 of them in `CacheMaintainer`:
-- `lids` cleaner: this one is responsible for instances related to `lids` layer;
-- `tokens` cleaner: same for `tokens` layer;
-- `index` cleaner: same for `index` layer;
-- `docblock` cleaner: same for `docblock` layer
-- `mids-rids-params` cleaner: this one takes care of other layers, i.e. `mids`, `rids` and `params`.
+`CacheMaintainer` uses seven cleaners. The `mids`, `rids` and `params` layers share
+one cleaner. Each of the other layers has its own cleaner.
 
 They are separated this way due to their relative loads. `lids` have very big
 values and are accessed often. `tokens` instead have very big amount of small
@@ -59,13 +57,9 @@ combined as to provide some basic level of protection against being purged by
 
 ### Layer sizes
 
-Layers don't have prefixed sizes. Instead, each `Cleaner` is associated with
-size restriction. Restrictions are measured in fraction of total cache size:
-- `lids`: 40%
-- `tokens`: 40%
-- `docblock`: 8%
-- `index`: 3%
-- `mids-rids-params`: 9%
+Each cleaner receives a share of 90% of `resources.cache_size` in proportion to
+its weight. The remaining 10% is reserved for spikes. See
+[`resources.cache_weights`](../02-configuration.md#веса-групп-кэша) for defaults.
 
 # Interface
 

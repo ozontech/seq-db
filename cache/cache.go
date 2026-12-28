@@ -65,6 +65,7 @@ type ConcurrentCache[V any] struct {
 	entrySize         uint64
 	metrics           *Metrics
 	released          bool
+	trace             *bucketTrace
 }
 
 func NewConcurrentCache[V any](cleaner *Cleaner, metrics *Metrics) *ConcurrentCache[V] {
@@ -118,6 +119,9 @@ func (c *ConcurrentCache[V]) Cleanup() uint64 {
 		if e.gen == nil || !e.gen.stale {
 			continue
 		}
+		if c.trace != nil && e.wg == nil {
+			c.trace.record(k, "evict", e.size)
+		}
 		delete(c.payload, k)
 		e.deleted = true
 		bytesFreed += e.size
@@ -140,6 +144,9 @@ func (c *ConcurrentCache[V]) Evict(key uint32) {
 		return
 	}
 
+	if c.trace != nil && e.wg == nil {
+		c.trace.record(key, "invalidate", e.size)
+	}
 	delete(c.payload, key)
 	e.deleted = true
 }
@@ -165,7 +172,7 @@ func (c *ConcurrentCache[V]) recreatePayload() {
 
 // getOrCreate attempts to get value from cache
 // in case of failure it creates new entry, puts it into cache and returns
-func (c *ConcurrentCache[V]) getOrCreate(key uint32) (*entry[V], *sync.WaitGroup, bool) {
+func (c *ConcurrentCache[V]) getOrCreate(key uint32, loader Loader[V]) (*entry[V], *sync.WaitGroup, bool) {
 	if !c.mu.TryLock() {
 		// we only need this for metrics
 		c.metrics.reportLockWait()
@@ -173,6 +180,17 @@ func (c *ConcurrentCache[V]) getOrCreate(key uint32) (*entry[V], *sync.WaitGroup
 	}
 	// first try to retrieve value from cache
 	e, ok := c.payload[key]
+	if c.trace != nil {
+		access := traceAccess(loader)
+		switch {
+		case !ok:
+			c.trace.recordAccess(key, "miss", 0, access)
+		case e.wg != nil:
+			c.trace.recordAccess(key, "wait", 0, access)
+		default:
+			c.trace.recordAccess(key, "hit", e.size, access)
+		}
+	}
 	for ok {
 		wg := e.wg
 		e.updateGeneration(c.currentGeneration)
@@ -209,12 +227,16 @@ func (c *ConcurrentCache[V]) getOrCreate(key uint32) (*entry[V], *sync.WaitGroup
 
 // save is called when everything went well, and we want to save the value in cache
 // refMemSize - this is the size of the memory that the entry refers to
-func (c *ConcurrentCache[V]) save(e *entry[V], wg *sync.WaitGroup, value V, refMemSize int, latency float64) {
+func (c *ConcurrentCache[V]) save(key uint32, e *entry[V], wg *sync.WaitGroup, value V, refMemSize int, latency float64, loader Loader[V]) {
 	size := c.entrySize + uint64(refMemSize)
 
 	c.mu.Lock()
 	if e.deleted { // we need to check it because entry can be deleted between `getOrCreate()` and `save()`
 		size = 0 // fix for correct statistics
+	}
+
+	if c.trace != nil && !e.deleted {
+		c.trace.recordAccess(key, "store", size, traceAccess(loader))
 	}
 
 	// assign the value regardless of whether the entry is deleted or not,
@@ -259,7 +281,7 @@ func (c *ConcurrentCache[V]) Get(key uint32, l Loader[V]) (V, error) {
 }
 
 func (c *ConcurrentCache[V]) get(key uint32, l Loader[V]) (V, *entry[V], error) {
-	e, wg, success := c.getOrCreate(key)
+	e, wg, success := c.getOrCreate(key, l)
 	if success {
 		return e.value, e, nil
 	}
@@ -275,7 +297,7 @@ func (c *ConcurrentCache[V]) get(key uint32, l Loader[V]) (V, *entry[V], error) 
 		return value, nil, err
 	}
 
-	c.save(e, wg, value, refMemSize, latency)
+	c.save(key, e, wg, value, refMemSize, latency, l)
 	return value, e, nil
 }
 
