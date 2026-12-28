@@ -196,6 +196,10 @@ func (si *activeSearchIndex) GetSkipLIDs(_, _ uint32, reverse bool) (node.Node, 
 	return node.NewStatic(nil, !reverse), false
 }
 
+func (si *activeSearchIndex) GetBatchedSkipLIDs(_, _ uint32, _ bool) node.BatchedNode {
+	return node.EmptyBatched()
+}
+
 type activeTokenIndex struct {
 	ctx       context.Context
 	mids      *UInt64s

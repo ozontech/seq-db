@@ -1,6 +1,8 @@
 package skipmask
 
 import (
+	"sort"
+
 	"go.uber.org/zap"
 
 	"github.com/ozontech/seq-db/logger"
@@ -15,17 +17,7 @@ func (it *IteratorDesc) String() string {
 }
 
 func (it *IteratorDesc) Next() node.LID {
-	if it.loader.headers == nil {
-		headers, err := it.loader.GetHeaders()
-		if err != nil {
-			logger.Panic("can't load skip mask file headers", zap.Error(err))
-		}
-		it.loader.headers = headers
-		it.tryNextBlock = len(headers) > 0
-		if it.tryNextBlock {
-			it.blockIndex = len(headers) - 1
-		}
-	}
+	(*Iterator)(it).ensureHeaders(true)
 
 	for len(it.lids) == 0 {
 		if !it.tryNextBlock {
@@ -43,12 +35,29 @@ func (it *IteratorDesc) Next() node.LID {
 }
 
 func (it *IteratorDesc) NextGeq(nextID node.LID) node.LID {
-	// TODO: implement NextGeq
-	lid := it.Next()
-	for lid.Less(nextID) {
-		lid = it.Next()
+	(*Iterator)(it).ensureHeaders(true)
+	target := nextID.Unpack()
+
+	for {
+		if len(it.lids) > 0 {
+			i := sort.Search(len(it.lids), func(i int) bool {
+				return it.lids[i] > target
+			})
+			if i > 0 {
+				lid := it.lids[i-1]
+				it.lids = it.lids[:i-1]
+				return node.NewDescLID(lid)
+			}
+			it.lids = nil
+		}
+
+		if !it.tryNextBlock || !it.seekBlock(target) {
+			return node.NullLID()
+		}
+
+		it.loadNextLIDsBlock()
+		it.lids = (*Iterator)(it).narrowLIDsRange(it.lids)
 	}
-	return lid
 }
 
 func (it *IteratorDesc) loadNextLIDsBlock() {
@@ -70,4 +79,62 @@ func (it *IteratorDesc) loadNextLIDsBlock() {
 func (it *IteratorDesc) needTryNextBlock() {
 	it.tryNextBlock = it.blockIndex > 0
 	it.blockIndex--
+}
+
+func (it *IteratorDesc) seekBlock(target uint32) bool {
+	if target < it.minLID {
+		it.tryNextBlock = false
+		return false
+	}
+	if target > it.maxLID {
+		target = it.maxLID
+	}
+
+	headers := it.loader.headers
+	end := it.blockIndex + 1
+	if end <= 0 || end > len(headers) {
+		it.tryNextBlock = false
+		return false
+	}
+
+	i := sort.Search(end, func(i int) bool {
+		return headers[i].MinLID > target
+	}) - 1
+	if i < 0 || headers[i].MaxLID < it.minLID {
+		it.tryNextBlock = false
+		return false
+	}
+
+	it.blockIndex = i
+	return true
+}
+
+type BatchedIteratorDesc IteratorDesc
+
+func NewBatchedIteratorDesc(loader *Loader, minLID, maxLID uint32) *BatchedIteratorDesc {
+	return (*BatchedIteratorDesc)(NewIterator(loader, minLID, maxLID))
+}
+
+func (*BatchedIteratorDesc) String() string {
+	return "SKIP_MASK_ITERATOR_DESC_BATCHED"
+}
+
+func (it *BatchedIteratorDesc) NextBatch() node.LIDBatch {
+	return it.NextBatchGeq(node.NewDescZeroLID())
+}
+
+func (it *BatchedIteratorDesc) NextBatchGeq(nextID node.LID) node.LIDBatch {
+	desc := (*IteratorDesc)(it)
+	(*Iterator)(it).ensureHeaders(true)
+	target := min(nextID.Unpack(), it.maxLID)
+
+	for it.tryNextBlock && desc.seekBlock(target) {
+		desc.loadNextLIDsBlock()
+		batch := node.NewSliceBatch(it.lids).Narrow(it.minLID, target)
+		if !batch.IsEmpty() {
+			return batch
+		}
+	}
+
+	return node.EmptyBatch()
 }
