@@ -329,6 +329,7 @@ func startStore(
 				MaxQprMemory:          int(cfg.Limits.QprMemoryUsage),
 				RequestsLimit:         uint64(cfg.Limits.SearchRequests),
 				LogThreshold:          cfg.SlowLogs.SearchThreshold,
+				SkipIndex:             cfg.SkipIndex.Mode == config.SkipIndexModeOn,
 				Async: asyncsearcher.AsyncSearcherConfig{
 					DataDir:           cfg.AsyncSearch.DataDir,
 					Workers:           cfg.AsyncSearch.Concurrency,
@@ -366,7 +367,7 @@ func startStore(
 			TickInterval: cfg.Compaction.TickInterval,
 		},
 		SkipIndex: skipindex.Config{
-			Enabled: cfg.SkipIndex.Mode == config.SkipIndexModeBuild,
+			Enabled: cfg.SkipIndex.Mode != config.SkipIndexModeOff,
 
 			BuildDelay:   cfg.SkipIndex.BuildDelay,
 			TickInterval: cfg.SkipIndex.TickInterval,

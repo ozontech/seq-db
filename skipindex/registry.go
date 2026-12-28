@@ -86,7 +86,7 @@ func (r *epochRef) release() {
 func (r *registry) Plan(root *parser.ASTNode) fracmanager.SkipPlan {
 	plan := newQueryPlan(root)
 	if plan == nil {
-		return nil
+		return fracmanager.NoSkipPlan{}
 	}
 
 	return &skipPlan{

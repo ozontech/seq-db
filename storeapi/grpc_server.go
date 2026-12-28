@@ -31,10 +31,15 @@ const (
 	streamSearchMethod     = "/api.StoreApi/StreamSearch"
 )
 
-func newGRPCServer(cfg APIConfig, fracManager *fracmanager.FracManager, mappingProvider MappingProvider) *grpcServer {
+func newGRPCServer(
+	cfg APIConfig,
+	fracManager *fracmanager.FracManager,
+	mappingProvider MappingProvider,
+	skipper fracmanager.Skipper,
+) *grpcServer {
 	s := initServer()
 
-	apiV1 := NewGrpcV1(cfg, fracManager, mappingProvider)
+	apiV1 := NewGrpcV1(cfg, fracManager, mappingProvider, skipper)
 	storeapi.RegisterStoreApiServer(s, apiV1)
 
 	return &grpcServer{
