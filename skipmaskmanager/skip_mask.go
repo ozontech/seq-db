@@ -3,20 +3,11 @@ package skipmaskmanager
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/ozontech/seq-db/parser"
 	"github.com/ozontech/seq-db/seq"
-)
-
-type SkipMaskStatus byte
-
-const (
-	StatusCreated SkipMaskStatus = iota
-	StatusInProgress
-	StatusDone
-	StatusError
 )
 
 type SkipMaskParams struct {
@@ -25,53 +16,53 @@ type SkipMaskParams struct {
 	To    seq.MID
 }
 
+func (p SkipMaskParams) String() string {
+	return fmt.Sprintf("%s_%d_%d", p.Query, p.From, p.To)
+}
+
+func (p SkipMaskParams) validate() error {
+	if p.Query == "" {
+		return errors.New("query is empty")
+	}
+	if p.From >= p.To {
+		return fmt.Errorf("from must be less than to: from=%d, to=%d", p.From, p.To)
+	}
+	return nil
+}
+
 type SkipMask struct {
 	params SkipMaskParams
+	ast    parser.SeqQLQuery
 
-	status SkipMaskStatus
-
-	ast parser.SeqQLQuery
-
-	hash    string
-	dirPath string
-
-	mu        *sync.RWMutex
-	processWg *sync.WaitGroup
+	maskID string
 }
 
-func NewSkipMask(params SkipMaskParams) *SkipMask {
+func newSkipMask(params SkipMaskParams) (*SkipMask, error) {
+	if err := params.validate(); err != nil {
+		return nil, err
+	}
+
+	sum := sha256.Sum256([]byte(params.String()))
+
 	return &SkipMask{
-		params:    params,
-		status:    StatusCreated,
-		mu:        &sync.RWMutex{},
-		processWg: &sync.WaitGroup{},
+		params: params,
+		maskID: hex.EncodeToString(sum[:]),
+	}, nil
+}
+
+func (f *SkipMask) parseAST(mapping seq.Mapping) error {
+	ast, err := parser.ParseSeqQL(f.params.Query, mapping)
+	if err != nil {
+		return err
 	}
-}
-
-func (f *SkipMask) String() string {
-	return fmt.Sprintf("%s_%d_%d", f.params.Query, f.params.From, f.params.To)
-}
-
-func (f *SkipMask) Hash() string {
-	if f.hash == "" {
-		h := sha256.New()
-		h.Write([]byte(f.String()))
-		bs := h.Sum(nil)
-		f.hash = hex.EncodeToString(bs)
+	if err := ast.ValidateStreamPipes(); err != nil {
+		return err
 	}
-	return f.hash
+
+	f.ast = ast
+	return nil
 }
 
-func (f *SkipMask) setStatus(status SkipMaskStatus) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	f.status = status
-}
-
-func (f *SkipMask) getStatus() SkipMaskStatus {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
-
-	return f.status
+func (f *SkipMask) MaskID() string {
+	return f.maskID
 }

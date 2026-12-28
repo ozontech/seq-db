@@ -34,8 +34,10 @@ type SealedSource struct {
 	tokenTableLoader *token.TableLoader
 }
 
-func NewSealedSource(f *Sealed) *SealedSource {
-	f.init(true)
+func NewSealedSource(f *Sealed) (*SealedSource, error) {
+	if err := f.init(true); err != nil {
+		return nil, err
+	}
 
 	ir := f.indexReaders()
 	s := &SealedSource{
@@ -67,7 +69,7 @@ func NewSealedSource(f *Sealed) *SealedSource {
 		f.IsSingleIndex(), &s.tokenReader, cache.NewScan[token.Table](),
 	)
 
-	return s
+	return s, nil
 }
 
 func (s *SealedSource) Info() *frac.Info {
@@ -161,6 +163,10 @@ func (s *SealedSource) postingsForField(field string) iter.Seq2[frac.TokenLIDs, 
 
 func (s *SealedSource) DocsReader() (io.ReadCloser, error) {
 	return os.Open(s.f.docsFile.Name())
+}
+
+func (s *SealedSource) SkipMaskLIDs() ([]seq.LID, error) {
+	return s.f.SkipMaskLIDs()
 }
 
 func (s *SealedSource) DocBlocks() iter.Seq2[DocBlockLocation, error] {

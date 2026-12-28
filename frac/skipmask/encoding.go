@@ -1,4 +1,4 @@
-package skipmaskmanager
+package skipmask
 
 import (
 	"encoding/binary"
@@ -20,9 +20,8 @@ type SkipMaskBinIn struct {
 }
 
 // SkipMaskBinOut is the output structure for deserialized skip mask data.
-// After unmarshaling, LIDs are converted to uint32 array.
 type SkipMaskBinOut struct {
-	LIDs []uint32
+	LIDs []seq.LID
 }
 
 type skipMaskBinVersion uint8
@@ -43,10 +42,10 @@ const (
 	lidsCodecDeltaZstd = 2 // Delta-encoded varints with zstd compression
 )
 
-// lidsBlockHeader contains metadata for a block of LIDs.
-// Each block stores a subset of LIDs (up to maxLIDsBlockLen) along with
+// BlockHeader contains metadata for a block of LIDs.
+// Each block stores a subset of LIDs (up to MaxLIDsBlockLen) along with
 // information needed to decode and locate the block data.
-type lidsBlockHeader struct {
+type BlockHeader struct {
 	Codec  lidsCodec // Compression codec used for this block (delta or delta+zstd)
 	Length uint32    // Number of LIDs in this block
 	MinLID uint32    // Minimum LID value in the block
@@ -57,9 +56,9 @@ type lidsBlockHeader struct {
 
 // marshal serializes the block header into the provided byte slice.
 // The format is: Codec (1 byte) + Length (4 bytes) + MinLID (4 bytes) + MaxLID (4 bytes) + Size (4 bytes) + Offset (8 bytes) = 25 bytes.
-func (h *lidsBlockHeader) marshal(dst []byte) {
-	if len(dst) < int(lidsBlockHeaderSizeBytes) {
-		panic("BUG: marshal lidsBlockHeader: len(dst) is less than header size")
+func (h *BlockHeader) marshal(dst []byte) {
+	if len(dst) < int(BlockHeaderSizeBytes) {
+		panic("BUG: marshal BlockHeader: len(dst) is less than header size")
 	}
 
 	dst[0] = byte(h.Codec)
@@ -78,8 +77,8 @@ func (h *lidsBlockHeader) marshal(dst []byte) {
 
 // unmarshal deserializes a block header from the provided byte slice.
 // Returns the remaining unconsumed bytes and any error encountered.
-func (h *lidsBlockHeader) unmarshal(src []byte) ([]byte, error) {
-	if len(src) < int(lidsBlockHeaderSizeBytes) {
+func (h *BlockHeader) unmarshal(src []byte) ([]byte, error) {
+	if len(src) < int(BlockHeaderSizeBytes) {
 		return src, errors.New("too few bytes")
 	}
 
@@ -101,7 +100,7 @@ func (h *lidsBlockHeader) unmarshal(src []byte) ([]byte, error) {
 
 // marshalSkipMask serializes a skip mask into binary format.
 // Returns the serialized data with the version byte prepended.
-func marshalSkipMask(dst []byte, in *SkipMaskBinIn) []byte {
+func MarshalSkipMask(dst []byte, in *SkipMaskBinIn) []byte {
 	dst = append(dst, uint8(skipMaskBinVersion1))
 	dst = marshalLIDsBlocks(dst, in.LIDs)
 	return dst
@@ -113,31 +112,31 @@ const (
 )
 
 const (
-	// lidsBlockHeaderSizeBytes is the size of a single block header in bytes: 1 (Codec) + 4*4 (Length, MinLID, MaxLID, Size) + 8 (Offset) = 25
-	lidsBlockHeaderSizeBytes = 1 + (4 * sizeOfUint32) + sizeOfUint64
-	// maxLIDsBlockLen is the maximum number of LIDs stored in a single block
-	maxLIDsBlockLen = 1024
+	// BlockHeaderSizeBytes is the size of a single block header in bytes: 1 (Codec) + 4*4 (Length, MinLID, MaxLID, Size) + 8 (Offset) = 25
+	BlockHeaderSizeBytes = 1 + (4 * sizeOfUint32) + sizeOfUint64
+	// MaxLIDsBlockLen is the maximum number of LIDs stored in a single block
+	MaxLIDsBlockLen = 1024
 )
 
 var lidsBlockBufPool util.BufferPool
 
 // marshalLIDsBlocks splits the input LIDs into blocks and serializes them.
-// Each block contains up to maxLIDsBlockLen LIDs. The output format is:
+// Each block contains up to MaxLIDsBlockLen LIDs. The output format is:
 // [number of blocks: 4 bytes] [block 1 header] [block 2 header] ... [block 1 data] [block 2 data] ...
 func marshalLIDsBlocks(dst []byte, in []seq.LID) []byte {
 	b := lidsBlockBufPool.Get()
 	defer lidsBlockBufPool.Put(b)
 
-	numberOfBlocks := (len(in) + maxLIDsBlockLen - 1) / maxLIDsBlockLen
+	numberOfBlocks := (len(in) + MaxLIDsBlockLen - 1) / MaxLIDsBlockLen
 	dst = binary.LittleEndian.AppendUint32(dst, uint32(numberOfBlocks))
 
 	// reserve space for headers
 	curHeaderOffset := len(dst)
-	dst = append(dst, make([]byte, numberOfBlocks*int(lidsBlockHeaderSizeBytes))...)
+	dst = append(dst, make([]byte, numberOfBlocks*int(BlockHeaderSizeBytes))...)
 
 	var start int
 	for range numberOfBlocks {
-		end := min(maxLIDsBlockLen, len(in[start:]))
+		end := min(MaxLIDsBlockLen, len(in[start:]))
 		chunk := in[start : start+end]
 
 		var codec lidsCodec
@@ -146,7 +145,7 @@ func marshalLIDsBlocks(dst []byte, in []seq.LID) []byte {
 			panic(fmt.Errorf("unexpected block length %d; want up to %d", len(b.B), math.MaxUint32))
 		}
 
-		header := lidsBlockHeader{
+		header := BlockHeader{
 			Codec:  codec,
 			Length: uint32(len(chunk)),
 			MinLID: uint32(chunk[0]),
@@ -155,7 +154,7 @@ func marshalLIDsBlocks(dst []byte, in []seq.LID) []byte {
 			Offset: uint64(len(dst)),
 		}
 		header.marshal(dst[curHeaderOffset:])
-		curHeaderOffset += int(lidsBlockHeaderSizeBytes)
+		curHeaderOffset += int(BlockHeaderSizeBytes)
 
 		dst = append(dst, b.B...)
 		start += end
@@ -192,11 +191,11 @@ func marshalLIDsBlock(dst []byte, in []seq.LID) ([]byte, lidsCodec) {
 	return dst, lidsCodecDeltaZstd
 }
 
-const minSkipMaskBytesLen = 10 // 1 byte skipMaskBinVersion + 8 byte number of LIDs + N (min 1) bytes varint + delta encoded LIDs
+const minSkipMaskBytesLen = 1 + int(sizeOfUint32)
 
 // unmarshalSkipMask deserializes a skip mask from binary format.
 // Validates the version and delegates to unmarshalLIDsBlocks for block processing.
-func unmarshalSkipMask(dst *SkipMaskBinOut, src []byte) (_ []byte, err error) {
+func UnmarshalSkipMask(dst *SkipMaskBinOut, src []byte) (_ []byte, err error) {
 	if len(src) < minSkipMaskBytesLen {
 		return nil, fmt.Errorf("invalid skip mask format; want %d bytes, got %d", minSkipMaskBytesLen, len(src))
 	}
@@ -208,7 +207,7 @@ func unmarshalSkipMask(dst *SkipMaskBinOut, src []byte) (_ []byte, err error) {
 	}
 
 	src, err = unmarshalLIDsBlocks(src, func(lid uint32) {
-		dst.LIDs = append(dst.LIDs, lid)
+		dst.LIDs = append(dst.LIDs, seq.LID(lid))
 	})
 	if err != nil {
 		return src, err
@@ -224,11 +223,16 @@ func unmarshalLIDsBlocks(src []byte, add func(uint32)) ([]byte, error) {
 	numberOfBlocks := binary.LittleEndian.Uint32(src)
 	src = src[sizeOfUint32:]
 
+	if uint64(numberOfBlocks)*uint64(BlockHeaderSizeBytes) > uint64(len(src)) {
+		return src, fmt.Errorf("invalid number of LIDs blocks %d; want up to %d",
+			numberOfBlocks, len(src)/int(BlockHeaderSizeBytes))
+	}
+
 	var err error
 
-	headers := make([]lidsBlockHeader, 0, numberOfBlocks)
+	headers := make([]BlockHeader, 0, numberOfBlocks)
 	for range numberOfBlocks {
-		header := lidsBlockHeader{}
+		header := BlockHeader{}
 		src, err = header.unmarshal(src)
 		if err != nil {
 			return src, fmt.Errorf("can't unmarshal lids header: %s", err)
@@ -252,7 +256,11 @@ func unmarshalLIDsBlocks(src []byte, add func(uint32)) ([]byte, error) {
 
 // unmarshalLIDsBlock decodes a single LIDs block based on its header.
 // Handles both compressed (zstd) and uncompressed codec types.
-func unmarshalLIDsBlock(src []byte, header lidsBlockHeader, add func(uint32)) ([]byte, error) {
+func unmarshalLIDsBlock(src []byte, header BlockHeader, add func(uint32)) ([]byte, error) {
+	if header.Length == 0 || header.Length > MaxLIDsBlockLen {
+		return src, fmt.Errorf("invalid number of LIDs in block %d; want 1..%d", header.Length, MaxLIDsBlockLen)
+	}
+
 	if len(src) == 0 {
 		return src, fmt.Errorf("empty LIDs block")
 	}
@@ -290,10 +298,13 @@ func unmarshalLIDsBlock(src []byte, header lidsBlockHeader, add func(uint32)) ([
 	}
 }
 
-func unmarshalLIDsDelta(block []byte, header lidsBlockHeader, add func(uint32)) error {
+func unmarshalLIDsDelta(block []byte, header BlockHeader, add func(uint32)) error {
 	prevLID := uint32(0)
-	for range header.Length {
+	for i := range header.Length {
 		v, n := binary.Varint(block)
+		if n <= 0 {
+			return fmt.Errorf("invalid LIDs delta at %d: n=%d", i, n)
+		}
 		block = block[n:]
 		lid := prevLID + uint32(v)
 		prevLID = lid

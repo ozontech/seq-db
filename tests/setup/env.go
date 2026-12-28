@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/ozontech/seq-db/buildinfo"
+	"github.com/ozontech/seq-db/compaction"
 	seqdbconfig "github.com/ozontech/seq-db/config"
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
@@ -53,6 +54,8 @@ type TestingEnvConfig struct {
 	QueryRateLimit    *float64
 	FracManagerConfig *fracmanager.Config
 	SkipMaskParams    []skipmaskmanager.SkipMaskParams
+	// Compaction enables background compaction of store fractions when set.
+	Compaction *compaction.Config
 
 	Mapping        seq.Mapping
 	IndexAllFields bool
@@ -117,7 +120,7 @@ func (cfg *TestingEnvConfig) GetStoreConfig(replicaID string, cold bool) storeap
 	if cold {
 		mode = storeapi.StoreModeCold
 	}
-	return storeapi.StoreConfig{
+	storeCfg := storeapi.StoreConfig{
 		FracManager: cfg.GetFracManagerConfig(replicaID),
 		API: storeapi.APIConfig{
 			StoreMode: mode,
@@ -128,10 +131,14 @@ func (cfg *TestingEnvConfig) GetStoreConfig(replicaID string, cold bool) storeap
 				LogThreshold:          0,
 			},
 		},
-		SkipMaskManagerConfig: skipmaskmanager.Config{
-			DataDir: filepath.Join(cfg.DataDir, replicaID, "skipmasks"),
-		},
+		SkipMaskManagerConfig: skipmaskmanager.Config{},
 	}
+
+	if cfg.Compaction != nil {
+		storeCfg.Compaction = *cfg.Compaction
+	}
+
+	return storeCfg
 }
 
 func createBucket() string {
@@ -189,7 +196,9 @@ func NewTestingEnv(cfg *TestingEnvConfig) *TestingEnv {
 		cfg.Mapping = seq.TestMapping
 	}
 
-	if cfg.FracManagerConfig != nil && cfg.FracManagerConfig.OffloadingEnabled {
+	if cfg.FracManagerConfig != nil && cfg.FracManagerConfig.OffloadingEnabled && cfg.S3Cli == nil {
+		// A fresh bucket is created unless the environment reuses the storage
+		// of the previous one: offloaded fractions must stay reachable.
 		cli, err := seqs3.NewClient(
 			"http://localhost:9000/",
 			"minioadmin", "minioadmin",

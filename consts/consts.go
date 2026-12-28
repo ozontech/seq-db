@@ -64,6 +64,9 @@ const (
 	InfoFileSuffix    = ".info"
 	InfoTmpFileSuffix = "._info"
 
+	SkipMaskFileSuffix    = ".skipmask"
+	SkipMaskTmpFileSuffix = "._skipmask"
+
 	TokenFileSuffix    = ".tokens"
 	TokenTmpFileSuffix = "._tokens"
 
@@ -86,6 +89,7 @@ const (
 	RemoteFractionSuffix         = ".remote"
 	RemoteFractionTmpSuffix      = "._remote"
 	RemoteFractionDeletingSuffix = ".remote.del"
+	RemoteFractionRetiredSuffix  = ".remote.retired"
 
 	FracCacheFileSuffix = ".frac-cache"
 

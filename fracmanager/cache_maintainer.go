@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alecthomas/units"
 	"go.uber.org/zap"
 
 	"github.com/ozontech/seq-db/cache"
@@ -11,6 +12,7 @@ import (
 	"github.com/ozontech/seq-db/frac/sealed/lids"
 	"github.com/ozontech/seq-db/frac/sealed/seqids"
 	"github.com/ozontech/seq-db/frac/sealed/token"
+	"github.com/ozontech/seq-db/frac/skipmask"
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/util"
 )
@@ -25,6 +27,11 @@ const (
 	tokenTableName = "token_table"
 	exprTIDsName   = "expr_tids"
 	docsName       = "docblock"
+
+	skipMaskHeadersName = "skipmask_headers"
+	skipMaskLIDsName    = "skipmask_lids"
+
+	defaultSkipMaskHeadersCacheSize = uint64(units.MiB * 64)
 )
 
 type cleanerConf struct {
@@ -33,7 +40,7 @@ type cleanerConf struct {
 	weight    uint64 // or relative size
 }
 
-func cleanerConfig() []cleanerConf {
+func cleanerConfig(skipMaskHeadersCacheSize uint64) []cleanerConf {
 	return []cleanerConf{
 		{
 			layers: []string{indexName},
@@ -62,6 +69,14 @@ func cleanerConfig() []cleanerConf {
 		{
 			layers: []string{docsName},
 			weight: 8,
+		},
+		{
+			layers:    []string{skipMaskHeadersName},
+			sizeLimit: skipMaskHeadersCacheSize,
+		},
+		{
+			layers: []string{skipMaskLIDsName},
+			weight: 1,
 		},
 	}
 }
@@ -118,8 +133,8 @@ func cleanersToLayers(cfg []cleanerConf, cleaners []*cache.Cleaner, metrics *Cac
 	return res
 }
 
-func NewCacheMaintainer(totalCacheSize uint64, metrics *CacheMaintainerMetrics) *CacheMaintainer {
-	config := cleanerConfig()
+func NewCacheMaintainer(totalCacheSize, skipMaskHeadersCacheSize uint64, metrics *CacheMaintainerMetrics) *CacheMaintainer {
+	config := cleanerConfig(skipMaskHeadersCacheSize)
 	cleaners, labels := createCleaners(config, totalCacheSize, metrics)
 	return &CacheMaintainer{
 		cleanerLabels: labels,
@@ -157,6 +172,9 @@ func (cm *CacheMaintainer) CreateIndexCache() *sealed.IndexCache {
 		LIDs: newCache[*lids.Block](cm, lidsName),
 
 		ExprTIDs: newCache[sealed.ExprTIDs](cm, exprTIDsName),
+
+		SkipMaskHeaders: newCache[[]skipmask.BlockHeader](cm, skipMaskHeadersName),
+		SkipMaskLIDs:    newCache[[]uint32](cm, skipMaskLIDsName),
 	}
 }
 

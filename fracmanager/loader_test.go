@@ -17,6 +17,7 @@ import (
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/frac/active"
 	"github.com/ozontech/seq-db/frac/sealed"
+	"github.com/ozontech/seq-db/frac/skipmask"
 	"github.com/ozontech/seq-db/indexer"
 	"github.com/ozontech/seq-db/seq"
 )
@@ -313,6 +314,29 @@ func TestDiscover(t *testing.T) {
 	assert.Empty(t, expectedRemote, "we don't expect any more remote fractions")
 }
 
+func TestDiscover_SkipMask(t *testing.T) {
+	fp, loader, tearDown := setupLoaderTest(t, nil)
+	defer tearDown()
+
+	a := fp.CreateActive()
+	appendDocsToActive(t, a, 10)
+	s, err := fp.Seal(a)
+	require.NoError(t, err)
+
+	skipMaskPath := s.BaseFileName + consts.SkipMaskFileSuffix
+	rawSkipMask := skipmask.MarshalSkipMask(nil, &skipmask.SkipMaskBinIn{})
+	require.NoError(t, os.WriteFile(skipMaskPath, rawSkipMask, 0o644))
+
+	actives, locals, remotes, remotesRemoving, err := loader.discover(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, actives)
+	require.Len(t, locals, 1)
+	assert.Empty(t, remotes)
+	assert.Empty(t, remotesRemoving)
+	assert.Equal(t, s.Info().Name(), locals[0].Info().Name())
+	require.FileExists(t, skipMaskPath)
+}
+
 // createEmptyRemoteFile creates an empty .remote marker file on disk.
 // An empty .remote means the fraction was offloaded in the legacy format
 // (before info started being stored inside .remote itself).
@@ -535,6 +559,34 @@ func TestLoadRemote_Legacy(t *testing.T) {
 	remote := loader.loadRemote(t.Context(), basePath, loadedInfoCache)
 	require.NotNil(t, remote)
 	assert.True(t, remote.IsSingleIndex(), "should be legacy")
+}
+func TestDiscover_RetiredRemote(t *testing.T) {
+	fp, loader, tearDown := setupLoaderTest(t, nil)
+	defer tearDown()
+
+	a := fp.CreateActive()
+	appendDocsToActive(t, a, 10)
+	s, err := fp.Seal(a)
+	require.NoError(t, err)
+
+	r, err := fp.Offload(t.Context(), s)
+	require.NoError(t, err)
+
+	// A version replaced by another one: only the retired marker is left.
+	basePath := r.BaseFileName
+	require.NoError(t, os.Rename(basePath+consts.RemoteFractionSuffix, basePath+consts.RemoteFractionRetiredSuffix))
+
+	actives, locals, remotes, remotesRemoving, err := loader.discover(t.Context())
+	require.NoError(t, err)
+
+	assert.Empty(t, actives, "no active fractions expected")
+	assert.Empty(t, locals, "no local fractions expected")
+	assert.Empty(t, remotes, "retired version must not be loaded")
+	require.Len(t, remotesRemoving, 1, "retired version must be scheduled for remote deletion")
+	assert.Equal(t, filepath.Base(basePath), remotesRemoving[0].Info().Name())
+
+	_, statErr := os.Stat(basePath + consts.RemoteFractionRetiredSuffix)
+	assert.NoError(t, statErr, "retired marker must survive discovery")
 }
 
 // TestDiscover_ZombieRemote verifies recovery of an interrupted offloading:

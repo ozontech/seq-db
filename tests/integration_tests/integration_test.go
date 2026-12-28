@@ -15,12 +15,14 @@ import (
 	"net/http"
 	_ "net/http/pprof"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/alecthomas/units"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
@@ -31,7 +33,9 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/ozontech/seq-db/asyncsearcher"
+	"github.com/ozontech/seq-db/compaction"
 	"github.com/ozontech/seq-db/consts"
+	"github.com/ozontech/seq-db/fracmanager"
 	"github.com/ozontech/seq-db/pkg/seqproxyapi/v1"
 	"github.com/ozontech/seq-db/pkg/storeapi"
 	"github.com/ozontech/seq-db/proxy/search"
@@ -1857,19 +1861,20 @@ func (s *IntegrationTestSuite) TestSkipMaskManager() {
 		`{"service":"visible", "message":"doc3"}`,
 		`{"service":"hidden", "message":"doc4"}`,
 	}
-	setup.Bulk(t, env.IngestorBulkAddr(), docs)
+	for range 4 {
+		setup.Bulk(t, env.IngestorBulkAddr(), docs)
+	}
+
 	env.WaitIdle()
 	env.SealAll()
-
-	// bulk docs one more time to have sealed and active fracs
-	setup.Bulk(t, env.IngestorBulkAddr(), docs)
 
 	// save hidden doc ids to test fetch later
 	qpr, _, err := env.Search(`service:hidden`, 10, setup.WithTotal(true))
 	r.NoError(err)
-	hiddenDocIDs := qpr.IDs.IDs()
 
-	env.WaitIdle()
+	hiddenDocIDs := qpr.IDs.IDs()
+	r.Len(hiddenDocIDs, 8)
+
 	env.StopAll()
 
 	cfg.SkipMaskParams = []skipmaskmanager.SkipMaskParams{
@@ -1879,26 +1884,25 @@ func (s *IntegrationTestSuite) TestSkipMaskManager() {
 			To:    seq.TimeToMID(time.Now()),
 		},
 	}
+
 	env = setup.NewTestingEnv(&cfg)
 	defer env.StopAll()
 
-	var checkSkipMasksStatus = func(stores setup.Stores) bool {
-		for _, ss := range stores {
-			for _, s := range ss {
-				if !s.SkipMaskManager.IsDone() {
-					return false
+	// wait for skip masks processing
+	r.Eventually(func() bool {
+		for _, stores := range []setup.Stores{env.HotStores, env.ColdStores} {
+			for _, ss := range stores {
+				for _, s := range ss {
+					if !s.SkipMaskManager.IsDone() {
+						return false
+					}
 				}
 			}
 		}
 		return true
-	}
-
-	// wait for skip masks processing
-	r.Eventually(func() bool {
-		return checkSkipMasksStatus(env.HotStores) && checkSkipMasksStatus(env.ColdStores)
 	}, 5*time.Second, 100*time.Millisecond)
 
-	// test search
+	// sealed fractions hide documents
 
 	qpr, _, err = env.Search(`service:hidden`, 10, setup.WithTotal(true))
 	r.NoError(err)
@@ -1906,9 +1910,7 @@ func (s *IntegrationTestSuite) TestSkipMaskManager() {
 
 	qpr, _, err = env.Search(`service:*`, 10, setup.WithTotal(true))
 	r.NoError(err)
-	r.Equal(uint64(4), qpr.Total)
-
-	// test fetch
+	r.Equal(uint64(8), qpr.Total) // only visible docs
 
 	fetchedDocs, err := env.Fetch(hiddenDocIDs)
 	r.NoError(err)
@@ -1916,20 +1918,324 @@ func (s *IntegrationTestSuite) TestSkipMaskManager() {
 	for _, doc := range fetchedDocs {
 		r.Len(doc, 0) // fetch hiddenID returns nothing
 	}
+}
 
-	// refresh frac
+func (s *IntegrationTestSuite) TestSkipMaskManagerWithCompaction() {
+	t := s.T()
+	r := require.New(t)
+
+	const rounds = 12
+
+	docs := []string{
+		`{"service":"visible", "message":"doc1"}`,
+		`{"service":"hidden", "message":"doc2"}`,
+		`{"service":"visible", "message":"doc3"}`,
+		`{"service":"hidden", "message":"doc4"}`,
+	}
+
+	cfg := *s.Config
+	env := setup.NewTestingEnv(&cfg)
+
+	for range rounds {
+		setup.Bulk(t, env.IngestorBulkAddr(), docs)
+
+		env.WaitIdle()
+		env.SealAll()
+	}
+
+	// save hidden doc ids to test fetch later
+	qpr, _, err := env.Search(`service:hidden`, rounds*2, setup.WithTotal(true))
+	r.NoError(err)
+
+	hiddenDocIDs := qpr.IDs.IDs()
+	r.Len(hiddenDocIDs, rounds*2)
+
+	// every store must hold a single fraction after compaction
+	compactable := false
+	for _, stores := range []setup.Stores{env.HotStores, env.ColdStores} {
+		for _, ss := range stores {
+			for _, st := range ss {
+				compactable = compactable || len(st.FracManager.SealedFractionsSnapshot()) > 1
+			}
+		}
+	}
+	r.True(compactable, "at least one store must hold several sealed fractions")
+
+	env.StopAll()
+
+	cfg.SkipMaskParams = []skipmaskmanager.SkipMaskParams{
+		{
+			Query: "service:hidden",
+			From:  0,
+			To:    seq.TimeToMID(time.Now()),
+		},
+	}
+	cfg.Compaction = &compaction.Config{
+		Enabled:          true,
+		MergeTrigger:     2,
+		MergeFanIn:       10,
+		MergeFanOutSize:  uint64(10 * units.MiB),
+		BucketLowerbound: 0,
+		BucketUpperbound: 1000,
+		Workers:          1,
+		TimeWindow:       time.Hour,
+		TickInterval:     10 * time.Millisecond,
+	}
+
+	env = setup.NewTestingEnv(&cfg)
+	defer env.StopAll()
+
+	compacted := func() bool {
+		for _, stores := range []setup.Stores{env.HotStores, env.ColdStores} {
+			for _, ss := range stores {
+				for _, st := range ss {
+					if len(st.FracManager.SealedFractionsSnapshot()) > 1 {
+						return false
+					}
+					if !st.SkipMaskManager.IsDone() {
+						return false
+					}
+				}
+			}
+		}
+		return true
+	}
+	r.Eventually(compacted, 10*time.Second, 10*time.Millisecond)
+
+	// skip masks of merged fractions are committed right after the merge,
+	// which may happen a bit later than the fraction is published
+	hidden := func() bool {
+		qpr, _, err := env.Search(`service:hidden`, rounds*2, setup.WithTotal(true))
+		return err == nil && qpr.Total == 0
+	}
+	r.Eventually(hidden, 10*time.Second, 100*time.Millisecond)
+
+	qpr, _, err = env.Search(`service:*`, rounds*2, setup.WithTotal(true))
+	r.NoError(err)
+	r.Equal(uint64(rounds*2), qpr.Total) // only visible docs
+
+	fetchedDocs, err := env.Fetch(hiddenDocIDs)
+	r.NoError(err)
+	r.Len(fetchedDocs, len(hiddenDocIDs))
+	for _, doc := range fetchedDocs {
+		r.Len(doc, 0) // fetch hiddenID returns nothing
+	}
+}
+
+func storeDataDirs(env *setup.TestingEnv) []string {
+	var dirs []string
+	for _, stores := range []setup.Stores{env.HotStores, env.ColdStores} {
+		for _, ss := range stores {
+			for _, st := range ss {
+				dirs = append(dirs, st.Config.FracManager.DataDir)
+			}
+		}
+	}
+	return dirs
+}
+
+func noFractionFiles(dirs []string, suffixes ...string) bool {
+	for _, dir := range dirs {
+		for _, suffix := range suffixes {
+			files, err := filepath.Glob(filepath.Join(dir, "*"+suffix))
+			if err != nil || len(files) > 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func remoteObjectKeys(t *testing.T, dirs []string) []string {
+	t.Helper()
+
+	var keys []string
+	for _, dir := range dirs {
+		markers, err := filepath.Glob(filepath.Join(dir, "*"+consts.RemoteFractionSuffix))
+		require.NoError(t, err)
+
+		for _, marker := range markers {
+			data, err := os.ReadFile(marker)
+			require.NoError(t, err)
+			require.Equal(t, "SEQR", string(data[:4]))
+
+			var manifest struct {
+				Files map[string]struct {
+					Key string `json:"key"`
+				} `json:"files"`
+			}
+			require.NoError(t, json.Unmarshal(data[4:], &manifest))
+
+			for _, file := range manifest.Files {
+				keys = append(keys, file.Key)
+			}
+		}
+	}
+
+	return keys
+}
+
+// TestSkipMaskManagerWithOffloading starts the mask rule together with the
+// offloading pressure on the same fractions: the documents must be hidden in
+// remote storage, stay hidden after restarts and further rules, and disappear
+// from remote storage together with the deleted fractions.
+func (s *IntegrationTestSuite) TestSkipMaskManagerWithOffloading() {
+	t := s.T()
+	r := require.New(t)
+
+	docs := []string{
+		`{"service":"visible", "message":"doc1"}`,
+		`{"service":"hidden", "message":"doc2"}`,
+		`{"service":"visible", "message":"doc3"}`,
+		`{"service":"hidden", "message":"doc4"}`,
+	}
+
+	local := fracmanager.FillConfigWithDefault(&fracmanager.Config{
+		FracSize:  256 * uint64(units.MiB),
+		TotalSize: 1 * uint64(units.GiB),
+	})
+
+	cfg := *s.Config
+	cfg.FracManagerConfig = local
+	env := setup.NewTestingEnv(&cfg)
+
+	for range 4 {
+		setup.Bulk(t, env.IngestorBulkAddr(), docs)
+	}
 
 	env.WaitIdle()
 	env.SealAll()
 
-	// wait for skip masks processing
-	r.Eventually(func() bool {
-		return checkSkipMasksStatus(env.HotStores) && checkSkipMasksStatus(env.ColdStores)
-	}, 5*time.Second, 100*time.Millisecond)
-
-	qpr, _, err = env.Search(`service:hidden`, 10, setup.WithTotal(true))
+	// save doc ids to test fetch and deletion later: 4 bulks, 8 hidden and 8 visible
+	qpr, _, err := env.Search(`service:*`, len(docs)*4, setup.WithTotal(true))
 	r.NoError(err)
-	r.Equal(uint64(0), qpr.Total)
+
+	docIDs := qpr.IDs.IDs()
+	r.Len(docIDs, len(docs)*4)
+
+	// the limit is half of the smallest sealed fraction: the maintenance
+	// offloads every local fraction as soon as the stores start
+	var limit uint64
+	for _, stores := range []setup.Stores{env.HotStores, env.ColdStores} {
+		for _, ss := range stores {
+			for _, st := range ss {
+				for _, f := range st.FracManager.SealedFractionsSnapshot() {
+					size := f.Info().FullSize() / 2
+					if limit == 0 || size < limit {
+						limit = size
+					}
+				}
+			}
+		}
+	}
+	r.NotZero(limit, "sealed fractions are expected before the offloading")
+	env.StopAll()
+
+	hiddenRule := skipmaskmanager.SkipMaskParams{
+		Query: "service:hidden",
+		From:  0,
+		To:    seq.TimeToMID(time.Now()),
+	}
+	visibleRule := skipmaskmanager.SkipMaskParams{
+		Query: "service:visible",
+		From:  0,
+		To:    seq.TimeToMID(time.Now()),
+	}
+
+	startEnv := func(rules []skipmaskmanager.SkipMaskParams, remoteSizeLimit uint64) *setup.TestingEnv {
+		offloading := *local
+		offloading.OffloadingEnabled = true
+		offloading.TotalSize = limit
+		offloading.MaintenanceDelay = 10 * time.Millisecond
+		offloading.OffloadingRetryDelay = 10 * time.Millisecond
+		offloading.RemoteRemoveRetryDelay = 10 * time.Millisecond
+		offloading.OffloadingRemoteTotalSize = remoteSizeLimit
+
+		cfg.FracManagerConfig = &offloading
+		cfg.SkipMaskParams = rules
+
+		return setup.NewTestingEnv(&cfg)
+	}
+
+	// settled waits until the masks are applied, the fractions are offloaded
+	// and the superseded versions are retired.
+	settled := func(env *setup.TestingEnv) {
+		dirs := storeDataDirs(env)
+
+		r.Eventually(func() bool {
+			for _, stores := range []setup.Stores{env.HotStores, env.ColdStores} {
+				for _, ss := range stores {
+					for _, st := range ss {
+						if !st.SkipMaskManager.IsDone() || len(st.FracManager.SealedFractionsSnapshot()) > 0 {
+							return false
+						}
+					}
+				}
+			}
+			return noFractionFiles(dirs, consts.ReplacementPlan, consts.RemoteFractionDeletingSuffix)
+		}, 15*time.Second, 50*time.Millisecond)
+	}
+
+	assertTotals := func(env *setup.TestingEnv, visible uint64) {
+		qpr, _, err := env.Search(`service:*`, 10, setup.WithTotal(true))
+		r.NoError(err)
+		r.Equal(visible, qpr.Total)
+
+		qpr, _, err = env.Search(`service:hidden`, 10, setup.WithTotal(true))
+		r.NoError(err)
+		r.Equal(uint64(0), qpr.Total)
+
+		fetchedDocs, err := env.Fetch(docIDs)
+		r.NoError(err)
+		r.Len(fetchedDocs, len(docIDs))
+
+		var found int
+		for _, doc := range fetchedDocs {
+			if len(doc) > 0 {
+				found++
+			}
+		}
+		r.Equal(int(visible), found, "fetch must return only the visible documents")
+	}
+
+	// the masks meet the offloading of the same fractions
+	env = startEnv([]skipmaskmanager.SkipMaskParams{hiddenRule}, 0)
+	settled(env)
+	assertTotals(env, 8)
+	env.StopAll()
+
+	// the masks survive a restart
+	env = startEnv([]skipmaskmanager.SkipMaskParams{hiddenRule}, 0)
+	settled(env)
+	assertTotals(env, 8)
+	env.StopAll()
+
+	// a new rule is applied to the offloaded fractions
+	env = startEnv([]skipmaskmanager.SkipMaskParams{hiddenRule, visibleRule}, 0)
+	settled(env)
+	assertTotals(env, 0)
+
+	keys := remoteObjectKeys(t, storeDataDirs(env))
+	r.NotEmpty(keys)
+	env.StopAll()
+
+	// The remote size limit is a byte: the maintenance deletes the offloaded
+	// fractions together with their masks.
+	env = startEnv([]skipmaskmanager.SkipMaskParams{hiddenRule, visibleRule}, 1)
+	defer env.StopAll()
+
+	dirs := storeDataDirs(env)
+	r.Eventually(func() bool {
+		return noFractionFiles(dirs, consts.RemoteFractionSuffix, consts.RemoteFractionDeletingSuffix)
+	}, 15*time.Second, 50*time.Millisecond, "offloaded fractions must be deleted by the remote size limit")
+
+	// An empty hot store refuses search queries, so the deletion is verified
+	// by the remote objects instead of a search.
+	for _, key := range keys {
+		exists, err := cfg.S3Cli.Exists(context.Background(), key)
+		r.NoError(err)
+		r.False(exists, "object %s must be deleted together with its fraction", key)
+	}
 }
 
 // newStreamSearchClient connects to a random ingestor's gRPC endpoint and opens

@@ -5,6 +5,7 @@ import (
 	"github.com/ozontech/seq-db/frac/sealed/lids"
 	"github.com/ozontech/seq-db/frac/sealed/seqids"
 	"github.com/ozontech/seq-db/frac/sealed/token"
+	"github.com/ozontech/seq-db/frac/skipmask"
 )
 
 type ExprTIDs struct {
@@ -28,6 +29,9 @@ func NewIndexCache() *IndexCache {
 		Tokens:     cache.NewConcurrentCache[*token.Block](nil, nil),
 		TokenTable: cache.NewConcurrentCache[token.Table](nil, nil),
 		LIDs:       cache.NewConcurrentCache[*lids.Block](nil, nil),
+
+		SkipMaskHeaders: cache.NewConcurrentCache[[]skipmask.BlockHeader](nil, nil),
+		SkipMaskLIDs:    cache.NewConcurrentCache[[]uint32](nil, nil),
 
 		ExprTIDs: cache.NewConcurrentCache[ExprTIDs](nil, nil),
 	}
@@ -53,6 +57,10 @@ type IndexCache struct {
 
 	LIDs *cache.ConcurrentCache[*lids.Block]
 
+	// SkipMaskHeaders caches union file headers.
+	SkipMaskHeaders *cache.ConcurrentCache[[]skipmask.BlockHeader]
+	SkipMaskLIDs    *cache.ConcurrentCache[[]uint32]
+
 	ExprTIDs *cache.ConcurrentCache[ExprTIDs]
 }
 
@@ -72,6 +80,9 @@ func (s *IndexCache) Release() {
 	s.TokenTable.Release()
 
 	s.LIDs.Release()
+
+	s.SkipMaskHeaders.Release()
+	s.SkipMaskLIDs.Release()
 
 	s.ExprTIDs.Release()
 }

@@ -52,6 +52,10 @@ type task struct {
 	onComplete func(*sealed.PreloadedData, error)
 }
 
+type skipMaskEnqueuer interface {
+	EnqueuePendingMasks(info *frac.Info)
+}
+
 type planner struct {
 	cfg Config
 
@@ -62,9 +66,19 @@ type planner struct {
 
 	fm    *fracmanager.FracManager
 	tasks chan task
+
+	skipMasks skipMaskEnqueuer
 }
 
-func NewPlanner(ctx context.Context, fm *fracmanager.FracManager, cfg Config) *planner {
+// NewPlanner creates a new compaction planner.
+// skipMasks is notified about every produced fraction that successfully
+// replaced its sources.
+func NewPlanner(
+	ctx context.Context,
+	fm *fracmanager.FracManager,
+	cfg Config,
+	skipMasks skipMaskEnqueuer,
+) *planner {
 	ctx, cancel := context.WithCancel(ctx)
 
 	p := planner{
@@ -75,6 +89,8 @@ func NewPlanner(ctx context.Context, fm *fracmanager.FracManager, cfg Config) *p
 
 		fm:    fm,
 		tasks: make(chan task),
+
+		skipMasks: skipMasks,
 	}
 
 	if cfg.Enabled {
@@ -211,7 +227,8 @@ func (p *planner) pick() (task, bool) {
 					return
 				}
 
-				if err := replacement.Commit(s); err != nil {
+				produced := p.fm.NewSealedPreloaded(replacement.ProducedPath(), s)
+				if err := replacement.Commit(produced); err != nil {
 					compactionResultTotal.WithLabelValues(bucketSize, "error").Inc()
 					logger.Error(
 						"failed to commit fraction replacement",
@@ -221,6 +238,8 @@ func (p *planner) pick() (task, bool) {
 					replacement.Release()
 					return
 				}
+
+				p.skipMasks.EnqueuePendingMasks(produced.Info())
 
 				compactionResultTotal.WithLabelValues(bucketSize, "success").Inc()
 			},

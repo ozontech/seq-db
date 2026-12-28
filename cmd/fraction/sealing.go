@@ -5,13 +5,11 @@ import (
 	"io"
 	"os"
 
-	"github.com/RoaringBitmap/roaring/v2"
 	"github.com/alecthomas/units"
 
 	"github.com/ozontech/seq-db/cache"
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/frac/active"
-	"github.com/ozontech/seq-db/node"
 	"github.com/ozontech/seq-db/sealing"
 	"github.com/ozontech/seq-db/seq"
 	"github.com/ozontech/seq-db/storage"
@@ -62,7 +60,6 @@ func sealFraction(
 		storage.NewReadLimiter(1, nil),
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		&fracCfg,
-		stubSkipMaskProvider{},
 	)
 	defer fr.Release()
 
@@ -94,20 +91,6 @@ func sealFraction(
 
 	return nil
 }
-
-// stubSkipMaskProvider is a no-op provider used because the tool works
-// outside the skip mask manager lifecycle.
-type stubSkipMaskProvider struct{}
-
-func (stubSkipMaskProvider) GetIDsIteratorByFrac(_ string, _, _ uint32, reverse bool) (node.Node, bool, func() error, error) {
-	return node.NewStatic(nil, reverse), false, func() error { return nil }, nil
-}
-
-func (stubSkipMaskProvider) GetIDsBitmapByFrac(_ string, _, _ uint32) (*roaring.Bitmap, error) {
-	return nil, nil
-}
-
-func (stubSkipMaskProvider) RemoveFrac(_ string) {}
 
 func getMapping(path string) (seq.Mapping, error) {
 	if path == "" {

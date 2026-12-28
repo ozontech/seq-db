@@ -1,9 +1,9 @@
-package skipmaskmanager
+package skipmask
 
 import "sort"
 
 type Iterator struct {
-	loader *loader
+	loader *Loader
 
 	minLID uint32
 	maxLID uint32
@@ -15,7 +15,7 @@ type Iterator struct {
 }
 
 func NewIterator(
-	loader *loader,
+	loader *Loader,
 	minLID uint32,
 	maxLID uint32,
 ) *Iterator {

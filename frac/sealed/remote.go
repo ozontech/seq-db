@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/ozontech/seq-db/frac/sealed/lids"
 	"github.com/ozontech/seq-db/frac/sealed/seqids"
 	"github.com/ozontech/seq-db/frac/sealed/token"
+	"github.com/ozontech/seq-db/frac/skipmask"
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/seq"
 	"github.com/ozontech/seq-db/storage"
@@ -54,6 +56,8 @@ type Remote struct {
 
 	legacyFile storage.ImmutableFile
 
+	skipMaskFile storage.ImmutableFile
+
 	indexCache *IndexCache
 
 	initMu     *sync.RWMutex
@@ -62,8 +66,6 @@ type Remote struct {
 
 	s3cli       *s3.Client
 	readLimiter *storage.ReadLimiter
-
-	skipMaskProvider frac.SkipMaskProvider
 }
 
 func NewRemote(
@@ -75,7 +77,6 @@ func NewRemote(
 	info *frac.Info,
 	cfg *frac.Config,
 	s3cli *s3.Client,
-	skipMaskProvider frac.SkipMaskProvider,
 ) *Remote {
 	f := &Remote{
 		ctx: ctx,
@@ -90,8 +91,7 @@ func NewRemote(
 		BaseFileName: baseFile,
 		Config:       cfg,
 
-		s3cli:            s3cli,
-		skipMaskProvider: skipMaskProvider,
+		s3cli: s3cli,
 	}
 
 	// A remote manifest is authoritative even when the fraction-info cache has a valid index size.
@@ -135,17 +135,15 @@ func NewRemoteZombie(
 	ctx context.Context,
 	baseFile string,
 	s3cli *s3.Client,
-	skipMaskProvider frac.SkipMaskProvider,
 ) *Remote {
 	f := &Remote{
-		ctx:              ctx,
-		initMu:           &sync.RWMutex{},
-		docsCache:        cache.NewConcurrentCache[[]byte](nil, nil),
-		indexCache:       NewIndexCache(),
-		info:             &frac.Info{Path: baseFile},
-		BaseFileName:     baseFile,
-		s3cli:            s3cli,
-		skipMaskProvider: skipMaskProvider,
+		ctx:          ctx,
+		initMu:       &sync.RWMutex{},
+		docsCache:    cache.NewConcurrentCache[[]byte](nil, nil),
+		indexCache:   NewIndexCache(),
+		info:         &frac.Info{Path: baseFile},
+		BaseFileName: baseFile,
+		s3cli:        s3cli,
 	}
 	f.tryLoadZombieManifest()
 	return f
@@ -241,7 +239,7 @@ func (f *Remote) createDataProvider(ctx context.Context) (*sealedDataProvider, e
 	}
 
 	ir := f.indexReaders()
-	return &sealedDataProvider{
+	dp := &sealedDataProvider{
 		ctx:               ctx,
 		exprTIDsCache:     cache.NewSession(f.indexCache.ExprTIDs),
 		fractionTypeLabel: "remote",
@@ -265,8 +263,41 @@ func (f *Remote) createDataProvider(ctx context.Context) (*sealedDataProvider, e
 			&f.blocksData.IDsTable,
 			f.info.BinaryDataVer,
 		),
-		skipMaskProvider: f.skipMaskProvider,
-	}, nil
+	}
+
+	if len(f.info.SkipMasks) > 0 {
+		loader := skipmask.NewLoader(f.skipMaskFile, f.readLimiter, f.indexCache.SkipMaskHeaders, f.indexCache.SkipMaskLIDs)
+		if _, err := loader.GetHeaders(); err != nil {
+			return nil, fmt.Errorf("can't load skip mask union: %w", err)
+		}
+		dp.skipMaskLoader = loader
+	}
+
+	return dp, nil
+}
+
+// SkipMaskLIDs returns the committed skipmask union of the fraction.
+//
+// The skipmask file is opened lazily, and the method may be called before the
+// first search (e.g. by a skip mask commit), so it calls openSkipMask instead
+// of the full init: docs and index tables are not needed to read the union.
+// openSkipMask runs under initMu, so the file is opened once and does not
+// race with init. The file is read outside the lock: reading it must not
+// hold init, which the searches of the same fraction wait for.
+func (f *Remote) SkipMaskLIDs() ([]seq.LID, error) {
+	f.initMu.Lock()
+	err := f.openSkipMask()
+	file := f.skipMaskFile
+	f.initMu.Unlock()
+
+	if err != nil {
+		return nil, err
+	}
+	if file == nil {
+		return nil, nil
+	}
+
+	return skipmask.ReadAll(file, f.readLimiter)
 }
 
 func (f *Remote) indexReaders() IndexReaders {
@@ -334,18 +365,33 @@ func (f *Remote) Suicide(ctx context.Context) error {
 		return fmt.Errorf("failed to delete files from s3 during suicide: %w", err)
 	}
 
-	util.MustRemoveFileByPath(f.BaseFileName + consts.RemoteFractionTmpSuffix)
-	util.MustRemoveFileByPath(deletingMarker)
+	for _, marker := range []string{
+		f.BaseFileName + consts.RemoteFractionTmpSuffix,
+		deletingMarker,
+		f.BaseFileName + consts.RemoteFractionRetiredSuffix,
+	} {
+		util.MustRemoveFileByPath(marker)
+	}
 
 	f.docsCache.Release()
 	f.indexCache.Release()
 
-	f.skipMaskProvider.RemoveFrac(f.info.Name())
-
 	return nil
 }
 
+func (f *Remote) isRetired() bool {
+	return util.FileExists(f.BaseFileName + consts.RemoteFractionRetiredSuffix)
+}
+
 func (f *Remote) remoteKeys() []string {
+	// A retired version shares its docs and index objects with the version
+	// that replaced it: only the objects it owns are deleted.
+	if f.isRetired() {
+		return []string{
+			filepath.Base(f.BaseFileName) + consts.InfoFileSuffix,
+			filepath.Base(f.BaseFileName) + consts.SkipMaskFileSuffix,
+		}
+	}
 	if f.manifest != nil {
 		return f.manifest.keys()
 	}
@@ -482,6 +528,10 @@ func (f *Remote) init() error {
 		return err
 	}
 
+	if err := f.openSkipMask(); err != nil {
+		return err
+	}
+
 	if f.isInited {
 		return nil
 	}
@@ -502,6 +552,20 @@ func (f *Remote) init() error {
 	(&Loader{}).Load(&f.blocksData, f.info, f.indexReaders())
 
 	f.isInited = true
+	return nil
+}
+
+func (f *Remote) openSkipMask() (err error) {
+	if f.skipMaskFile != nil || len(f.info.SkipMasks) == 0 {
+		return nil
+	}
+
+	file, err := f.openRemoteFile(consts.SkipMaskFileSuffix, true)
+	if err != nil {
+		return fmt.Errorf("open skip mask file: %w", err)
+	}
+
+	f.skipMaskFile = file
 	return nil
 }
 
@@ -578,25 +642,71 @@ func (f *Remote) openRemoteFile(suffix string, mustExist bool) (storage.Immutabl
 	return s3.NewReader(f.ctx, f.s3cli, name), nil
 }
 
-func remoteFileRoleBySuffix(suffix string) remoteFileRole {
+func remoteFileRoleBySuffix(suffix string) RemoteFileRole {
 	switch suffix {
 	case consts.DocsFileSuffix, consts.SdocsFileSuffix:
-		return remoteFileDocs
+		return RemoteFileDocs
 	case consts.InfoFileSuffix:
-		return remoteFileInfo
+		return RemoteFileInfo
 	case consts.TokenFileSuffix:
-		return remoteFileTokens
+		return RemoteFileTokens
 	case consts.OffsetsFileSuffix:
-		return remoteFileOffsets
+		return RemoteFileOffsets
 	case consts.IDFileSuffix:
-		return remoteFileIDs
+		return RemoteFileIDs
 	case consts.LIDFileSuffix:
-		return remoteFileLIDs
+		return RemoteFileLIDs
 	case consts.IndexFileSuffix:
-		return remoteFileIndex
+		return RemoteFileIndex
+	case consts.SkipMaskFileSuffix:
+		return RemoteFileSkipmask
 	default:
 		return ""
 	}
+}
+
+// FileRefs returns the objects backing the fraction files, keyed by role. For a
+// fraction without a remote manifest the references are derived from the object
+// keys of the legacy layout.
+func (f *Remote) FileRefs() (map[RemoteFileRole]RemoteFileRef, error) {
+	if f.manifest != nil {
+		return maps.Clone(f.manifest.Files), nil
+	}
+
+	// find legacy refs with no manifest
+	refs := make(map[RemoteFileRole]RemoteFileRef)
+	for _, candidate := range []struct {
+		role     RemoteFileRole
+		suffixes []string
+	}{
+		{RemoteFileDocs, []string{consts.SdocsFileSuffix, consts.DocsFileSuffix}},
+		{RemoteFileInfo, []string{consts.InfoFileSuffix}},
+		{RemoteFileTokens, []string{consts.TokenFileSuffix}},
+		{RemoteFileOffsets, []string{consts.OffsetsFileSuffix}},
+		{RemoteFileIDs, []string{consts.IDFileSuffix}},
+		{RemoteFileLIDs, []string{consts.LIDFileSuffix}},
+		{RemoteFileIndex, []string{consts.IndexFileSuffix}},
+		{RemoteFileSkipmask, []string{consts.SkipMaskFileSuffix}},
+	} {
+		for _, suffix := range candidate.suffixes {
+			file, err := f.openRemoteFile(suffix, false)
+			if err != nil {
+				return nil, err
+			}
+			if file == nil {
+				continue
+			}
+
+			stat, err := file.Stat()
+			if err != nil {
+				return nil, err
+			}
+			refs[candidate.role] = RemoteFileRef{Key: file.Name(), Size: stat.Size()}
+			break
+		}
+	}
+
+	return refs, nil
 }
 
 func (f *Remote) openDocs() error {
@@ -645,6 +755,16 @@ func (f *Remote) computeIndexSize() {
 		files = []storage.ImmutableFile{
 			f.legacyFile,
 		}
+	}
+
+	if err := f.openSkipMask(); err != nil {
+		logger.Error(
+			"cannot open skip mask file",
+			zap.Error(err),
+		)
+	}
+	if f.skipMaskFile != nil {
+		files = append(files, f.skipMaskFile)
 	}
 
 	for _, file := range files {

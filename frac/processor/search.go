@@ -61,7 +61,7 @@ type FieldLIDs interface {
 type searchIndex interface {
 	tokenIndex
 	idsIndex
-	GetSkipLIDs(minLID, maxLID uint32, reverse bool) (node.Node, bool, func() error, error)
+	GetSkipLIDs(minLID, maxLID uint32, reverse bool) (node.Node, bool)
 }
 
 type searchBuffers struct {
@@ -114,14 +114,14 @@ func IndexSearch(
 	minLID, maxLID := getLIDsBorders(params, index)
 	m.Stop()
 
-	m = sw.Start("get_skip_lids")
-	skipLIDs, hasSkipLIDs, release, err := index.GetSkipLIDs(minLID, maxLID, params.Order.IsReverse())
-	defer func() {
-		err = errors.Join(err, release())
-	}()
-	m.Stop()
-	if err != nil {
-		return nil, err
+	var (
+		skipLIDs    node.Node
+		hasSkipLIDs bool
+	)
+	if !params.IgnoreSkipMasks {
+		m = sw.Start("get_skip_lids")
+		skipLIDs, hasSkipLIDs = index.GetSkipLIDs(minLID, maxLID, params.Order.IsReverse())
+		m.Stop()
 	}
 
 	m = sw.Start("build_batch_eval_tree")

@@ -24,8 +24,9 @@ import (
 
 // FracManager manages database fractions with lifecycle operations
 type FracManager struct {
-	mu sync.Mutex // todo: get rid of mutex after removing SealForcedForTests method
-	lc *lifecycleManager
+	mu  sync.Mutex // todo: get rid of mutex after removing SealForcedForTests method
+	ctx context.Context
+	lc  *lifecycleManager
 }
 
 var defaultStorageState = StorageState{
@@ -40,13 +41,13 @@ var defaultStorageState = StorageState{
 //   - stats updating
 //
 // Returns the manager instance and a stop function to gracefully shutdown
-func New(ctx context.Context, cfg *Config, s3cli *s3.Client, skipMaskProvider skipMaskProvider) (*FracManager, func(), error) {
+func New(ctx context.Context, cfg *Config, s3cli *s3.Client) (*FracManager, func(), error) {
 	FillConfigWithDefault(cfg)
 
 	readLimiter := storage.NewReadLimiter(config.ReaderWorkers, storeBytesRead)
 	idx, stopIdx := active.NewActiveIndexer(config.IndexWorkers, config.IndexWorkers)
-	cache := NewCacheMaintainer(cfg.CacheSize, newDefaultCacheMetrics())
-	provider := newFractionProvider(cfg, s3cli, cache, readLimiter, idx, skipMaskProvider)
+	cache := NewCacheMaintainer(cfg.CacheSize, cfg.SkipMaskHeadersCacheSize, newDefaultCacheMetrics())
+	provider := newFractionProvider(cfg, s3cli, cache, readLimiter, idx)
 	infoCache := NewFracInfoCache(filepath.Join(cfg.DataDir, consts.FracCacheFileSuffix))
 
 	// Load existing fractions into registry
@@ -66,13 +67,15 @@ func New(ctx context.Context, cfg *Config, s3cli *s3.Client, skipMaskProvider sk
 
 	// Create lc manager to handle fraction maintenance
 	lc := newLifecycleManager(infoCache, provider, storageState, registry, cleaner)
-	fm := FracManager{
-		lc: lc,
-	}
 
 	// Start background workers and get stop function
 	ctx, cancel := context.WithCancel(ctx)
 	wg := sync.WaitGroup{}
+
+	fm := FracManager{
+		ctx: ctx,
+		lc:  lc,
+	}
 
 	cleaner.Start(ctx, &wg)
 	if cfg.OffloadingEnabled {
@@ -111,6 +114,10 @@ func New(ctx context.Context, cfg *Config, s3cli *s3.Client, skipMaskProvider sk
 	return &fm, stop, nil
 }
 
+func (fm *FracManager) NewSealedPreloaded(name string, data *sealed.PreloadedData) *sealed.Sealed {
+	return fm.lc.provider.NewSealedPreloaded(name, data)
+}
+
 func (fm *FracManager) GenerateFractionName() string {
 	return fm.lc.provider.generateFractionName()
 }
@@ -119,8 +126,16 @@ func (fm *FracManager) SealedFractionsSnapshot() []*sealed.Sealed {
 	return fm.lc.registry.sealedSnapshot()
 }
 
+func (fm *FracManager) FractionsSnapshot() []frac.Fraction {
+	return fm.lc.registry.fractionSnapshot()
+}
+
 func (fm *FracManager) AcquireFraction(name string) (frac.Fraction, func(), bool) {
 	return fm.lc.registry.acquireOneFraction(name)
+}
+
+func (fm *FracManager) AcquireFractionByDataID(dataID string) (frac.Fraction, func(), error) {
+	return fm.lc.registry.acquireHeadByDataID(dataID)
 }
 
 func (fm *FracManager) AcquireFractions() (List, func()) {

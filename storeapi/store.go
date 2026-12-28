@@ -51,9 +51,6 @@ func (c *StoreConfig) setDefaults() error {
 	if c.API.Search.Async.DataDir == "" {
 		c.API.Search.Async.DataDir = path.Join(c.FracManager.DataDir, "async_searches")
 	}
-	if c.SkipMaskManagerConfig.DataDir == "" {
-		c.SkipMaskManagerConfig.DataDir = path.Join(c.FracManager.DataDir, "skipmasks")
-	}
 	return nil
 }
 
@@ -68,16 +65,24 @@ func NewStore(
 		return nil, err
 	}
 
-	skipMaskManager := skipmaskmanager.New(ctx, c.SkipMaskManagerConfig, skipMaskParams, mappingProvider)
-	fracManager, stop, err := fracmanager.New(ctx, &c.FracManager, s3cli, skipMaskManager)
+	skipMaskManager, err := skipmaskmanager.New(ctx, c.SkipMaskManagerConfig, skipMaskParams, mappingProvider)
 	if err != nil {
+		return nil, fmt.Errorf("initializing skip mask manager: %w", err)
+	}
+	fracManager, stop, err := fracmanager.New(ctx, &c.FracManager, s3cli)
+	if err != nil {
+		skipMaskManager.Stop()
 		return nil, fmt.Errorf("loading fractions error: %w", err)
 	}
 
-	planner := compaction.NewPlanner(ctx, fracManager, c.Compaction)
-	executor := compaction.NewExecutor(c.Compaction.Workers, c.FracManager.SealParams, planner)
+	if err := skipMaskManager.Start(fracManager, fracManager.FractionsSnapshot()); err != nil {
+		skipMaskManager.Stop()
+		stop()
+		return nil, fmt.Errorf("starting skip mask manager: %w", err)
+	}
 
-	skipMaskManager.Start(fracManager)
+	planner := compaction.NewPlanner(ctx, fracManager, c.Compaction, skipMaskManager)
+	executor := compaction.NewExecutor(c.Compaction.Workers, c.FracManager.SealParams, planner)
 
 	return &Store{
 		Config: c,
@@ -112,9 +117,9 @@ func (s *Store) Stop() {
 
 	s.grpcServer.Stop(ctx)
 	s.grpcServer.apiV1.asyncSearcher.Stop()
-	s.fracManagerStop()
-	s.SkipMaskManager.Stop()
 	s.CompactionExecutor.Stop()
+	s.SkipMaskManager.Stop()
+	s.fracManagerStop()
 
 	logger.Info("store stopped")
 }

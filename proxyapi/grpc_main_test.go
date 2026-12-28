@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -108,12 +109,15 @@ func runGRPCServerWithClient(apiServer seqproxyapi.SeqProxyApiServer) (seqproxya
 		grpc.StatsHandler(&tracing.ServerHandler{}),
 	)
 	seqproxyapi.RegisterSeqProxyApiServer(server, apiServer)
+
+	var closing atomic.Bool
 	go func() {
-		if err := server.Serve(lis); err != nil {
+		if err := server.Serve(lis); err != nil && !closing.Load() {
 			logger.Fatal("failed to run grpc server", zap.Error(err))
 		}
 	}()
 	closer := func() {
+		closing.Store(true)
 		err := lis.Close()
 		if err != nil {
 			logger.Fatal("failed to close listener", zap.Error(err))

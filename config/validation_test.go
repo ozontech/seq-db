@@ -330,6 +330,46 @@ docs_sorting:
   enabled: false
 `),
 		},
+		{
+			name: "Valid skip mask",
+			cfg: createCfgFile(t, base+`
+skip_mask_manager:
+  skip_masks:
+    - query: "service:hidden"
+      from: 2024-01-01T00:00:00Z
+      to: 2025-01-01T00:00:00Z
+`),
+		},
+		{
+			name: "Invalid skip mask without query",
+			cfg: createCfgFile(t, base+`
+skip_mask_manager:
+  skip_masks:
+    - from: 2024-01-01T00:00:00Z
+      to: 2025-01-01T00:00:00Z
+`),
+			expectErr: true,
+		},
+		{
+			name: "Invalid skip mask without from",
+			cfg: createCfgFile(t, base+`
+skip_mask_manager:
+  skip_masks:
+    - query: "service:hidden"
+      to: 2025-01-01T00:00:00Z
+`),
+			expectErr: true,
+		},
+		{
+			name: "Invalid skip mask without to",
+			cfg: createCfgFile(t, base+`
+skip_mask_manager:
+  skip_masks:
+    - query: "service:hidden"
+      from: 2024-01-01T00:00:00Z
+`),
+			expectErr: true,
+		},
 	}
 
 	for _, tt := range tests {

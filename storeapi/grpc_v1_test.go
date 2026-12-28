@@ -17,7 +17,6 @@ import (
 	"github.com/ozontech/seq-db/mappingprovider"
 	"github.com/ozontech/seq-db/pkg/storeapi"
 	"github.com/ozontech/seq-db/seq"
-	"github.com/ozontech/seq-db/skipmaskmanager"
 	"github.com/ozontech/seq-db/tests/common"
 )
 
@@ -71,13 +70,11 @@ func getTestGrpc(t *testing.T) (*GrpcV1, func(), func()) {
 	mappingProvider, err := mappingprovider.New("", mappingprovider.WithMapping(seq.TestMapping))
 	assert.NoError(t, err)
 
-	skipMaskManager := skipmaskmanager.New(t.Context(), skipmaskmanager.Config{}, nil, mappingProvider)
-
 	fm, stop, err := fracmanager.New(t.Context(), &fracmanager.Config{
 		FracSize:  500,
 		TotalSize: 5000,
 		DataDir:   dataDir,
-	}, nil, skipMaskManager)
+	}, nil)
 	assert.NoError(t, err)
 
 	config := APIConfig{

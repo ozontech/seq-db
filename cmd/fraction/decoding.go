@@ -114,11 +114,13 @@ func decodeFraction(
 		cache.NewConcurrentCache[[]byte](nil, nil),
 		nil,
 		&frac.Config{},
-		stubSkipMaskProvider{},
 	)
 	defer f.Release()
 
-	src := sealed.NewSealedSource(f)
+	src, err := sealed.NewSealedSource(f)
+	if err != nil {
+		return err
+	}
 
 	buf := bufio.NewWriter(w)
 	enc := json.NewEncoder(buf)

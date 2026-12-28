@@ -15,6 +15,8 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	"github.com/ozontech/seq-db/consts"
+	"github.com/ozontech/seq-db/frac"
+	"github.com/ozontech/seq-db/frac/sealed"
 	"github.com/ozontech/seq-db/logger"
 	"github.com/ozontech/seq-db/util"
 )
@@ -34,6 +36,11 @@ type fracManifest struct {
 
 	// Presence of .remote.del (case when remote deletion was interrupted)
 	hasRemoteDeleting bool
+
+	// Presence of .remote.retired (case when a replaced fraction version is not removed yet)
+	hasRemoteRetired bool
+
+	hasSkipMask bool
 
 	// Split index file flags
 	hasInfo    bool
@@ -96,6 +103,9 @@ func (m *fracManifest) AddExtension(ext string) error {
 	case consts.IndexDelFileSuffix:
 		m.hasIndexDel = true
 
+	case consts.SkipMaskFileSuffix:
+		m.hasSkipMask = true
+
 	case consts.ReplacementPlan:
 		m.hasReplacementPlan = true
 
@@ -105,10 +115,14 @@ func (m *fracManifest) AddExtension(ext string) error {
 	case consts.RemoteFractionDeletingSuffix:
 		m.hasRemoteDeleting = true
 
+	case consts.RemoteFractionRetiredSuffix:
+		m.hasRemoteRetired = true
+
 	case consts.IndexTmpFileSuffix, consts.InfoTmpFileSuffix,
 		consts.TokenTmpFileSuffix, consts.OffsetsTmpFileSuffix,
 		consts.IDTmpFileSuffix, consts.LIDTmpFileSuffix,
 		consts.DocsTmpFileSuffix, consts.SdocsTmpFileSuffix,
+		consts.SkipMaskTmpFileSuffix,
 		consts.ReplacementPlanTmp:
 
 		// Just handle temporary files (which were not commited).
@@ -125,17 +139,21 @@ func (m *fracManifest) AddExtension(ext string) error {
 type fracStage int
 
 const (
-	fracStageUnknown      fracStage = iota // unknown state - requires analysis
-	fracStageActive                        // active fraction - accepts new data
-	fracStageSealed                        // sealed fraction - read-only
-	fracStageRemote                        // remote fraction - data stored in external storage
-	fracStageZombie                        // partially deleted fraction - requires cleanup
-	fracStageZombieRemote                  // remote deletion was interrupted -- requires cleanup
+	fracStageUnknown       fracStage = iota // unknown state - requires analysis
+	fracStageActive                         // active fraction - accepts new data
+	fracStageSealed                         // sealed fraction - read-only
+	fracStageRemote                         // remote fraction - data stored in external storage
+	fracStageZombie                         // partially deleted fraction - requires cleanup
+	fracStageZombieRemote                   // remote deletion was interrupted -- requires cleanup
+	fracStageRetiredRemote                  // replaced version - requires cleanup of its own objects
 )
 
 // Stage determines the current stage of the fraction based on file presence
 // Key method for making fraction management decisions
 func (m *fracManifest) Stage() fracStage {
+	if m.hasRemoteRetired {
+		return fracStageRetiredRemote
+	}
 	if m.hasRemoteDeleting {
 		return fracStageZombieRemote
 	}
@@ -177,6 +195,13 @@ func removeSdocs(m *fracManifest) {
 	}
 }
 
+func removeSkipMask(m *fracManifest) {
+	if m.hasSkipMask {
+		util.RemoveFile(m.basePath + consts.SkipMaskFileSuffix)
+		m.hasSkipMask = false
+	}
+}
+
 func removeWal(m *fracManifest) {
 	if m.hasWal {
 		util.RemoveFile(m.basePath + consts.WalFileSuffix)
@@ -190,15 +215,18 @@ func removeReplacementPlan(m *fracManifest) {
 	m.hasReplacementPlan = false
 }
 
+var indexDataFileSuffixes = []string{
+	consts.TokenFileSuffix,
+	consts.OffsetsFileSuffix,
+	consts.IDFileSuffix,
+	consts.LIDFileSuffix,
+	consts.IndexFileSuffix,
+}
+
+var indexFileSuffixes = slices.Concat([]string{consts.InfoFileSuffix}, indexDataFileSuffixes)
+
 func removeIndexFiles(m *fracManifest) {
-	for _, suffix := range []string{
-		consts.InfoFileSuffix,
-		consts.TokenFileSuffix,
-		consts.OffsetsFileSuffix,
-		consts.IDFileSuffix,
-		consts.LIDFileSuffix,
-		consts.IndexFileSuffix,
-	} {
+	for _, suffix := range indexFileSuffixes {
 		util.RemoveFile(m.basePath + suffix)
 	}
 	m.hasInfo = false
@@ -231,6 +259,7 @@ func removeIndexTmp(m *fracManifest) {
 		consts.OffsetsTmpFileSuffix,
 		consts.IDTmpFileSuffix,
 		consts.LIDTmpFileSuffix,
+		consts.SkipMaskTmpFileSuffix,
 	} {
 		util.RemoveFile(m.basePath + suffix)
 	}
@@ -276,12 +305,9 @@ func analyzeFiles(files []string) ([]*fracManifest, error) {
 // Removes partially deleted and unknown fractions.
 // Remote zombies (interrupted offloading, no local files) are passed
 // through: the loader registers them for remote deletion.
-func filterValid(
-	ids []string,
-	manifests map[string]*fracManifest,
-) ([]*fracManifest, error) {
-	// We need to drop stale (compacted) fractions first.
-	ids, err := dropCompacted(ids, manifests)
+func filterValid(ids []string, manifests map[string]*fracManifest) ([]*fracManifest, error) {
+	// We need to drop stale (replaced) fractions first.
+	ids, err := dropReplaced(ids, manifests)
 	if err != nil {
 		return nil, err
 	}
@@ -296,10 +322,10 @@ func filterValid(
 
 		switch manifest.Stage() {
 		case fracStageUnknown:
-			// Processing partially compacted fraction.
+			// Processing partially replaced fraction.
 			if manifest.hasReplacementPlan {
 				logger.Warn(
-					"dropping partially compacted fraction",
+					"dropping partially replaced fraction",
 					zap.String("base_path", manifest.basePath),
 				)
 				removeAllFiles(manifest.basePath)
@@ -327,58 +353,71 @@ func filterValid(
 	return validated, nil
 }
 
-func dropCompacted(ids []string, manifests map[string]*fracManifest) ([]string, error) {
-	filtered := make(map[string]struct{})
+func hasRemoteFiles(m *fracManifest) bool {
+	return m.hasRemote || m.hasRemoteTmp || m.hasRemoteDeleting || m.hasRemoteRetired
+}
 
+func dropReplaced(ids []string, manifests map[string]*fracManifest) ([]string, error) {
+	plans, err := readReplacementPlans(manifests)
+	if err != nil {
+		return nil, err
+	}
+
+	filtered := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
 		filtered[id] = struct{}{}
 	}
 
-	for _, id := range ids {
+	for id, plan := range plans {
 		m := manifests[id]
-		if m == nil {
-			return nil, errors.New("inconsistent fraction file analysis")
-		}
 
-		skip := !m.hasReplacementPlan ||
-			m.Stage() != fracStageSealed
-
-		if skip {
+		if hasRemoteFiles(m) {
+			if err := dropRemoteReplaced(m, plan, manifests); err != nil {
+				return nil, err
+			}
 			continue
 		}
 
-		f, err := os.Open(m.basePath + consts.ReplacementPlan)
-		if err != nil {
-			return nil, err
+		if plan == nil {
+			// Corrupt plan: drop the output and keep the sources.
+			removeAllFiles(m.basePath)
+			delete(filtered, id)
+			continue
 		}
-		defer f.Close() //nolint
 
-		var p replacementPlan
-		if err := json.NewDecoder(f).Decode(&p); err != nil {
+		if m.Stage() != fracStageSealed {
+			// Incomplete output: produced artifacts are dropped later
+			// during stage cleanup, sources are kept.
+			continue
+		}
+
+		if _, err := readFractionInfo(m.basePath); err != nil {
+			if err := canRollback(plan, manifests); err != nil {
+				return nil, err
+			}
+
 			logger.Warn(
-				"dropping possibly correctly compacted fraction: cannot decode compaction plan",
+				"rolling back corrupt replacement output",
 				zap.Error(err),
 				zap.String("base_path", m.basePath),
 			)
-
-			delete(filtered, id)
 			removeAllFiles(m.basePath)
+			delete(filtered, id)
 			continue
 		}
 
-		for _, pname := range p.Participants {
-			pid := pname[len(fileBasePattern):]
+		for _, pname := range plan.Participants {
+			pid := strings.TrimPrefix(pname, fileBasePattern)
 
 			pm := manifests[pid]
 			if pm == nil {
-				// NOTE(dkharms): It is possible that compaction participants
+				// It is possible that replacement participants
 				// were dropped but the plan itself was not deleted.
 				continue
 			}
 
 			logger.Warn(
 				"dropping fraction: it was merged into another one",
-				zap.Error(err),
 				zap.String("merged_base_path", m.basePath),
 				zap.String("participant_base_path", pm.basePath),
 			)
@@ -389,6 +428,122 @@ func dropCompacted(ids []string, manifests map[string]*fracManifest) ([]string, 
 	}
 
 	return slices.Collect(maps.Keys(filtered)), nil
+}
+
+func dropRemoteReplaced(m *fracManifest, plan *replacementPlan, manifests map[string]*fracManifest) error {
+	published := plan != nil && (m.hasRemote || m.hasRemoteDeleting)
+	if published && m.hasRemote {
+		if _, err := sealed.LoadRemoteManifest(m.basePath); err != nil {
+			published = false
+		}
+	}
+
+	if published {
+		for _, pname := range plan.Participants {
+			pm := manifests[strings.TrimPrefix(pname, fileBasePattern)]
+			if pm == nil {
+				continue
+			}
+
+			logger.Warn(
+				"retiring replaced remote fraction",
+				zap.String("merged_base_path", m.basePath),
+				zap.String("participant_base_path", pm.basePath),
+			)
+
+			if err := retireRemoteVersion(pm.basePath); err != nil {
+				return fmt.Errorf("retire replaced remote fraction: %w", err)
+			}
+			pm.hasRemoteRetired = true
+		}
+	} else {
+		logger.Warn(
+			"rolling back incomplete remote replacement output",
+			zap.String("base_path", m.basePath),
+		)
+
+		if err := retireRemoteVersion(m.basePath); err != nil {
+			return fmt.Errorf("roll back remote replacement output: %w", err)
+		}
+		m.hasRemoteRetired = true
+	}
+
+	removeReplacementPlanFiles(m.basePath)
+
+	return nil
+}
+
+func markRemoteVersionRetired(basePath string) error {
+	marker := basePath + consts.RemoteFractionRetiredSuffix
+	err := util.DurableRenameFile(basePath+consts.RemoteFractionSuffix, marker)
+	if errors.Is(err, os.ErrNotExist) {
+		err = util.DurableTouchFile(marker)
+	}
+	if err != nil {
+		return err
+	}
+
+	util.RemoveFile(basePath + consts.RemoteFractionTmpSuffix)
+
+	return nil
+}
+
+func readReplacementPlans(manifests map[string]*fracManifest) (map[string]*replacementPlan, error) {
+	// nil plan marks a fraction with an undecodable plan:
+	// its output must be dropped and sources kept.
+	plans := make(map[string]*replacementPlan)
+
+	for _, m := range manifests {
+		if !m.hasReplacementPlan {
+			continue
+		}
+
+		data, err := os.ReadFile(m.basePath + consts.ReplacementPlan)
+		if err != nil {
+			return nil, fmt.Errorf("read replacement plan: %w", err)
+		}
+
+		var plan replacementPlan
+		if err := json.Unmarshal(data, &plan); err != nil {
+			logger.Warn(
+				"dropping possibly correctly replaced fraction: cannot decode replacement plan",
+				zap.Error(err),
+				zap.String("base_path", m.basePath),
+			)
+			plans[fractionID(m.basePath)] = nil
+			continue
+		}
+
+		plans[fractionID(m.basePath)] = &plan
+	}
+
+	return plans, nil
+}
+
+func canRollback(plan *replacementPlan, manifests map[string]*fracManifest) error {
+	for _, pname := range plan.Participants {
+		pid := strings.TrimPrefix(pname, fileBasePattern)
+		if _, ok := manifests[pid]; !ok {
+			return fmt.Errorf(
+				"replacement source %q is missing, refusing to roll back corrupt output",
+				pname,
+			)
+		}
+	}
+	return nil
+}
+
+func readFractionInfo(basePath string) (*frac.Info, error) {
+	data, err := os.ReadFile(basePath + consts.InfoFileSuffix)
+	if err != nil {
+		return nil, err
+	}
+
+	var bi sealed.BlockInfo
+	if err := bi.Unpack(data); err != nil {
+		return nil, err
+	}
+	return bi.Info, nil
 }
 
 // cleanupFrac performs cleanup of unnecessary files depending on fraction stage
@@ -412,6 +567,7 @@ func cleanupRemoteFrac(m *fracManifest) {
 	removeDocs(m)
 	removeSdocs(m)
 	removeIndexFiles(m)
+	removeSkipMask(m)
 }
 
 // cleanupSealedFrac cleans files for sealed fractions
@@ -444,24 +600,36 @@ func removeAllExceptRemoteTmp(basePath string) {
 	removeFiles(basePath, false)
 }
 
+var localFileSuffixes = []string{
+	consts.DocsFileSuffix, consts.DocsDelFileSuffix, consts.DocsTmpFileSuffix,
+	consts.SdocsFileSuffix, consts.SdocsDelFileSuffix, consts.SdocsTmpFileSuffix,
+	consts.IndexFileSuffix, consts.IndexDelFileSuffix, consts.IndexTmpFileSuffix,
+
+	consts.InfoFileSuffix, consts.InfoTmpFileSuffix,
+	consts.TokenFileSuffix, consts.TokenTmpFileSuffix,
+	consts.OffsetsFileSuffix, consts.OffsetsTmpFileSuffix,
+	consts.IDFileSuffix, consts.IDTmpFileSuffix,
+	consts.LIDFileSuffix, consts.LIDTmpFileSuffix,
+	consts.SkipMaskFileSuffix, consts.SkipMaskTmpFileSuffix,
+
+	consts.WalFileSuffix,
+}
+
+// removeLocalFiles drops the local files of a fraction. Its remote markers
+// and the replacement plan are kept.
+func removeLocalFiles(basePath string) {
+	for _, suffix := range localFileSuffixes {
+		util.RemoveFile(basePath + suffix)
+	}
+}
+
 func removeFiles(basePath string, removeRemoteTmp bool) {
+	removeLocalFiles(basePath)
+
 	files := []string{
-		consts.DocsFileSuffix, consts.DocsDelFileSuffix, consts.DocsTmpFileSuffix,
-		consts.SdocsFileSuffix, consts.SdocsDelFileSuffix, consts.SdocsTmpFileSuffix,
-		consts.IndexFileSuffix, consts.IndexDelFileSuffix, consts.IndexTmpFileSuffix,
-
 		consts.RemoteFractionSuffix,
-
-		consts.InfoFileSuffix, consts.InfoTmpFileSuffix,
-		consts.TokenFileSuffix, consts.TokenTmpFileSuffix,
-		consts.OffsetsFileSuffix, consts.OffsetsTmpFileSuffix,
-		consts.IDFileSuffix, consts.IDTmpFileSuffix,
-		consts.LIDFileSuffix, consts.LIDTmpFileSuffix,
-
-		consts.WalFileSuffix,
 		consts.ReplacementPlan, consts.ReplacementPlanTmp,
 	}
-
 	if removeRemoteTmp {
 		files = append(files, consts.RemoteFractionTmpSuffix, consts.RemoteFractionDeletingSuffix)
 	}
@@ -477,16 +645,17 @@ func removeFiles(basePath string, removeRemoteTmp bool) {
 func parseFilePath(filePath string) (string, string, string, error) {
 	filename := filepath.Base(filePath)
 
-	nameLen := len(filename)
-	prefixLen := len(fileBasePattern)
-
-	if nameLen < prefixLen || filename[:prefixLen] != fileBasePattern {
+	if !strings.HasPrefix(filename, fileBasePattern) {
 		return "", "", "", fmt.Errorf("invalid fraction file name %s", filePath)
 	}
 
 	suffix := extractSuffix(filename)
-	id := filename[prefixLen : nameLen-len(suffix)]
-	return filePath[:len(filePath)-len(suffix)], suffix, id, nil
+	basePath := filePath[:len(filePath)-len(suffix)]
+	return basePath, suffix, fractionID(basePath), nil
+}
+
+func fractionID(basePath string) string {
+	return strings.TrimPrefix(filepath.Base(basePath), fileBasePattern)
 }
 
 // extractSuffix extracts file extension (suffix) from filename
@@ -508,6 +677,10 @@ func (f *fracManifest) MarshalLogObject(enc zapcore.ObjectEncoder) error {
 	enc.AddBool("hasRemote", f.hasRemote)
 	enc.AddBool("hasRemoteTmp", f.hasRemoteTmp)
 	enc.AddBool("hasRemoteDeleting", f.hasRemoteDeleting)
+	enc.AddBool("hasRemoteRetired", f.hasRemoteRetired)
+
+	enc.AddBool("hasSkipMask", f.hasSkipMask)
+	enc.AddBool("hasReplacementPlan", f.hasReplacementPlan)
 
 	enc.AddBool("hasInfo", f.hasInfo)
 	enc.AddBool("hasToken", f.hasToken)

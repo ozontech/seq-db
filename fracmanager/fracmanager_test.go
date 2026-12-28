@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/RoaringBitmap/roaring/v2"
 	"github.com/alecthomas/units"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,20 +13,8 @@ import (
 	"github.com/ozontech/seq-db/consts"
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/indexer"
-	"github.com/ozontech/seq-db/node"
 	"github.com/ozontech/seq-db/seq"
 )
-
-type testSkipMaskProvider struct{}
-
-func (testSkipMaskProvider) GetIDsIteratorByFrac(fracName string, minLID, maxLID uint32, reverse bool) (node.Node, bool, func() error, error) {
-	return node.NewStatic([]uint32{}, !reverse), false, func() error { return nil }, nil
-}
-func (testSkipMaskProvider) GetIDsBitmapByFrac(fracName string, minLID, maxLID uint32) (*roaring.Bitmap, error) {
-	return nil, nil
-}
-func (testSkipMaskProvider) RefreshFrac(_ frac.Fraction) {}
-func (testSkipMaskProvider) RemoveFrac(_ string)         {}
 
 func setupDataDir(t testing.TB, cfg *Config) *Config {
 	if cfg == nil {
@@ -43,7 +30,7 @@ func setupDataDir(t testing.TB, cfg *Config) *Config {
 
 func setupFracManager(t testing.TB, cfg *Config) (*Config, *FracManager, func()) {
 	cfg = setupDataDir(t, cfg)
-	fm, stop, err := New(t.Context(), cfg, nil, testSkipMaskProvider{})
+	fm, stop, err := New(t.Context(), cfg, nil)
 	assert.NoError(t, err)
 	return cfg, fm, stop
 }
@@ -127,7 +114,7 @@ func TestRemoteCleanupOnStartup(t *testing.T) {
 			}
 			require.NoError(t, os.Rename(basePath+consts.RemoteFractionSuffix, basePath+markerSuffix))
 
-			fm, stop, err := New(t.Context(), provider.config, provider.s3cli, testSkipMaskProvider{})
+			fm, stop, err := New(t.Context(), provider.config, provider.s3cli)
 			require.NoError(t, err)
 			defer stop()
 

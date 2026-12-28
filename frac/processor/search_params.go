@@ -48,6 +48,9 @@ type SearchParams struct {
 	WithTotal bool
 	Order     seq.DocsOrder
 
+	// IgnoreSkipMasks disables skip mask filtering and returns raw results.
+	IgnoreSkipMasks bool
+
 	Downsample uint32
 }
 

@@ -42,3 +42,15 @@ slow_logs:
 
 mapping:
   path: auto
+
+# Skip masks hide documents matching a query without deleting them from disk.
+# Every rule requires a query and the time range of the documents it applies to.
+# The rules are applied to the sealed fractions when the store starts, and
+# removing a rule does not make the hidden documents visible again.
+#
+# skip_mask_manager:
+#   workers: 1
+#   skip_masks:
+#     - query: "service:hidden"
+#       from: 2024-01-01T00:00:00Z
+#       to: 2025-01-01T00:00:00Z

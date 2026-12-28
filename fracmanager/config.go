@@ -10,9 +10,10 @@ import (
 type Config struct {
 	DataDir string
 
-	FracSize  uint64
-	TotalSize uint64
-	CacheSize uint64
+	FracSize                 uint64
+	TotalSize                uint64
+	CacheSize                uint64
+	SkipMaskHeadersCacheSize uint64
 
 	suspendThreshold uint64
 	SealingQueueLen  uint64
@@ -87,21 +88,34 @@ func FillConfigWithDefault(config *Config) *Config {
 		config.ReplayWorkers = consts.DefaultReplayWorkers
 	}
 
+	if config.SkipMaskHeadersCacheSize == 0 {
+		config.SkipMaskHeadersCacheSize = defaultSkipMaskHeadersCacheSize
+	}
+
 	if config.Fraction.EnableSortDocs && config.SortCacheSize == 0 {
 		const SdocsCacheSizeMultiplier = 8
 		config.SortCacheSize = config.FracSize * SdocsCacheSizeMultiplier
 	}
+
+	// The threshold is derived here, before background workers start: the
+	// maintenance reads it concurrently with the copying of the config.
+	config.suspendThreshold = calcSuspendThreshold(config)
 
 	return config
 }
 
 func (cfg *Config) SuspendThreshold() uint64 {
 	if cfg.suspendThreshold == 0 {
-		cfg.suspendThreshold = cfg.TotalSize
-		cfg.suspendThreshold += cfg.TotalSize / 100 // small buffer
-		if cfg.OffloadingEnabled {
-			cfg.suspendThreshold += cfg.OffloadingQueueSize // offloading queue size
-		}
+		cfg.suspendThreshold = calcSuspendThreshold(cfg)
 	}
 	return cfg.suspendThreshold
+}
+
+func calcSuspendThreshold(cfg *Config) uint64 {
+	threshold := cfg.TotalSize
+	threshold += cfg.TotalSize / 100 // small buffer
+	if cfg.OffloadingEnabled {
+		threshold += cfg.OffloadingQueueSize // offloading queue size
+	}
+	return threshold
 }

@@ -119,6 +119,7 @@ func TestRemoveFraction(t *testing.T) {
 
 	newInfo := &frac.Info{
 		Path:                  "/data/c",
+		DataID:                "c",
 		Ver:                   "1.3",
 		DocsTotal:             0,
 		DocsOnDisk:            0,
@@ -164,6 +165,7 @@ func TestWriteToDisk(t *testing.T) {
 
 	newInfo := &frac.Info{
 		Path:                  "/data/c",
+		DataID:                "c",
 		Ver:                   "1.3",
 		DocsTotal:             0,
 		DocsOnDisk:            0,

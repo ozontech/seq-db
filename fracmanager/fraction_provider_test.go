@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +23,9 @@ func setupS3Client(t testing.TB) (*s3.Client, func()) {
 	s3Backend := s3mem.New()
 	s3server := httptest.NewServer(gofakes3.New(s3Backend).Server())
 
-	bucketName := fmt.Sprintf("bucket_%s_%d_%d", t.Name(), time.Now().UnixMilli(), rand.Int())
+	// A bucket name must not contain the path separators of a subtest name.
+	bucketName := fmt.Sprintf("bucket_%s_%d_%d",
+		strings.NewReplacer("/", "_").Replace(t.Name()), time.Now().UnixMilli(), rand.Int())
 	err := s3Backend.CreateBucket(bucketName)
 	require.NoError(t, err, "create bucket failed")
 
@@ -38,8 +41,8 @@ func setupFractionProvider(t testing.TB, cfg *Config) (*fractionProvider, func()
 	rl := storage.NewReadLimiter(1, nil)
 	s3cli, stopS3 := setupS3Client(t)
 	idx, stopIdx := active.NewActiveIndexer(1, 1)
-	cache := NewCacheMaintainer(uint64(units.MB), nil)
-	provider := newFractionProvider(cfg, s3cli, cache, rl, idx, testSkipMaskProvider{})
+	cache := NewCacheMaintainer(uint64(units.MB), uint64(units.KB), nil)
+	provider := newFractionProvider(cfg, s3cli, cache, rl, idx)
 	return provider, func() {
 		stopIdx()
 		stopS3()
@@ -47,7 +50,7 @@ func setupFractionProvider(t testing.TB, cfg *Config) (*fractionProvider, func()
 }
 
 func TestFractionID(t *testing.T) {
-	fp := newFractionProvider(nil, nil, nil, nil, nil, nil)
+	fp := newFractionProvider(nil, nil, nil, nil, nil)
 	ulid1 := fp.nextFractionID()
 	ulid2 := fp.nextFractionID()
 	assert.NotEqual(t, ulid1, ulid2, "ULIDs should be different")

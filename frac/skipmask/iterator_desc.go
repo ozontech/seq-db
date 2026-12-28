@@ -1,4 +1,4 @@
-package skipmaskmanager
+package skipmask
 
 import (
 	"go.uber.org/zap"
@@ -7,20 +7,24 @@ import (
 	"github.com/ozontech/seq-db/node"
 )
 
-// IteratorAsc iterates skip-mask LIDs in asc order.
-type IteratorAsc Iterator
+// IteratorDesc iterates skip-mask LIDs in desc order.
+type IteratorDesc Iterator
 
-func (it *IteratorAsc) String() string {
-	return "SKIP_MASK_ITERATOR_ASC"
+func (it *IteratorDesc) String() string {
+	return "SKIP_MASK_ITERATOR_DESC"
 }
 
-func (it *IteratorAsc) Next() node.LID {
+func (it *IteratorDesc) Next() node.LID {
 	if it.loader.headers == nil {
-		headers, err := it.loader.getHeaders()
+		headers, err := it.loader.GetHeaders()
 		if err != nil {
 			logger.Panic("can't load skip mask file headers", zap.Error(err))
 		}
 		it.loader.headers = headers
+		it.tryNextBlock = len(headers) > 0
+		if it.tryNextBlock {
+			it.blockIndex = len(headers) - 1
+		}
 	}
 
 	for len(it.lids) == 0 {
@@ -32,12 +36,13 @@ func (it *IteratorAsc) Next() node.LID {
 		it.lids = (*Iterator)(it).narrowLIDsRange(it.lids)
 	}
 
-	lid := it.lids[0]
-	it.lids = it.lids[1:]
-	return node.NewAscLID(lid)
+	i := len(it.lids) - 1
+	lid := it.lids[i]
+	it.lids = it.lids[:i]
+	return node.NewDescLID(lid)
 }
 
-func (it *IteratorAsc) NextGeq(nextID node.LID) node.LID {
+func (it *IteratorDesc) NextGeq(nextID node.LID) node.LID {
 	// TODO: implement NextGeq
 	lid := it.Next()
 	for lid.Less(nextID) {
@@ -46,17 +51,14 @@ func (it *IteratorAsc) NextGeq(nextID node.LID) node.LID {
 	return lid
 }
 
-func (it *IteratorAsc) loadNextLIDsBlock() {
+func (it *IteratorDesc) loadNextLIDsBlock() {
 	hasLIDsInRange := (*Iterator)(it).hasLIDsInRange()
 	if !hasLIDsInRange {
 		it.needTryNextBlock()
 		return
 	}
 
-	lids := make([]uint32, 0, it.loader.headers[it.blockIndex].Length)
-	err := it.loader.loadBlock(it.blockIndex, func(lid uint32) {
-		lids = append(lids, lid)
-	})
+	lids, err := it.loader.GetBlock(it.blockIndex)
 	if err != nil {
 		logger.Panic("error loading LIDs block", zap.Error(err))
 	}
@@ -65,7 +67,7 @@ func (it *IteratorAsc) loadNextLIDsBlock() {
 	it.needTryNextBlock()
 }
 
-func (it *IteratorAsc) needTryNextBlock() {
-	it.tryNextBlock = it.blockIndex < len(it.loader.headers)-1
-	it.blockIndex++
+func (it *IteratorDesc) needTryNextBlock() {
+	it.tryNextBlock = it.blockIndex > 0
+	it.blockIndex--
 }
