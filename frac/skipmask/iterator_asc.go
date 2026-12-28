@@ -107,3 +107,33 @@ func (it *IteratorAsc) seekBlock(target uint32) bool {
 	it.blockIndex = i
 	return true
 }
+
+type BatchedIteratorAsc IteratorAsc
+
+func NewBatchedIteratorAsc(loader *Loader, minLID, maxLID uint32) *BatchedIteratorAsc {
+	return (*BatchedIteratorAsc)(NewIterator(loader, minLID, maxLID))
+}
+
+func (*BatchedIteratorAsc) String() string {
+	return "SKIP_MASK_ITERATOR_ASC_BATCHED"
+}
+
+func (it *BatchedIteratorAsc) NextBatch() node.LIDBatch {
+	return it.NextBatchGeq(node.NewAscZeroLID())
+}
+
+func (it *BatchedIteratorAsc) NextBatchGeq(nextID node.LID) node.LIDBatch {
+	asc := (*IteratorAsc)(it)
+	(*Iterator)(it).ensureHeaders(false)
+	target := max(nextID.Unpack(), it.minLID)
+
+	for it.tryNextBlock && asc.seekBlock(target) {
+		asc.loadNextLIDsBlock()
+		batch := node.NewSliceBatch(it.lids).Narrow(target, it.maxLID)
+		if !batch.IsEmpty() {
+			return batch
+		}
+	}
+
+	return node.EmptyBatch()
+}

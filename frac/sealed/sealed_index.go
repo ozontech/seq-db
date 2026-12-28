@@ -555,3 +555,14 @@ func (si *sealedSearchIndex) GetSkipLIDs(minLID, maxLID uint32, reverse bool) (n
 
 	return skipLIDs, true
 }
+
+func (si *sealedSearchIndex) GetBatchedSkipLIDs(minLID, maxLID uint32, asc bool) node.BatchedNode {
+	if si.skipMaskLoader == nil {
+		return node.EmptyBatched()
+	}
+
+	if asc {
+		return skipmask.NewBatchedIteratorAsc(si.skipMaskLoader, minLID, maxLID)
+	}
+	return skipmask.NewBatchedIteratorDesc(si.skipMaskLoader, minLID, maxLID)
+}

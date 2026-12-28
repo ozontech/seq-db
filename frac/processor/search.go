@@ -62,6 +62,7 @@ type searchIndex interface {
 	tokenIndex
 	idsIndex
 	GetSkipLIDs(minLID, maxLID uint32, reverse bool) (node.Node, bool)
+	GetBatchedSkipLIDs(minLID, maxLID uint32, asc bool) node.BatchedNode
 }
 
 type searchBuffers struct {
@@ -125,15 +126,10 @@ func IndexSearch(
 	}
 
 	m = sw.Start("build_batch_eval_tree")
-	// TODO(cheb0) skipmasks block batched execution
 	var evalTree node.BatchedNode
-	if !hasSkipLIDs {
-		evalTree, err = tryBuildBatchEvalTree(
-			params.AST, fracVer, index, cache, queryOpt, minLID, maxLID, stats, params.Order, sw,
-		)
-	} else {
-		err = errBatchingUnsupported
-	}
+	evalTree, err = tryBuildBatchEvalTree(
+		params.AST, fracVer, index, cache, queryOpt, minLID, maxLID, stats, params.Order, sw,
+	)
 	m.Stop()
 	if err != nil && !errors.Is(err, errBatchingUnsupported) {
 		return nil, err
@@ -160,6 +156,12 @@ func IndexSearch(
 
 		evalTree = node.NewBatcherNode(nodeTree, params.Order.IsDesc())
 	} else {
+		if hasSkipLIDs {
+			m = sw.Start("get_batched_skip_lids")
+			skipBatched := index.GetBatchedSkipLIDs(minLID, maxLID, params.Order.IsDesc())
+			evalTree = node.NewNAndBatched(skipBatched, evalTree, params.Order.IsDesc())
+			m.Stop()
+		}
 		batchExecutionFracsTotal.Inc()
 	}
 
