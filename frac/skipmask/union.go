@@ -7,14 +7,14 @@ import (
 	"github.com/ozontech/seq-db/storage"
 )
 
-func ReadAll(file storage.ImmutableFile) ([]seq.LID, error) {
+func ReadAll(file storage.ImmutableFile, limiter *storage.ReadLimiter) ([]seq.LID, error) {
 	stat, err := file.Stat()
 	if err != nil {
 		return nil, err
 	}
 
 	data := make([]byte, stat.Size())
-	if _, err := file.ReadAt(data, 0); err != nil {
+	if _, err := limiter.ReadAt(file, data, 0); err != nil {
 		return nil, err
 	}
 

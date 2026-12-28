@@ -266,7 +266,7 @@ func (f *Remote) createDataProvider(ctx context.Context) (*sealedDataProvider, e
 	}
 
 	if len(f.info.SkipMasks) > 0 {
-		loader := skipmask.NewLoader(f.skipMaskFile, f.indexCache.SkipMaskHeaders, f.indexCache.SkipMaskLIDs)
+		loader := skipmask.NewLoader(f.skipMaskFile, f.readLimiter, f.indexCache.SkipMaskHeaders, f.indexCache.SkipMaskLIDs)
 		if _, err := loader.GetHeaders(); err != nil {
 			return nil, fmt.Errorf("can't load skip mask union: %w", err)
 		}
@@ -297,7 +297,7 @@ func (f *Remote) SkipMaskLIDs() ([]seq.LID, error) {
 		return nil, nil
 	}
 
-	return skipmask.ReadAll(file)
+	return skipmask.ReadAll(file, f.readLimiter)
 }
 
 func (f *Remote) indexReaders() IndexReaders {

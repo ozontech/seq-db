@@ -15,6 +15,7 @@ import (
 	"github.com/ozontech/seq-db/frac/skipmask"
 	"github.com/ozontech/seq-db/parser"
 	"github.com/ozontech/seq-db/seq"
+	"github.com/ozontech/seq-db/storage"
 )
 
 func TestMergeInheritsSkipMasks(t *testing.T) {
@@ -59,7 +60,7 @@ func TestMergeInheritsSkipMasks(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, unionFile.Close()) })
 
-	lids, err := skipmask.ReadAll(unionFile)
+	lids, err := skipmask.ReadAll(unionFile, storage.NewReadLimiter(1, nil))
 	require.NoError(t, err)
 	require.Equal(t, wantLIDs, lids)
 

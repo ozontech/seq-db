@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ozontech/seq-db/seq"
+	"github.com/ozontech/seq-db/storage"
 )
 
 type memFile struct {
@@ -72,7 +73,7 @@ func TestReadAll(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := ReadAll(tc.file)
+			got, err := ReadAll(tc.file, storage.NewReadLimiter(1, nil))
 
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)

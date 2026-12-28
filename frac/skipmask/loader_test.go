@@ -11,6 +11,7 @@ import (
 
 	"github.com/ozontech/seq-db/cache"
 	"github.com/ozontech/seq-db/seq"
+	"github.com/ozontech/seq-db/storage"
 )
 
 func openMaskFile(t *testing.T, path string) *os.File {
@@ -49,7 +50,7 @@ func TestLoader(t *testing.T) {
 	err := os.WriteFile(filePath, rawSkipMask, 0o644)
 	require.NoError(t, err)
 
-	loader := NewLoader(openMaskFile(t, filePath), cache.NewConcurrentCache[[]BlockHeader](nil, nil), newLIDsCache())
+	loader := NewLoader(openMaskFile(t, filePath), storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]BlockHeader](nil, nil), newLIDsCache())
 
 	// test load to []uint32
 	resLIDs := make([]uint32, 0, len(multipleBlocksLIDs))
@@ -82,13 +83,13 @@ func TestLoaderCachesBlocks(t *testing.T) {
 	headersCache := cache.NewConcurrentCache[[]BlockHeader](nil, nil)
 	lidsCache := newLIDsCache()
 
-	block, err := NewLoader(file, headersCache, lidsCache).GetBlock(1)
+	block, err := NewLoader(file, storage.NewReadLimiter(1, nil), headersCache, lidsCache).GetBlock(1)
 	require.NoError(t, err)
 	require.Equal(t, lidsToUint32s(lids[MaxLIDsBlockLen:]), block)
 	reads := file.reads
 	require.Positive(t, reads)
 
-	cached, err := NewLoader(file, headersCache, lidsCache).GetBlock(1)
+	cached, err := NewLoader(file, storage.NewReadLimiter(1, nil), headersCache, lidsCache).GetBlock(1)
 	require.NoError(t, err)
 	require.Equal(t, block, cached)
 	require.Equal(t, reads, file.reads, "a block must be read from the file only once")
@@ -99,12 +100,12 @@ func TestLoaderCachesHeaders(t *testing.T) {
 	file := &countingFile{memFile: newMemFile("seq-db-test.skipmask", payload)}
 	headersCache := cache.NewConcurrentCache[[]BlockHeader](nil, nil)
 
-	_, err := NewLoader(file, headersCache, newLIDsCache()).GetHeaders()
+	_, err := NewLoader(file, storage.NewReadLimiter(1, nil), headersCache, newLIDsCache()).GetHeaders()
 	require.NoError(t, err)
 	reads := file.reads
 	require.Positive(t, reads)
 
-	_, err = NewLoader(file, headersCache, newLIDsCache()).GetHeaders()
+	_, err = NewLoader(file, storage.NewReadLimiter(1, nil), headersCache, newLIDsCache()).GetHeaders()
 	require.NoError(t, err)
 	require.Equal(t, reads, file.reads, "headers must be cached")
 }
@@ -131,7 +132,7 @@ func TestLoaderGetHeadersCorruptFile(t *testing.T) {
 			filePath := filepath.Join(t.TempDir(), "corrupt.skipmask")
 			require.NoError(t, os.WriteFile(filePath, tc.data, 0o644))
 
-			loader := NewLoader(openMaskFile(t, filePath), cache.NewConcurrentCache[[]BlockHeader](nil, nil), newLIDsCache())
+			loader := NewLoader(openMaskFile(t, filePath), storage.NewReadLimiter(1, nil), cache.NewConcurrentCache[[]BlockHeader](nil, nil), newLIDsCache())
 			_, err := loader.GetHeaders()
 			require.Error(t, err)
 		})

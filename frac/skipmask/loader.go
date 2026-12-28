@@ -15,6 +15,7 @@ const headersCacheKey = 1
 
 type Loader struct {
 	file         storage.ImmutableFile
+	limiter      *storage.ReadLimiter
 	headers      []BlockHeader
 	headersCache *cache.ConcurrentCache[[]BlockHeader]
 	blocksCache  *cache.ConcurrentCache[[]uint32]
@@ -22,11 +23,13 @@ type Loader struct {
 
 func NewLoader(
 	file storage.ImmutableFile,
+	limiter *storage.ReadLimiter,
 	headersCache *cache.ConcurrentCache[[]BlockHeader],
 	blocksCache *cache.ConcurrentCache[[]uint32],
 ) *Loader {
 	return &Loader{
 		file:         file,
+		limiter:      limiter,
 		headersCache: headersCache,
 		blocksCache:  blocksCache,
 	}
@@ -47,7 +50,7 @@ func (l *Loader) Load(uint32) ([]BlockHeader, int, error) {
 
 func (l *Loader) loadHeaders() ([]BlockHeader, error) {
 	numBuf := make([]byte, 1+4) // block version 1 byte + number of blocks 4 bytes
-	n, err := l.file.ReadAt(numBuf, 0)
+	n, err := l.readAt(numBuf, 0)
 	if err != nil {
 		return nil, fmt.Errorf("can't read headers from disk: %s", err.Error())
 	}
@@ -64,7 +67,7 @@ func (l *Loader) loadHeaders() ([]BlockHeader, error) {
 	numberOfBlocks := binary.LittleEndian.Uint32(numBuf[1:])
 	headersBuf := make([]byte, uint64(numberOfBlocks)*uint64(BlockHeaderSizeBytes))
 
-	n, err = l.file.ReadAt(headersBuf, int64(headersPos))
+	n, err = l.readAt(headersBuf, int64(headersPos))
 	if err != nil && err != io.EOF {
 		return nil, fmt.Errorf("can't read headers, %s", err.Error())
 	}
@@ -107,7 +110,7 @@ func (l *blockLoader) Load(index uint32) ([]uint32, int, error) {
 	header := l.headers[index]
 
 	blockBuf := make([]byte, header.Size)
-	n, err := l.file.ReadAt(blockBuf, int64(header.Offset))
+	n, err := (*Loader)(l).readAt(blockBuf, int64(header.Offset))
 	if err != nil {
 		return nil, 0, err
 	}
@@ -148,6 +151,10 @@ func (l *Loader) LoadToBitmap(bitmap *roaring.Bitmap, minLID, maxLID uint32) err
 	}
 
 	return nil
+}
+
+func (l *Loader) readAt(buf []byte, offset int64) (int, error) {
+	return l.limiter.ReadAt(l.file, buf, offset)
 }
 
 func (l *Loader) ensureHeaders() error {
