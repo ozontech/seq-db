@@ -92,9 +92,7 @@ in case of panics (or returned error) in provided factory function,
 it can take more lock/unlock cycles.
 
 Data is stored in `entry` objects, which are referenced from
-`payload map[uint32]*entry[V]`. Entries are organized into generations as to
-facilitate cache cleaning process. `generations []*Generation` are thus
-stored in `Cleaner` instances for this purpose.
+`payload map[uint32]*entry[V]`. Each `Cleaner` groups entries into generations for eviction.
 
 ### Entries
 
@@ -103,7 +101,7 @@ Internally, cache operates on `entry` objects, which represent stored
 - `wg *sync.WaitGroup`. This one is of most importance, as it is used to
   wait for value creation, and indicates whether it was successful.
   It's initialized with `Add(1)`.
-- `gen *generation` links entry to its generation.
+- `gen *Generation` links entry to its generation.
   `nil` until `value` is loaded. The only one that keeps changing and
   cannot be accessed without lock even when `wg` is `nil` or waited on.
 - `size` contains size of the loaded value.
@@ -132,38 +130,32 @@ each entry can be in one of the following states:
 
 ### Generations
 
-For the cleaning purposes, all entries are linked to some generation,
-which was stored in `Cache.currentGeneration` at the moment of such `entry`
-becoming valid or last accessed, whichever happens later.
-Entries that are not yet valid don't have generation.
+Each `Cleaner` manages two segments with a shared byte budget. Each segment has
+one current generation and a queue of closed generations shared by all buckets.
 
-All generation-related operations are performed under `Cache.mu` lock.
-Between locks, all `generation` objects are in one of the three states:
-- Current generation. There's always one and only one such generation.
-  That one is stored in every accessed `entry`.
-- Non-current and non-stale generation. Most generations are in this state.
-  The values linked to these generations were accessed recently enough to
-  be protected from clearing.
-- Stale. This state is for generations that are considered old, but were not yet
-  cleaned because they weren't considered big enough.
+- A successful load puts the entry in the current `probation` generation.
+- Reading a ready entry through `ConcurrentCache` moves it to the current
+  `protected` generation. Waiting for an in-flight load or reading a local
+  `Session` copy leaves the entry in place.
+- When `protected` exceeds 80% of the budget, the cleaner moves its oldest
+  generations to the back of the `probation` queue. This moves generation
+  pointers without visiting entries. `probation` can use all available space.
 
 ### Cleaning
 
-Cleaning consists of two independent process. First one is periodical creation
-of new generations, and the second one is periodical marking generations
-as stale and consequent cleaning of them.
+The maintenance loop checks both segments periodically. A current generation
+that reaches 5% of the shared budget is closed and replaced on the next check.
 
-Each `Cleaner` instance has set of generations. New generations are created
-`Cleaner`-wide when some known amount (say, 10% of the limit) of new data was stored.
-At this moment every `Cache` instance is instructed to use new generation as current,
-thus sealing the last one.
+When the total size exceeds the budget, the cleaner marks the oldest
+`probation` generations as stale. It targets the larger of the excess and
+5% of the current total size. Each bucket then removes entries that still
+belong to stale generations.
 
-When the `Cleaner` decides that it has started to exceed its memory limit, it marks the
-oldest few generations, which together are large enough to free up memory, as stale.
-It then initiates the removal of all stale generations entries from each `Cache`.
+Evictions from `probation` leave `protected` generations in place. Only new
+promotions that push `protected` above its limit can cause demotion.
 
-Also time to time `Cleaner` finds released `Cache`s and removes it from list as well
-as empty generations.
+The maintenance loop periodically removes empty closed generations and
+released buckets.
 
 # Metrics
 

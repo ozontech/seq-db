@@ -92,9 +92,7 @@ in case of panics (or returned error) in provided factory function,
 it can take more lock/unlock cycles.
 
 Data is stored in `entry` objects, which are referenced from
-`payload map[uint32]*entry[V]`. Entries are organized into generations as to
-facilitate cache cleaning process. `generations []*Generation` are thus
-stored in `Cleaner` instances for this purpose.
+`payload map[uint32]*entry[V]`. Each `Cleaner` groups entries into generations for eviction.
 
 ### Entries
 
@@ -103,7 +101,7 @@ Internally, cache operates on `entry` objects, which represent stored
 - `wg *sync.WaitGroup`. This one is of most importance, as it is used to
   wait for value creation, and indicates whether it was successful.
   It's initialized with `Add(1)`.
-- `gen *generation` links entry to its generation.
+- `gen *Generation` links entry to its generation.
   `nil` until `value` is loaded. The only one that keeps changing and
   cannot be accessed without lock even when `wg` is `nil` or waited on.
 - `size` contains size of the loaded value.
@@ -130,40 +128,37 @@ each entry can be in one of the following states:
    Everyone waiting on this `wg` should reattempt access, possibly creating
    new entry themselves.
 
-### Generations
+### Поколения
 
-For the cleaning purposes, all entries are linked to some generation,
-which was stored in `Cache.currentGeneration` at the moment of such `entry`
-becoming valid or last accessed, whichever happens later.
-Entries that are not yet valid don't have generation.
+У каждого `Cleaner` два сегмента с общим лимитом в байтах. У каждого сегмента
+есть текущее поколение и очередь закрытых поколений. Они общие для всех
+бакетов этого `Cleaner`.
 
-All generation-related operations are performed under `Cache.mu` lock.
-Between locks, all `generation` objects are in one of the three states:
-- Current generation. There's always one and only one such generation.
-  That one is stored in every accessed `entry`.
-- Non-current and non-stale generation. Most generations are in this state.
-  The values linked to these generations were accessed recently enough to
-  be protected from clearing.
-- Stale. This state is for generations that are considered old, but were not yet
-  cleaned because they weren't considered big enough.
+- После успешной загрузки запись попадает в текущее поколение `probation`.
+- Чтение готовой записи через `ConcurrentCache` переносит её в текущее
+  поколение `protected`. Ожидание чужой загрузки и чтение из локального
+  кэша `Session` оставляют запись на месте.
+- Если `protected` занимает больше 80% лимита, `Cleaner` переносит его старейшие
+  поколения в конец очереди `probation`. Для этого достаточно переставить
+  указатели на поколения. Сегмент `probation` может занять всё свободное место.
 
-### Cleaning
+### Очистка
 
-Cleaning consists of two independent process. First one is periodical creation
-of new generations, and the second one is periodical marking generations
-as stale and consequent cleaning of them.
+Фоновый цикл периодически проверяет оба сегмента. Если текущее поколение
+достигло 5% общего лимита, при очередной проверке `Cleaner` закрывает его
+и создаёт новое.
 
-Each `Cleaner` instance has set of generations. New generations are created
-`Cleaner`-wide when some known amount (say, 10% of the limit) of new data was stored.
-At this moment every `Cache` instance is instructed to use new generation as current,
-thus sealing the last one.
+Когда суммарный размер превышает лимит, `Cleaner` помечает старейшие поколения
+`probation` для вытеснения. Целевой объём очистки равен величине превышения
+или 5% текущего размера кэша, если это больше. Каждый бакет удаляет записи,
+которые к моменту очистки всё ещё принадлежат помеченным поколениям.
 
-When the `Cleaner` decides that it has started to exceed its memory limit, it marks the
-oldest few generations, which together are large enough to free up memory, as stale.
-It then initiates the removal of all stale generations entries from each `Cache`.
+Вытеснение записей из `probation` не влияет на поколения в `protected`.
+Они возвращаются в `probation`, только когда новые записи в `protected`
+приводят к превышению его лимита.
 
-Also time to time `Cleaner` finds released `Cache`s and removes it from list as well
-as empty generations.
+Фоновый цикл также периодически удаляет пустые закрытые поколения
+и освобождённые бакеты.
 
 # Metrics
 

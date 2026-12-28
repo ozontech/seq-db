@@ -58,14 +58,15 @@ func (e *entry[V]) updateGeneration(ng *Generation) {
 }
 
 type ConcurrentCache[V any] struct {
-	mu                sync.Mutex // covers all Cache operations
-	maxPayloadSize    int        // max len payload map had
-	payload           map[uint32]*entry[V]
-	currentGeneration *Generation
-	entrySize         uint64
-	metrics           *Metrics
-	released          bool
-	trace             *bucketTrace
+	mu             sync.Mutex // covers all Cache operations
+	maxPayloadSize int        // max len payload map had
+	payload        map[uint32]*entry[V]
+	probation      *Generation
+	protected      *Generation
+	entrySize      uint64
+	metrics        *Metrics
+	released       bool
+	trace          *bucketTrace
 }
 
 func NewConcurrentCache[V any](cleaner *Cleaner, metrics *Metrics) *ConcurrentCache[V] {
@@ -93,13 +94,19 @@ func (c *ConcurrentCache[V]) Reset(generation *Generation) {
 	c.mu.Lock()
 	c.payload = newPayload
 	c.maxPayloadSize = 0
-	c.currentGeneration = generation
+	c.probation = generation
+	c.protected = generation
 	c.mu.Unlock()
 }
 
 func (c *ConcurrentCache[V]) SetGeneration(generation *Generation) {
+	c.setGenerations(generation, generation)
+}
+
+func (c *ConcurrentCache[V]) setGenerations(probation, protected *Generation) {
 	c.mu.Lock()
-	c.currentGeneration = generation
+	c.probation = probation
+	c.protected = protected
 	c.mu.Unlock()
 }
 
@@ -148,6 +155,10 @@ func (c *ConcurrentCache[V]) Evict(key uint32) {
 		c.trace.record(key, "invalidate", e.size)
 	}
 	delete(c.payload, key)
+	if e.gen != nil {
+		e.gen.size.Sub(e.size)
+		c.metrics.reportReleased(e.size, 1)
+	}
 	e.deleted = true
 }
 
@@ -193,7 +204,9 @@ func (c *ConcurrentCache[V]) getOrCreate(key uint32, loader Loader[V]) (*entry[V
 	}
 	for ok {
 		wg := e.wg
-		e.updateGeneration(c.currentGeneration)
+		if wg == nil {
+			e.updateGeneration(c.protected)
+		}
 		c.mu.Unlock()
 		if wg != nil {
 			// value is being added by someone else
@@ -215,7 +228,7 @@ func (c *ConcurrentCache[V]) getOrCreate(key uint32, loader Loader[V]) (*entry[V
 		e, ok = c.payload[key]
 	}
 	// we are to put the value into cache ourselves
-	e = &entry[V]{gen: c.currentGeneration}
+	e = &entry[V]{}
 	wg := &sync.WaitGroup{}
 	wg.Add(1)
 	e.wg = wg
@@ -243,21 +256,23 @@ func (c *ConcurrentCache[V]) save(key uint32, e *entry[V], wg *sync.WaitGroup, v
 	// since there may be some cache readers waiting to receive that value right now
 	e.value = value
 	e.size = size
-	gen := e.gen
+	e.gen = c.probation
+	e.gen.size.Add(size)
 
 	e.wg = nil // from now on entry is valid
 	c.mu.Unlock()
 
 	wg.Done() // inform all waiters that the value is ready
 
-	gen.size.Add(size)
 	c.metrics.reportMiss(size, latency)
 }
 
 // recover is called when something went wrong, and we need to recover from unsuccessful attempt
 func (c *ConcurrentCache[V]) recover(key uint32, wg *sync.WaitGroup) {
 	c.mu.Lock()
-	delete(c.payload, key)
+	if e := c.payload[key]; e != nil && e.wg == wg {
+		delete(c.payload, key)
+	}
 	c.mu.Unlock()
 	// let everyone learn we messed it up
 	wg.Done()
@@ -309,7 +324,9 @@ func (c *ConcurrentCache[V]) Release() {
 	var totalFreed uint64
 	for _, e := range c.payload {
 		totalFreed += e.size
-		e.gen.size.Sub(e.size)
+		if e.gen != nil {
+			e.gen.size.Sub(e.size)
+		}
 		e.deleted = true
 	}
 

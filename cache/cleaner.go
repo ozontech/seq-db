@@ -2,15 +2,17 @@ package cache
 
 import (
 	"sync"
+	"time"
 )
 
 const (
 	maxGenerationRatio  = 0.05
 	minSizeToCleanRatio = 0.05
+	protectedRatio      = 0.8
 )
 
 type bucket interface {
-	SetGeneration(*Generation)
+	setGenerations(probation, protected *Generation)
 	Cleanup() uint64
 	Released() bool
 
@@ -27,28 +29,77 @@ type CleanStat struct {
 	BytesReleased  uint64
 	BucketsCleaned int
 }
-type Cleaner struct {
-	sizeLimit  uint64
-	maxGenSize uint64
-	metrics    *CleanerMetrics
 
-	generations []*Generation
+type segment struct {
+	closed  []*Generation
+	current *Generation
+}
+
+func (s *segment) rotate() {
+	if s.current != nil {
+		s.closed = append(s.closed, s.current)
+	}
+	s.current = NewGeneration()
+}
+
+func (s *segment) size() uint64 {
+	return s.current.size.Load() + s.closedSize()
+}
+
+func (s *segment) closedSize() uint64 {
+	var size uint64
+	for _, g := range s.closed {
+		size += g.size.Load()
+	}
+	return size
+}
+
+func (s *segment) prune() int {
+	live := s.closed[:0]
+	for _, g := range s.closed {
+		if g.size.Load() != 0 {
+			live = append(live, g)
+		}
+	}
+	removed := len(s.closed) - len(live)
+	clear(s.closed[len(live):])
+	s.closed = live
+	return removed
+}
+
+func (s *segment) takeOldest(bytes uint64) []*Generation {
+	n := 0
+	for n < len(s.closed) && bytes > 0 {
+		bytes -= min(bytes, s.closed[n].size.Load())
+		n++
+	}
+	taken := s.closed[:n:n]
+	s.closed = s.closed[n:]
+	return taken
+}
+
+type Cleaner struct {
+	sizeLimit      uint64
+	protectedLimit uint64
+	maxGenSize     uint64
+	metrics        *CleanerMetrics
+
+	probation segment
+	protected segment
 
 	mu      sync.Mutex
 	buckets []bucket
-	lastGen *Generation
 }
 
 func NewCleaner(sizeLimit uint64, metrics *CleanerMetrics) *Cleaner {
-	g := NewGeneration()
-	metrics.GenerationsInc()
-	return &Cleaner{
-		sizeLimit:   sizeLimit,
-		metrics:     metrics,
-		generations: []*Generation{g},
-		lastGen:     g,
-		maxGenSize:  uint64(maxGenerationRatio * float64(sizeLimit)),
+	c := &Cleaner{
+		sizeLimit:      sizeLimit,
+		protectedLimit: uint64(protectedRatio * float64(sizeLimit)),
+		metrics:        metrics,
+		maxGenSize:     uint64(maxGenerationRatio * float64(sizeLimit)),
 	}
+	c.rotate(true, true)
+	return c
 }
 
 func (c *Cleaner) SizeLimit() uint64 {
@@ -57,7 +108,7 @@ func (c *Cleaner) SizeLimit() uint64 {
 
 func (c *Cleaner) AddBucket(b bucket) {
 	c.mu.Lock()
-	b.SetGeneration(c.lastGen)
+	b.setGenerations(c.probation.current, c.protected.current)
 	c.buckets = append(c.buckets, b)
 	c.mu.Unlock()
 
@@ -76,33 +127,52 @@ func (c *Cleaner) Reset() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	c.lastGen = NewGeneration()
-	c.generations = []*Generation{c.lastGen}
-
+	c.metrics.GenerationsSub(c.generationCount())
+	c.probation = segment{current: NewGeneration()}
+	c.protected = segment{current: NewGeneration()}
+	c.metrics.GenerationsInc()
+	c.metrics.GenerationsInc()
 	for _, b := range c.buckets {
-		b.Reset(c.lastGen)
+		b.Reset(c.probation.current)
+		b.setGenerations(c.probation.current, c.protected.current)
 	}
 }
 
 func (c *Cleaner) getSize() uint64 {
-	totalSize := uint64(0)
-	for _, g := range c.generations {
-		totalSize += g.size.Load()
-	}
-	return totalSize
+	return c.probation.size() + c.protected.size()
+}
+
+func (c *Cleaner) generationCount() int {
+	return len(c.probation.closed) + len(c.protected.closed) + 2
 }
 
 func (c *Cleaner) Rotate() (bool, uint64) {
-	// we don't need to access c.lastGen under the mutex
-	// since we update it in the same goroutine
-	lastGenSize := c.lastGen.size.Load()
-
-	if c.maxGenSize == 0 || lastGenSize < c.maxGenSize {
-		return false, lastGenSize
+	probation := c.probation.current.size.Load()
+	protected := c.protected.current.size.Load()
+	size := max(probation, protected)
+	if c.maxGenSize == 0 || size < c.maxGenSize {
+		return false, size
 	}
 
-	c.rotate(NewGeneration())
-	return true, lastGenSize
+	c.rotate(probation >= c.maxGenSize, protected >= c.maxGenSize)
+	return true, size
+}
+
+func (c *Cleaner) rotate(probation, protected bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if probation {
+		c.probation.rotate()
+		c.metrics.GenerationsInc()
+	}
+	if protected {
+		c.protected.rotate()
+		c.metrics.GenerationsInc()
+	}
+	for _, b := range c.buckets {
+		b.setGenerations(c.probation.current, c.protected.current)
+	}
 }
 
 func (c *Cleaner) Cleanup(stat *CleanStat) bool {
@@ -110,17 +180,25 @@ func (c *Cleaner) Cleanup(stat *CleanStat) bool {
 		return false
 	}
 
-	totalSize := c.getSize()
-
+	protectedSize := c.protected.size()
+	totalSize := protectedSize + c.probation.size()
+	if protectedSize > c.protectedLimit {
+		if c.protected.current.size.Load() > c.protectedLimit {
+			c.rotate(false, true)
+		}
+		gens := c.protected.takeOldest(protectedSize - c.protectedLimit)
+		c.probation.closed = append(c.probation.closed, gens...)
+	}
 	if totalSize <= c.sizeLimit {
 		return false
 	}
 
 	minSize := uint64(float64(totalSize) * minSizeToCleanRatio)
 	sizeToClean := max(minSize, totalSize-c.sizeLimit)
-
-	buckets := c.getBuckets()
 	gensCleaned := c.markStale(sizeToClean)
+	buckets := c.getBuckets()
+	stat.BucketsCleaned = 0
+	stat.BytesReleased = 0
 
 	for _, b := range buckets {
 		free := b.Cleanup()
@@ -134,33 +212,33 @@ func (c *Cleaner) Cleanup(stat *CleanStat) bool {
 	stat.TotalSize = totalSize
 	stat.BucketsTotal = len(buckets)
 	stat.SizeToClean = sizeToClean
-	stat.GensTotal = len(c.generations)
+	stat.GensTotal = c.generationCount()
 	stat.GensCleaned = gensCleaned
-	stat.OldestGenTime = c.generations[0].creationTime
-
+	stat.OldestGenTime = c.oldest()
+	c.metrics.OldestSet(stat.OldestGenTime)
 	return true
 }
 
-func (c *Cleaner) CleanEmptyGenerations() int {
-	j := 0
-	last := len(c.generations) - 1
-	for i := 0; i < last; i++ {
-		if c.generations[i].size.Load() > 0 {
-			c.generations[j] = c.generations[i]
-			j++
+func (c *Cleaner) oldest() int64 {
+	oldest := time.Now().UnixNano()
+	for _, s := range []*segment{&c.probation, &c.protected} {
+		if s.current.size.Load() != 0 {
+			oldest = min(oldest, s.current.creationTime)
+		}
+		for _, g := range s.closed {
+			if g.size.Load() != 0 {
+				oldest = min(oldest, g.creationTime)
+			}
 		}
 	}
+	return oldest
+}
 
-	c.generations[j] = c.generations[last] // last always
-	j++
-
-	emptyGens := len(c.generations) - j
-	c.metrics.GenerationsSub(emptyGens)
-	c.generations = c.generations[:j]
-
-	c.metrics.OldestSet(c.generations[0].creationTime)
-
-	return emptyGens
+func (c *Cleaner) CleanEmptyGenerations() int {
+	empty := c.probation.prune() + c.protected.prune()
+	c.metrics.GenerationsSub(empty)
+	c.metrics.OldestSet(c.oldest())
+	return empty
 }
 
 func (c *Cleaner) ReleaseBuckets() int {
@@ -185,41 +263,15 @@ func (c *Cleaner) ReleaseBuckets() int {
 	return released
 }
 
-func (c *Cleaner) rotate(g *Generation) {
-	c.mu.Lock()
-	c.lastGen = g
-	for _, b := range c.buckets {
-		b.SetGeneration(c.lastGen)
-	}
-	c.generations = append(c.generations, c.lastGen)
-	c.mu.Unlock()
-
-	c.metrics.GenerationsInc()
-}
-
 func (c *Cleaner) markStale(sizeToClean uint64) int {
-	var (
-		g     *Generation
-		bytes uint64
-		gens  int
-	)
-
-	for bytes < sizeToClean && len(c.generations) > 1 { // check all but last
-		g, c.generations = c.generations[0], c.generations[1:]
-		g.stale = true
-		bytes += g.size.Load()
-		gens++
+	if c.probation.current.size.Load() > 0 && c.probation.closedSize() < sizeToClean {
+		c.rotate(true, false)
 	}
 
-	if bytes < sizeToClean { // need clean last generation
-		c.rotate(NewGeneration())
-		g, c.generations = c.generations[0], c.generations[1:]
+	gens := c.probation.takeOldest(sizeToClean)
+	for _, g := range gens {
 		g.stale = true
-		gens++
 	}
-
-	c.metrics.GenerationsSub(gens)
-	c.metrics.OldestSet(c.generations[0].creationTime)
-
-	return gens
+	c.metrics.GenerationsSub(len(gens))
+	return len(gens)
 }
