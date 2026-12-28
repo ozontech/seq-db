@@ -264,7 +264,7 @@ func TestCommitSkipMaskRemote(t *testing.T) {
 	source := offloadFraction(t, fm, dataID, true)
 	sourceRefs, err := source.FileRefs()
 	require.NoError(t, err)
-	require.NotContains(t, sourceRefs, consts.SkipMaskFileSuffix)
+	require.NotContains(t, sourceRefs, sealed.RemoteFileSkipmask)
 
 	require.NoError(t, fm.CommitSkipMask(dataID, "mask-1", []seq.LID{2, 4}))
 
@@ -289,20 +289,20 @@ func TestCommitSkipMaskRemote(t *testing.T) {
 
 	producedRefs, err := produced.FileRefs()
 	require.NoError(t, err)
-	for suffix, ref := range sourceRefs {
-		if suffix == consts.InfoFileSuffix {
+	for role, ref := range sourceRefs {
+		if role == sealed.RemoteFileInfo {
 			continue
 		}
-		require.Equal(t, ref, producedRefs[suffix], "docs and index must be reused by reference: %s", suffix)
+		require.Equal(t, ref, producedRefs[role], "docs and index must be reused by reference: %s", role)
 	}
 	require.Equal(t, sealed.RemoteFileRef{
 		Key:  filepath.Base(produced.BaseFileName) + consts.SkipMaskFileSuffix,
 		Size: int64(len(skipmask.MarshalSkipMask(nil, &skipmask.SkipMaskBinIn{LIDs: []seq.LID{2, 4}}))),
-	}, producedRefs[consts.SkipMaskFileSuffix])
+	}, producedRefs[sealed.RemoteFileSkipmask])
 	require.Equal(t, sealed.RemoteFileRef{
 		Key:  filepath.Base(produced.BaseFileName) + consts.InfoFileSuffix,
-		Size: producedRefs[consts.InfoFileSuffix].Size,
-	}, producedRefs[consts.InfoFileSuffix])
+		Size: producedRefs[sealed.RemoteFileInfo].Size,
+	}, producedRefs[sealed.RemoteFileInfo])
 
 	require.FileExists(t, produced.BaseFileName+consts.RemoteFractionSuffix)
 	require.NoFileExists(t, produced.BaseFileName+consts.SkipMaskFileSuffix, "uploaded files must not stay on disk")
@@ -336,7 +336,7 @@ func TestCommitSkipMaskRemote(t *testing.T) {
 
 // requireRetired waits until the version gives up its own objects and local
 // files, and checks that the objects referenced by refs are still in place.
-func requireRetired(t *testing.T, s3cli *s3.Client, version *sealed.Remote, shared map[string]sealed.RemoteFileRef) {
+func requireRetired(t *testing.T, s3cli *s3.Client, version *sealed.Remote, shared map[sealed.RemoteFileRole]sealed.RemoteFileRef) {
 	t.Helper()
 
 	base := filepath.Base(version.BaseFileName)
@@ -354,13 +354,13 @@ func requireRetired(t *testing.T, s3cli *s3.Client, version *sealed.Remote, shar
 		require.False(t, exists, "retired version must delete its own %s object", suffix)
 	}
 
-	for suffix := range shared {
-		if suffix == consts.InfoFileSuffix || suffix == consts.SkipMaskFileSuffix {
+	for role := range shared {
+		if role == sealed.RemoteFileInfo || role == sealed.RemoteFileSkipmask {
 			continue
 		}
-		exists, err := s3cli.Exists(ctx, shared[suffix].Key)
+		exists, err := s3cli.Exists(ctx, shared[role].Key)
 		require.NoError(t, err)
-		require.True(t, exists, "retired version must keep the shared %s object", suffix)
+		require.True(t, exists, "retired version must keep the shared %s object", role)
 	}
 }
 
@@ -484,16 +484,16 @@ func TestCommitSkipMaskLegacyRemote(t *testing.T) {
 
 	producedRefs, err := produced.FileRefs()
 	require.NoError(t, err)
-	for suffix, ref := range offloadedRefs {
-		if suffix == consts.InfoFileSuffix {
+	for role, ref := range offloadedRefs {
+		if role == sealed.RemoteFileInfo {
 			continue
 		}
-		require.Equal(t, ref, producedRefs[suffix], "legacy remote must be referenced by its original keys: %s", suffix)
+		require.Equal(t, ref, producedRefs[role], "legacy remote must be referenced by its original keys: %s", role)
 	}
 	require.Equal(t, sealed.RemoteFileRef{
 		Key:  filepath.Base(produced.BaseFileName) + consts.SkipMaskFileSuffix,
 		Size: int64(len(skipmask.MarshalSkipMask(nil, &skipmask.SkipMaskBinIn{LIDs: []seq.LID{2, 4}}))),
-	}, producedRefs[consts.SkipMaskFileSuffix])
+	}, producedRefs[sealed.RemoteFileSkipmask])
 
 	head, release, err := fm.AcquireFractionByDataID(dataID)
 	require.NoError(t, err)
@@ -650,7 +650,7 @@ func remoteSkipMaskSize(t *testing.T, remote *sealed.Remote) int64 {
 	refs, err := remote.FileRefs()
 	require.NoError(t, err)
 
-	return refs[consts.SkipMaskFileSuffix].Size
+	return refs[sealed.RemoteFileSkipmask].Size
 }
 
 func remoteIndexSize(t *testing.T, remote *sealed.Remote) int64 {
@@ -660,8 +660,8 @@ func remoteIndexSize(t *testing.T, remote *sealed.Remote) int64 {
 	require.NoError(t, err)
 
 	var size int64
-	for suffix, ref := range refs {
-		if suffix == consts.SdocsFileSuffix || suffix == consts.DocsFileSuffix {
+	for role, ref := range refs {
+		if role == sealed.RemoteFileDocs {
 			continue
 		}
 		size += ref.Size
@@ -774,10 +774,10 @@ func TestCommitSkipMaskRemoteConcurrent(t *testing.T) {
 
 	headRefs, err := head.FileRefs()
 	require.NoError(t, err)
-	for suffix, ref := range headRefs {
+	for role, ref := range headRefs {
 		exists, err := s3cli.Exists(t.Context(), ref.Key)
 		require.NoError(t, err)
-		require.True(t, exists, "head must keep its %s object", suffix)
+		require.True(t, exists, "head must keep its %s object", role)
 	}
 }
 
@@ -821,10 +821,10 @@ func TestCommitSkipMaskRemoteAgainstDeletion(t *testing.T) {
 	require.NoError(t, evicted[0].Suicide(t.Context()))
 
 	s3cli := fm.lc.provider.s3cli
-	for suffix, ref := range headRefs {
+	for role, ref := range headRefs {
 		exists, err := s3cli.Exists(t.Context(), ref.Key)
 		require.NoError(t, err)
-		require.False(t, exists, "deleted data id must not keep its %s object", suffix)
+		require.False(t, exists, "deleted data id must not keep its %s object", role)
 	}
 
 	_, _, err = fm.AcquireFractionByDataID(dataID)
@@ -969,10 +969,10 @@ func TestCommitSkipMaskRemoteAbort(t *testing.T) {
 				return true
 			}, 5*time.Second, 5*time.Millisecond, "objects uploaded by the aborted commit must be deleted")
 
-			for suffix, ref := range sourceRefs {
+			for role, ref := range sourceRefs {
 				exists, err := s3cli.Exists(ctx, ref.Key)
 				require.NoError(t, err)
-				require.True(t, exists, "aborted commit must not touch inherited %s object", suffix)
+				require.True(t, exists, "aborted commit must not touch inherited %s object", role)
 			}
 		})
 	}
@@ -1074,13 +1074,13 @@ func TestCommitSkipMaskRemoteCrashRecovery(t *testing.T) {
 				}, 5*time.Second, 5*time.Millisecond, "rolled back version must not leave files")
 			}
 
-			for suffix, ref := range sourceRefs {
-				if suffix == consts.InfoFileSuffix {
+			for role, ref := range sourceRefs {
+				if role == sealed.RemoteFileInfo {
 					continue
 				}
 				exists, err := s3cli.Exists(t.Context(), ref.Key)
 				require.NoError(t, err)
-				require.True(t, exists, "docs and index objects must survive the recovery: %s", suffix)
+				require.True(t, exists, "docs and index objects must survive the recovery: %s", role)
 			}
 
 			require.Len(t, fm2.FractionsSnapshot(), 1, "data id must have a single fraction after the recovery")
@@ -1537,18 +1537,18 @@ func TestCommitSkipMaskRemoteDeletionDuringRetirement(t *testing.T) {
 	}, 10*time.Second, 10*time.Millisecond, "both versions must be removed with their markers")
 
 	ctx := t.Context()
-	for suffix, ref := range headRefs {
+	for role, ref := range headRefs {
 		exists, err := s3cli.Exists(ctx, ref.Key)
 		require.NoError(t, err)
-		require.False(t, exists, "object %s of the deleted fraction must be removed", suffix)
+		require.False(t, exists, "object %s of the deleted fraction must be removed", role)
 	}
-	for suffix, ref := range sourceRefs {
-		if suffix == consts.InfoFileSuffix {
+	for role, ref := range sourceRefs {
+		if role == sealed.RemoteFileInfo {
 			continue
 		}
 		exists, err := s3cli.Exists(ctx, ref.Key)
 		require.NoError(t, err)
-		require.False(t, exists, "object %s must be removed together with the deleted fraction", suffix)
+		require.False(t, exists, "object %s must be removed together with the deleted fraction", role)
 	}
 	require.Empty(t, fm3.FractionsSnapshot())
 }

@@ -223,6 +223,11 @@ func unmarshalLIDsBlocks(src []byte, add func(uint32)) ([]byte, error) {
 	numberOfBlocks := binary.LittleEndian.Uint32(src)
 	src = src[sizeOfUint32:]
 
+	if uint64(numberOfBlocks)*uint64(BlockHeaderSizeBytes) > uint64(len(src)) {
+		return src, fmt.Errorf("invalid number of LIDs blocks %d; want up to %d",
+			numberOfBlocks, len(src)/int(BlockHeaderSizeBytes))
+	}
+
 	var err error
 
 	headers := make([]BlockHeader, 0, numberOfBlocks)
@@ -252,6 +257,10 @@ func unmarshalLIDsBlocks(src []byte, add func(uint32)) ([]byte, error) {
 // unmarshalLIDsBlock decodes a single LIDs block based on its header.
 // Handles both compressed (zstd) and uncompressed codec types.
 func unmarshalLIDsBlock(src []byte, header BlockHeader, add func(uint32)) ([]byte, error) {
+	if header.Length == 0 || header.Length > MaxLIDsBlockLen {
+		return src, fmt.Errorf("invalid number of LIDs in block %d; want 1..%d", header.Length, MaxLIDsBlockLen)
+	}
+
 	if len(src) == 0 {
 		return src, fmt.Errorf("empty LIDs block")
 	}
@@ -291,8 +300,11 @@ func unmarshalLIDsBlock(src []byte, header BlockHeader, add func(uint32)) ([]byt
 
 func unmarshalLIDsDelta(block []byte, header BlockHeader, add func(uint32)) error {
 	prevLID := uint32(0)
-	for range header.Length {
+	for i := range header.Length {
 		v, n := binary.Varint(block)
+		if n <= 0 {
+			return fmt.Errorf("invalid LIDs delta at %d: n=%d", i, n)
+		}
 		block = block[n:]
 		lid := prevLID + uint32(v)
 		prevLID = lid

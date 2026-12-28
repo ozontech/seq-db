@@ -679,6 +679,9 @@ func (f *fracManifest) MarshalLogObject(enc zapcore.ObjectEncoder) error {
 	enc.AddBool("hasRemoteDeleting", f.hasRemoteDeleting)
 	enc.AddBool("hasRemoteRetired", f.hasRemoteRetired)
 
+	enc.AddBool("hasSkipMask", f.hasSkipMask)
+	enc.AddBool("hasReplacementPlan", f.hasReplacementPlan)
+
 	enc.AddBool("hasInfo", f.hasInfo)
 	enc.AddBool("hasToken", f.hasToken)
 	enc.AddBool("hasOffsets", f.hasOffsets)

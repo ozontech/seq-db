@@ -8,7 +8,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/seq"
 )
 
@@ -41,41 +40,31 @@ func (i memFileInfo) ModTime() time.Time { return time.Time{} }
 func (i memFileInfo) IsDir() bool        { return false }
 func (i memFileInfo) Sys() any           { return nil }
 
-func TestReadUnion(t *testing.T) {
+func TestReadAll(t *testing.T) {
 	t.Parallel()
 
 	lids := []seq.LID{1, 5, MaxLIDsBlockLen + 3}
-	records := map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete}
 
 	tests := []struct {
-		name      string
-		file      *memFile
-		skipMasks map[string]frac.SkipMaskState
+		name string
+		file *memFile
 
 		want    []seq.LID
 		wantErr string
 	}{
 		{
-			name:    "union_without_records",
-			file:    newMemFile("seq-db-test.skipmask", MarshalSkipMask(nil, &SkipMaskBinIn{LIDs: lids})),
-			wantErr: "has no records in fraction info",
+			name:    "corrupted_union",
+			file:    newMemFile("seq-db-test.skipmask", MarshalSkipMask(nil, &SkipMaskBinIn{LIDs: lids})[:7]),
+			wantErr: "corrupted skip mask",
 		},
 		{
-			name:      "corrupted_union",
-			file:      newMemFile("seq-db-test.skipmask", MarshalSkipMask(nil, &SkipMaskBinIn{LIDs: lids})[:7]),
-			skipMasks: records,
-			wantErr:   "corrupted skip mask",
+			name: "valid_union",
+			file: newMemFile("seq-db-test.skipmask", MarshalSkipMask(nil, &SkipMaskBinIn{LIDs: lids})),
+			want: lids,
 		},
 		{
-			name:      "valid_union",
-			file:      newMemFile("seq-db-test.skipmask", MarshalSkipMask(nil, &SkipMaskBinIn{LIDs: lids})),
-			skipMasks: records,
-			want:      lids,
-		},
-		{
-			name:      "empty_union",
-			file:      newMemFile("seq-db-test.skipmask", MarshalSkipMask(nil, &SkipMaskBinIn{})),
-			skipMasks: records,
+			name: "empty_union",
+			file: newMemFile("seq-db-test.skipmask", MarshalSkipMask(nil, &SkipMaskBinIn{})),
 		},
 	}
 
@@ -83,7 +72,7 @@ func TestReadUnion(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := ReadUnion(tc.file, &frac.Info{SkipMasks: tc.skipMasks})
+			got, err := ReadAll(tc.file)
 
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)

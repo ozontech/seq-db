@@ -3,16 +3,11 @@ package skipmask
 import (
 	"fmt"
 
-	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/seq"
 	"github.com/ozontech/seq-db/storage"
 )
 
-func ReadUnion(file storage.ImmutableFile, info *frac.Info) ([]seq.LID, error) {
-	if len(info.SkipMasks) == 0 {
-		return nil, fmt.Errorf("skip mask %q has no records in fraction info", file.Name())
-	}
-
+func ReadAll(file storage.ImmutableFile) ([]seq.LID, error) {
 	stat, err := file.Stat()
 	if err != nil {
 		return nil, err

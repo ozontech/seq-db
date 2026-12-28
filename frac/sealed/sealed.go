@@ -314,16 +314,16 @@ func (f *Sealed) Offload(ctx context.Context, u storage.Uploader) error {
 		return err
 	}
 
-	files := map[remoteFileRole]storage.ImmutableFile{
-		remoteFileDocs: f.docsFile,
+	files := map[RemoteFileRole]storage.ImmutableFile{
+		RemoteFileDocs: f.docsFile,
 	}
 
 	if f.skipMaskFile != nil {
-		files[remoteFileSkipmask] = f.skipMaskFile
+		files[RemoteFileSkipmask] = f.skipMaskFile
 	}
 
 	if f.IsSingleIndex() {
-		files[remoteFileIndex] = f.legacyFile
+		files[RemoteFileIndex] = f.legacyFile
 		return f.offloadFiles(ctx, u, files)
 	}
 
@@ -333,16 +333,16 @@ func (f *Sealed) Offload(ctx context.Context, u storage.Uploader) error {
 	}
 	defer infoFile.Close()
 
-	files[remoteFileInfo] = infoFile
-	files[remoteFileTokens] = f.tokenFile
-	files[remoteFileOffsets] = f.offsetsFile
-	files[remoteFileIDs] = f.idFile
-	files[remoteFileLIDs] = f.lidFile
+	files[RemoteFileInfo] = infoFile
+	files[RemoteFileTokens] = f.tokenFile
+	files[RemoteFileOffsets] = f.offsetsFile
+	files[RemoteFileIDs] = f.idFile
+	files[RemoteFileLIDs] = f.lidFile
 
 	return f.offloadFiles(ctx, u, files)
 }
 
-func (f *Sealed) offloadFiles(ctx context.Context, u storage.Uploader, files map[remoteFileRole]storage.ImmutableFile) error {
+func (f *Sealed) offloadFiles(ctx context.Context, u storage.Uploader, files map[RemoteFileRole]storage.ImmutableFile) error {
 	writer, err := newRemoteVersionWriter(f.BaseFileName, f.info, nil, files)
 	if err != nil {
 		return err
@@ -574,7 +574,7 @@ func (f *Sealed) SkipMaskLIDs() ([]seq.LID, error) {
 		return nil, nil
 	}
 
-	return skipmask.ReadUnion(file, f.info)
+	return skipmask.ReadAll(file)
 }
 
 func (f *Sealed) Contains(id seq.MID) bool {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -296,7 +297,7 @@ func (f *Remote) SkipMaskLIDs() ([]seq.LID, error) {
 		return nil, nil
 	}
 
-	return skipmask.ReadUnion(file, f.info)
+	return skipmask.ReadAll(file)
 }
 
 func (f *Remote) indexReaders() IndexReaders {
@@ -641,55 +642,51 @@ func (f *Remote) openRemoteFile(suffix string, mustExist bool) (storage.Immutabl
 	return s3.NewReader(f.ctx, f.s3cli, name), nil
 }
 
-func remoteFileRoleBySuffix(suffix string) remoteFileRole {
+func remoteFileRoleBySuffix(suffix string) RemoteFileRole {
 	switch suffix {
 	case consts.DocsFileSuffix, consts.SdocsFileSuffix:
-		return remoteFileDocs
+		return RemoteFileDocs
 	case consts.InfoFileSuffix:
-		return remoteFileInfo
+		return RemoteFileInfo
 	case consts.TokenFileSuffix:
-		return remoteFileTokens
+		return RemoteFileTokens
 	case consts.OffsetsFileSuffix:
-		return remoteFileOffsets
+		return RemoteFileOffsets
 	case consts.IDFileSuffix:
-		return remoteFileIDs
+		return RemoteFileIDs
 	case consts.LIDFileSuffix:
-		return remoteFileLIDs
+		return RemoteFileLIDs
 	case consts.IndexFileSuffix:
-		return remoteFileIndex
+		return RemoteFileIndex
 	case consts.SkipMaskFileSuffix:
-		return remoteFileSkipmask
+		return RemoteFileSkipmask
 	default:
 		return ""
 	}
 }
 
-// FileRefs returns the objects backing the fraction files, keyed by the suffix
-// of the fraction file. For a fraction without a remote manifest the references
-// are derived from the object keys of the legacy layout.
-func (f *Remote) FileRefs() (map[string]RemoteFileRef, error) {
+// FileRefs returns the objects backing the fraction files, keyed by role. For a
+// fraction without a remote manifest the references are derived from the object
+// keys of the legacy layout.
+func (f *Remote) FileRefs() (map[RemoteFileRole]RemoteFileRef, error) {
 	if f.manifest != nil {
-		refs := make(map[string]RemoteFileRef, len(f.manifest.Files))
-		for role, file := range f.manifest.Files {
-			refs[remoteFileSuffix(role)] = file
-		}
-		return refs, nil
+		return maps.Clone(f.manifest.Files), nil
 	}
 
 	// find legacy refs with no manifest
-	refs := make(map[string]RemoteFileRef)
+	refs := make(map[RemoteFileRole]RemoteFileRef)
 	for _, candidate := range []struct {
-		role     remoteFileRole
+		role     RemoteFileRole
 		suffixes []string
 	}{
-		{remoteFileDocs, []string{consts.SdocsFileSuffix, consts.DocsFileSuffix}},
-		{remoteFileInfo, []string{consts.InfoFileSuffix}},
-		{remoteFileTokens, []string{consts.TokenFileSuffix}},
-		{remoteFileOffsets, []string{consts.OffsetsFileSuffix}},
-		{remoteFileIDs, []string{consts.IDFileSuffix}},
-		{remoteFileLIDs, []string{consts.LIDFileSuffix}},
-		{remoteFileIndex, []string{consts.IndexFileSuffix}},
-		{remoteFileSkipmask, []string{consts.SkipMaskFileSuffix}},
+		{RemoteFileDocs, []string{consts.SdocsFileSuffix, consts.DocsFileSuffix}},
+		{RemoteFileInfo, []string{consts.InfoFileSuffix}},
+		{RemoteFileTokens, []string{consts.TokenFileSuffix}},
+		{RemoteFileOffsets, []string{consts.OffsetsFileSuffix}},
+		{RemoteFileIDs, []string{consts.IDFileSuffix}},
+		{RemoteFileLIDs, []string{consts.LIDFileSuffix}},
+		{RemoteFileIndex, []string{consts.IndexFileSuffix}},
+		{RemoteFileSkipmask, []string{consts.SkipMaskFileSuffix}},
 	} {
 		for _, suffix := range candidate.suffixes {
 			file, err := f.openRemoteFile(suffix, false)
@@ -704,35 +701,12 @@ func (f *Remote) FileRefs() (map[string]RemoteFileRef, error) {
 			if err != nil {
 				return nil, err
 			}
-			refs[remoteFileSuffix(candidate.role)] = RemoteFileRef{Key: file.Name(), Size: stat.Size()}
+			refs[candidate.role] = RemoteFileRef{Key: file.Name(), Size: stat.Size()}
 			break
 		}
 	}
 
 	return refs, nil
-}
-
-func remoteFileSuffix(role remoteFileRole) string {
-	switch role {
-	case remoteFileDocs:
-		return consts.SdocsFileSuffix
-	case remoteFileInfo:
-		return consts.InfoFileSuffix
-	case remoteFileTokens:
-		return consts.TokenFileSuffix
-	case remoteFileOffsets:
-		return consts.OffsetsFileSuffix
-	case remoteFileIDs:
-		return consts.IDFileSuffix
-	case remoteFileLIDs:
-		return consts.LIDFileSuffix
-	case remoteFileIndex:
-		return consts.IndexFileSuffix
-	case remoteFileSkipmask:
-		return consts.SkipMaskFileSuffix
-	default:
-		return ""
-	}
 }
 
 func (f *Remote) openDocs() error {

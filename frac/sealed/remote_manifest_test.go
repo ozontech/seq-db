@@ -37,21 +37,21 @@ func testRemoteManifest(legacy bool) *remoteManifest {
 			MetaOnDisk:    100,
 			IndexOnDisk:   999,
 		},
-		Files: map[remoteFileRole]RemoteFileRef{
-			remoteFileDocs: {Key: "seq-db-test.sdocs", Size: 100},
+		Files: map[RemoteFileRole]RemoteFileRef{
+			RemoteFileDocs: {Key: "seq-db-test.sdocs", Size: 100},
 		},
 	}
 
 	if legacy {
-		m.Files[remoteFileIndex] = RemoteFileRef{Key: "seq-db-test.index", Size: 500}
+		m.Files[RemoteFileIndex] = RemoteFileRef{Key: "seq-db-test.index", Size: 500}
 		return m
 	}
 
-	m.Files[remoteFileInfo] = RemoteFileRef{Key: "seq-db-test.info", Size: 10}
-	m.Files[remoteFileTokens] = RemoteFileRef{Key: "seq-db-test.tokens", Size: 20}
-	m.Files[remoteFileOffsets] = RemoteFileRef{Key: "seq-db-test.offsets", Size: 30}
-	m.Files[remoteFileIDs] = RemoteFileRef{Key: "seq-db-test.ids", Size: 40}
-	m.Files[remoteFileLIDs] = RemoteFileRef{Key: "seq-db-test.lids", Size: 50}
+	m.Files[RemoteFileInfo] = RemoteFileRef{Key: "seq-db-test.info", Size: 10}
+	m.Files[RemoteFileTokens] = RemoteFileRef{Key: "seq-db-test.tokens", Size: 20}
+	m.Files[RemoteFileOffsets] = RemoteFileRef{Key: "seq-db-test.offsets", Size: 30}
+	m.Files[RemoteFileIDs] = RemoteFileRef{Key: "seq-db-test.ids", Size: 40}
+	m.Files[RemoteFileLIDs] = RemoteFileRef{Key: "seq-db-test.lids", Size: 50}
 
 	return m
 }
@@ -104,41 +104,41 @@ func TestRemoteManifestValidation(t *testing.T) {
 		{
 			name: "negative size",
 			mutate: func(m *remoteManifest) {
-				file := m.Files[remoteFileDocs]
+				file := m.Files[RemoteFileDocs]
 				file.Size = -1
-				m.Files[remoteFileDocs] = file
+				m.Files[RemoteFileDocs] = file
 			},
 		},
 		{
 			name: "empty key",
 			mutate: func(m *remoteManifest) {
-				file := m.Files[remoteFileDocs]
+				file := m.Files[RemoteFileDocs]
 				file.Key = ""
-				m.Files[remoteFileDocs] = file
+				m.Files[RemoteFileDocs] = file
 			},
 		},
 		{
 			name: "unknown role",
 			mutate: func(m *remoteManifest) {
-				delete(m.Files, remoteFileDocs)
+				delete(m.Files, RemoteFileDocs)
 				m.Files["unknown"] = RemoteFileRef{Key: "unknown", Size: 1}
 			},
 		},
 		{
 			name: "duplicate key",
 			mutate: func(m *remoteManifest) {
-				m.Files[remoteFileIndex] = RemoteFileRef{Key: m.Files[remoteFileDocs].Key, Size: 1}
+				m.Files[RemoteFileIndex] = RemoteFileRef{Key: m.Files[RemoteFileDocs].Key, Size: 1}
 			},
 		},
 		{
 			name:   "missing role",
-			mutate: func(m *remoteManifest) { delete(m.Files, remoteFileDocs) },
+			mutate: func(m *remoteManifest) { delete(m.Files, RemoteFileDocs) },
 		},
 		{
 			name: "legacy role",
 			mutate: func(m *remoteManifest) {
-				delete(m.Files, remoteFileDocs)
-				m.Files[remoteFileIndex] = RemoteFileRef{Key: "other.index", Size: 1}
+				delete(m.Files, RemoteFileDocs)
+				m.Files[RemoteFileIndex] = RemoteFileRef{Key: "other.index", Size: 1}
 			},
 		},
 	}
@@ -163,9 +163,9 @@ func TestParseRemoteManifestRejectsMalformedInput(t *testing.T) {
 
 func TestRemoteManifestDrivesFileOpening(t *testing.T) {
 	m := testRemoteManifest(false)
-	manifestFile := m.Files[remoteFileTokens]
+	manifestFile := m.Files[RemoteFileTokens]
 	manifestFile.Key = "custom/nested/tokens"
-	m.Files[remoteFileTokens] = manifestFile
+	m.Files[RemoteFileTokens] = manifestFile
 
 	r := Remote{manifest: m}
 	opened, err := r.openRemoteFile(consts.TokenFileSuffix, true)
@@ -180,7 +180,7 @@ func TestRemoteManifestDrivesFileOpening(t *testing.T) {
 
 func TestRemoteManifestDrivesSkipMaskOpening(t *testing.T) {
 	m := testRemoteManifest(false)
-	m.Files[remoteFileSkipmask] = RemoteFileRef{Key: "custom-skipmask", Size: 77}
+	m.Files[RemoteFileSkipmask] = RemoteFileRef{Key: "custom-skipmask", Size: 77}
 
 	r := Remote{manifest: m}
 	opened, err := r.openRemoteFile(consts.SkipMaskFileSuffix, true)
@@ -199,7 +199,7 @@ func TestRemoteManifestSkipMaskMatchesInfo(t *testing.T) {
 		t.Run(map[bool]string{false: "split", true: "legacy"}[legacy], func(t *testing.T) {
 			m := testRemoteManifest(legacy)
 			m.Info.SkipMasks = records
-			m.Files[remoteFileSkipmask] = RemoteFileRef{Key: "seq-db-test.skipmask", Size: 1}
+			m.Files[RemoteFileSkipmask] = RemoteFileRef{Key: "seq-db-test.skipmask", Size: 1}
 
 			data, err := m.marshal()
 			require.NoError(t, err)
@@ -228,7 +228,7 @@ func TestRemoteManifestSkipMaskMatchesInfo(t *testing.T) {
 
 	t.Run("file_without_records", func(t *testing.T) {
 		m := testRemoteManifest(false)
-		m.Files[remoteFileSkipmask] = RemoteFileRef{Key: "seq-db-test.skipmask", Size: 1}
+		m.Files[RemoteFileSkipmask] = RemoteFileRef{Key: "seq-db-test.skipmask", Size: 1}
 
 		_, err := m.marshal()
 		require.ErrorContains(t, err, `"skipmask" is not allowed`)
@@ -237,7 +237,7 @@ func TestRemoteManifestSkipMaskMatchesInfo(t *testing.T) {
 	t.Run("duplicate_key", func(t *testing.T) {
 		m := testRemoteManifest(false)
 		m.Info.SkipMasks = records
-		m.Files[remoteFileSkipmask] = RemoteFileRef{Key: m.Files[remoteFileDocs].Key, Size: 1}
+		m.Files[RemoteFileSkipmask] = RemoteFileRef{Key: m.Files[RemoteFileDocs].Key, Size: 1}
 
 		_, err := m.marshal()
 		require.ErrorContains(t, err, "duplicate key")
@@ -251,7 +251,7 @@ func TestParseRemoteManifestRejectsInconsistentSkipMask(t *testing.T) {
 	}{
 		{
 			name:   "records_without_file",
-			mutate: func(m *remoteManifest) { delete(m.Files, remoteFileSkipmask) },
+			mutate: func(m *remoteManifest) { delete(m.Files, RemoteFileSkipmask) },
 		},
 		{
 			name:   "file_without_records",
@@ -263,7 +263,7 @@ func TestParseRemoteManifestRejectsInconsistentSkipMask(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m := testRemoteManifest(false)
 			m.Info.SkipMasks = map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete}
-			m.Files[remoteFileSkipmask] = RemoteFileRef{Key: "seq-db-test.skipmask", Size: 1}
+			m.Files[RemoteFileSkipmask] = RemoteFileRef{Key: "seq-db-test.skipmask", Size: 1}
 
 			data, err := m.marshal()
 			require.NoError(t, err)
@@ -283,11 +283,11 @@ func TestParseRemoteManifestRejectsInconsistentSkipMask(t *testing.T) {
 func TestNewRemoteVersionWriterFromFiles(t *testing.T) {
 	want := testRemoteManifest(false)
 	want.Info.SkipMasks = map[string]frac.SkipMaskState{"mask": frac.SkipMaskComplete}
-	want.Files[remoteFileSkipmask] = RemoteFileRef{Key: "seq-db-test.skipmask", Size: 60}
+	want.Files[RemoteFileSkipmask] = RemoteFileRef{Key: "seq-db-test.skipmask", Size: 60}
 
 	dir := t.TempDir()
 	base := filepath.Join(dir, "seq-db-test")
-	files := make(map[remoteFileRole]storage.ImmutableFile, len(want.Files))
+	files := make(map[RemoteFileRole]storage.ImmutableFile, len(want.Files))
 	for role, ref := range want.Files {
 		path := filepath.Join(dir, "subdir", ref.Key)
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
@@ -411,12 +411,12 @@ func TestNewRemoteZombieUsesManifestKeys(t *testing.T) {
 
 			manifest := testRemoteManifest(false)
 			manifest.Info.Path = base
-			manifest.Files[remoteFileDocs] = RemoteFileRef{Key: "custom-docs", Size: 100}
-			manifest.Files[remoteFileInfo] = RemoteFileRef{Key: "custom-info", Size: 10}
-			manifest.Files[remoteFileTokens] = RemoteFileRef{Key: "custom-tokens", Size: 20}
-			manifest.Files[remoteFileOffsets] = RemoteFileRef{Key: "custom-offsets", Size: 30}
-			manifest.Files[remoteFileIDs] = RemoteFileRef{Key: "custom-ids", Size: 40}
-			manifest.Files[remoteFileLIDs] = RemoteFileRef{Key: "custom-lids", Size: 50}
+			manifest.Files[RemoteFileDocs] = RemoteFileRef{Key: "custom-docs", Size: 100}
+			manifest.Files[RemoteFileInfo] = RemoteFileRef{Key: "custom-info", Size: 10}
+			manifest.Files[RemoteFileTokens] = RemoteFileRef{Key: "custom-tokens", Size: 20}
+			manifest.Files[RemoteFileOffsets] = RemoteFileRef{Key: "custom-offsets", Size: 30}
+			manifest.Files[RemoteFileIDs] = RemoteFileRef{Key: "custom-ids", Size: 40}
+			manifest.Files[RemoteFileLIDs] = RemoteFileRef{Key: "custom-lids", Size: 50}
 			require.NoError(t, writeRemoteManifest(base+suffix, manifest))
 
 			r := NewRemoteZombie(t.Context(), base, nil)
@@ -433,12 +433,12 @@ func TestNewRemoteZombieChecksAllMarkers(t *testing.T) {
 
 	manifest := testRemoteManifest(false)
 	manifest.Info.Path = base
-	manifest.Files[remoteFileDocs] = RemoteFileRef{Key: "custom-docs", Size: 100}
-	manifest.Files[remoteFileInfo] = RemoteFileRef{Key: "custom-info", Size: 10}
-	manifest.Files[remoteFileTokens] = RemoteFileRef{Key: "custom-tokens", Size: 20}
-	manifest.Files[remoteFileOffsets] = RemoteFileRef{Key: "custom-offsets", Size: 30}
-	manifest.Files[remoteFileIDs] = RemoteFileRef{Key: "custom-ids", Size: 40}
-	manifest.Files[remoteFileLIDs] = RemoteFileRef{Key: "custom-lids", Size: 50}
+	manifest.Files[RemoteFileDocs] = RemoteFileRef{Key: "custom-docs", Size: 100}
+	manifest.Files[RemoteFileInfo] = RemoteFileRef{Key: "custom-info", Size: 10}
+	manifest.Files[RemoteFileTokens] = RemoteFileRef{Key: "custom-tokens", Size: 20}
+	manifest.Files[RemoteFileOffsets] = RemoteFileRef{Key: "custom-offsets", Size: 30}
+	manifest.Files[RemoteFileIDs] = RemoteFileRef{Key: "custom-ids", Size: 40}
+	manifest.Files[RemoteFileLIDs] = RemoteFileRef{Key: "custom-lids", Size: 50}
 	require.NoError(t, writeRemoteManifest(base+consts.RemoteFractionTmpSuffix, manifest))
 
 	r := NewRemoteZombie(t.Context(), base, nil)
@@ -470,7 +470,7 @@ func TestOffloadUsesManifestKeys(t *testing.T) {
 	manifest := testRemoteManifest(false)
 	dir := t.TempDir()
 
-	files := make(map[remoteFileRole]storage.ImmutableFile, len(manifest.Files))
+	files := make(map[RemoteFileRole]storage.ImmutableFile, len(manifest.Files))
 	for role, manifestFile := range manifest.Files {
 		path := filepath.Join(dir, "subdir", manifestFile.Key)
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
@@ -553,7 +553,7 @@ func TestOffloadUploadsSkipMask(t *testing.T) {
 				manifest, err := parseRemoteManifest(data)
 				require.NoError(t, err)
 
-				skipMask, hasSkipMask := manifest.fileByRole(remoteFileSkipmask)
+				skipMask, hasSkipMask := manifest.fileByRole(RemoteFileSkipmask)
 				assert.Equal(t, masked, hasSkipMask, "union must be uploaded only for masked fractions")
 
 				wantKeys := manifest.keys()
@@ -570,26 +570,26 @@ func TestOffloadUploadsSkipMask(t *testing.T) {
 
 func TestRemoteFileRefs(t *testing.T) {
 	m := testRemoteManifest(false)
-	m.Files[remoteFileSkipmask] = RemoteFileRef{Key: "custom-skipmask", Size: 77}
+	m.Files[RemoteFileSkipmask] = RemoteFileRef{Key: "custom-skipmask", Size: 77}
 
 	refs, err := (&Remote{manifest: m}).FileRefs()
 	require.NoError(t, err)
 
-	assert.Equal(t, map[string]RemoteFileRef{
-		consts.SdocsFileSuffix:    {Key: "seq-db-test.sdocs", Size: 100},
-		consts.InfoFileSuffix:     {Key: "seq-db-test.info", Size: 10},
-		consts.TokenFileSuffix:    {Key: "seq-db-test.tokens", Size: 20},
-		consts.OffsetsFileSuffix:  {Key: "seq-db-test.offsets", Size: 30},
-		consts.IDFileSuffix:       {Key: "seq-db-test.ids", Size: 40},
-		consts.LIDFileSuffix:      {Key: "seq-db-test.lids", Size: 50},
-		consts.SkipMaskFileSuffix: {Key: "custom-skipmask", Size: 77},
+	assert.Equal(t, map[RemoteFileRole]RemoteFileRef{
+		RemoteFileDocs:     {Key: "seq-db-test.sdocs", Size: 100},
+		RemoteFileInfo:     {Key: "seq-db-test.info", Size: 10},
+		RemoteFileTokens:   {Key: "seq-db-test.tokens", Size: 20},
+		RemoteFileOffsets:  {Key: "seq-db-test.offsets", Size: 30},
+		RemoteFileIDs:      {Key: "seq-db-test.ids", Size: 40},
+		RemoteFileLIDs:     {Key: "seq-db-test.lids", Size: 50},
+		RemoteFileSkipmask: {Key: "custom-skipmask", Size: 77},
 	}, refs)
 }
 
 func TestRemoteKeysOfRetiredVersion(t *testing.T) {
 	m := testRemoteManifest(false)
-	m.Files[remoteFileSkipmask] = RemoteFileRef{Key: "custom-skipmask", Size: 1}
-	m.Files[remoteFileDocs] = RemoteFileRef{Key: "custom-docs", Size: 1}
+	m.Files[RemoteFileSkipmask] = RemoteFileRef{Key: "custom-skipmask", Size: 1}
+	m.Files[RemoteFileDocs] = RemoteFileRef{Key: "custom-docs", Size: 1}
 
 	base := filepath.Join(t.TempDir(), "seq-db-test")
 	r := &Remote{BaseFileName: base, manifest: m}
@@ -607,10 +607,6 @@ func TestRemoteVersionWriter(t *testing.T) {
 	base := filepath.Join(dir, "seq-db-produced")
 
 	source := testRemoteManifest(false)
-	inherited := make(map[string]RemoteFileRef, len(source.Files))
-	for role, file := range source.Files {
-		inherited[remoteFileSuffix(role)] = RemoteFileRef{Key: file.Key, Size: file.Size}
-	}
 
 	info := &frac.Info{
 		Path:          base,
@@ -634,7 +630,7 @@ func TestRemoteVersionWriter(t *testing.T) {
 	}
 
 	uploader := &recordingUploader{}
-	writer, err := NewRemoteVersionWriter(base, info, inherited, files)
+	writer, err := NewRemoteVersionWriter(&Remote{manifest: source}, base, info, files)
 	require.NoError(t, err)
 
 	data, err := os.ReadFile(base + consts.RemoteFractionTmpSuffix)
@@ -642,11 +638,11 @@ func TestRemoteVersionWriter(t *testing.T) {
 	manifest, err := parseRemoteManifest(data)
 	require.NoError(t, err)
 	assert.Equal(t, RemoteFileRef{Key: "seq-db-produced.skipmask", Size: int64(len(union))},
-		manifest.Files[remoteFileSkipmask])
+		manifest.Files[RemoteFileSkipmask])
 	assert.Equal(t, RemoteFileRef{Key: "seq-db-produced.info", Size: int64(len(infoOnDisk))},
-		manifest.Files[remoteFileInfo])
+		manifest.Files[RemoteFileInfo])
 	for role, file := range source.Files {
-		if role == remoteFileInfo {
+		if role == RemoteFileInfo {
 			continue
 		}
 		assert.Equal(t, file, manifest.Files[role], "inherited role %q must keep the source object", role)
@@ -673,18 +669,13 @@ func TestRemoteVersionWriterUnknownFile(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "seq-db-produced")
 	info := testRemoteManifest(false).Info
 
-	_, err := NewRemoteVersionWriter(base, info,
-		map[string]RemoteFileRef{".unknown": {Key: "unknown", Size: 1}}, nil,
-	)
-	require.ErrorContains(t, err, `unknown fraction file ".unknown"`)
-
 	unknownPath := filepath.Join(t.TempDir(), "seq-db-unknown.unknown")
 	require.NoError(t, os.WriteFile(unknownPath, nil, 0o644))
 	unknownFile, err := os.Open(unknownPath)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, unknownFile.Close()) })
 
-	_, err = NewRemoteVersionWriter(base, info, nil,
+	_, err = NewRemoteVersionWriter(&Remote{manifest: testRemoteManifest(false)}, base, info,
 		map[string]storage.ImmutableFile{".unknown": unknownFile},
 	)
 	require.ErrorContains(t, err, `unknown fraction file ".unknown"`)

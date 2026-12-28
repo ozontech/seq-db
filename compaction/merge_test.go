@@ -59,7 +59,7 @@ func TestMergeInheritsSkipMasks(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, unionFile.Close()) })
 
-	lids, err := skipmask.ReadUnion(unionFile, preloaded.Info)
+	lids, err := skipmask.ReadAll(unionFile)
 	require.NoError(t, err)
 	require.Equal(t, wantLIDs, lids)
 

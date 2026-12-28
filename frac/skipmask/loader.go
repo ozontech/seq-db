@@ -62,7 +62,7 @@ func (l *Loader) loadHeaders() ([]BlockHeader, error) {
 
 	headersPos := n
 	numberOfBlocks := binary.LittleEndian.Uint32(numBuf[1:])
-	headersBuf := make([]byte, numberOfBlocks*uint32(BlockHeaderSizeBytes))
+	headersBuf := make([]byte, uint64(numberOfBlocks)*uint64(BlockHeaderSizeBytes))
 
 	n, err = l.file.ReadAt(headersBuf, int64(headersPos))
 	if err != nil && err != io.EOF {

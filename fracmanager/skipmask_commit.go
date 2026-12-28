@@ -76,14 +76,9 @@ func (fm *FracManager) commitRemoteMask(head *sealed.Remote, maskID string, cand
 			ErrLegacyRemoteFraction, sourceInfo.Name(), sourceInfo.BinaryDataVer)
 	}
 
-	union, err := fm.readHeadUnion(head, head.SkipMaskLIDs)
-	if err != nil {
+	merged, err := fm.mergeHeadMask(head, maskID, candidate)
+	if err != nil || merged == nil {
 		return err
-	}
-
-	merged, changed := mergeMaskLIDs(union, candidate)
-	if sourceInfo.SkipMasks[maskID] == frac.SkipMaskComplete && !changed {
-		return nil
 	}
 
 	r, err := fm.StartRemoteReplacement(sourceInfo.Name())
@@ -111,17 +106,28 @@ func (fm *FracManager) commitRemoteMask(head *sealed.Remote, maskID string, cand
 	return nil
 }
 
-// readHeadUnion reads the committed union of the head under a reader reference.
-// A concurrent commit retires the head and deletes its files or objects once
-// the last reader is gone, so an unreferenced read may find nothing to read.
-func (fm *FracManager) readHeadUnion(head frac.Fraction, read func() ([]seq.LID, error)) ([]seq.LID, error) {
+type skipMaskReader interface {
+	frac.Fraction
+	SkipMaskLIDs() ([]seq.LID, error)
+}
+
+func (fm *FracManager) mergeHeadMask(head skipMaskReader, maskID string, candidate []seq.LID) ([]seq.LID, error) {
 	_, release, ok := fm.lc.registry.acquireOneFraction(head.Info().Name())
 	if !ok {
 		return nil, fmt.Errorf("%w: head %q is already replaced", ErrReplacementClaimFailed, head.Info().Name())
 	}
-	defer release()
+	union, err := head.SkipMaskLIDs()
+	release()
+	if err != nil {
+		return nil, err
+	}
 
-	return read()
+	merged, changed := mergeMaskLIDs(union, candidate)
+	if head.Info().SkipMasks[maskID] == frac.SkipMaskComplete && !changed {
+		return nil, nil
+	}
+
+	return merged, nil
 }
 
 func (fm *FracManager) writeRemoteMaskVersion(
@@ -130,18 +136,13 @@ func (fm *FracManager) writeRemoteMaskVersion(
 	info *frac.Info,
 	unionPayload []byte,
 ) (*sealed.Remote, error) {
-	refs, err := source.FileRefs()
-	if err != nil {
-		return nil, err
-	}
-
 	files, closeFiles, err := writeRemoteMaskFiles(producedPath, info, unionPayload)
 	if err != nil {
 		return nil, err
 	}
 	defer closeFiles()
 
-	writer, err := sealed.NewRemoteVersionWriter(producedPath, info, refs, files)
+	writer, err := sealed.NewRemoteVersionWriter(source, producedPath, info, files)
 	if err != nil {
 		return nil, err
 	}
@@ -150,14 +151,17 @@ func (fm *FracManager) writeRemoteMaskVersion(
 	}
 
 	uploader := s3.NewUploader(fm.lc.provider.s3cli)
-	for suffix, stage := range map[string]string{
-		consts.SkipMaskFileSuffix: maskWriteStageRemoteUnion,
-		consts.InfoFileSuffix:     maskWriteStageRemoteInfo,
+	for _, upload := range []struct {
+		suffix string
+		stage  string
+	}{
+		{consts.SkipMaskFileSuffix, maskWriteStageRemoteUnion},
+		{consts.InfoFileSuffix, maskWriteStageRemoteInfo},
 	} {
-		if err := writer.Upload(fm.ctx, uploader, suffix); err != nil {
+		if err := writer.Upload(fm.ctx, uploader, upload.suffix); err != nil {
 			return nil, err
 		}
-		if err := maskCommitWriteHookStage(stage); err != nil {
+		if err := maskCommitWriteHookStage(upload.stage); err != nil {
 			return nil, err
 		}
 	}
@@ -220,14 +224,9 @@ func (fm *FracManager) commitMask(head *sealed.Sealed, maskID string, candidate 
 		return fmt.Errorf("skip mask %q has no records in fraction info", head.BaseFileName+consts.SkipMaskFileSuffix)
 	}
 
-	union, err := fm.readHeadUnion(head, head.SkipMaskLIDs)
-	if err != nil {
+	merged, err := fm.mergeHeadMask(head, maskID, candidate)
+	if err != nil || merged == nil {
 		return err
-	}
-
-	merged, changed := mergeMaskLIDs(union, candidate)
-	if sourceInfo.SkipMasks[maskID] == frac.SkipMaskComplete && !changed {
-		return nil
 	}
 
 	r, err := fm.StartReplacement([]string{sourceInfo.Name()})
