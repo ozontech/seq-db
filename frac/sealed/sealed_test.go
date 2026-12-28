@@ -12,6 +12,7 @@ import (
 	"github.com/ozontech/seq-db/frac"
 	"github.com/ozontech/seq-db/frac/skipmask"
 	"github.com/ozontech/seq-db/seq"
+	"github.com/ozontech/seq-db/storage"
 )
 
 func TestRemoteSkipMaskLIDs(t *testing.T) {
@@ -74,6 +75,7 @@ func TestSealedSkipMaskLIDs(t *testing.T) {
 
 			f := &Sealed{
 				initMu:       &sync.RWMutex{},
+				readLimiter:  storage.NewReadLimiter(1, nil),
 				BaseFileName: basePath,
 				info:         &frac.Info{SkipMasks: tc.skipMasks},
 			}
